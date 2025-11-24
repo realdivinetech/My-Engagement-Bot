@@ -2,18 +2,19 @@
 Admin handlers for the engagement bot.
 Provides comprehensive admin menu and management commands.
 """
- 
+
 import logging
 from typing import Dict, Any, Optional
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ContextTypes
+
 from ..database.db_manager import DatabaseManager
 from ..services.topic_service import TopicService
 from ..services.session_service import SessionService
 from ..payments.payment_service import PaymentService
 from ..utils.constants import (
     TOPIC_MODES, SESSION_MODE, REACTION_20_MODE, REACTION_30_MODE,
-    PAID_MODE, ADMIN_COMMANDS
+    PAID_MODE, ADMIN_COMMANDS, DEFAULT_LINKS_COUNT, MIN_LINKS_COUNT, MAX_LINKS_COUNT
 )
 from ..utils.formatters import format_admin_stats, format_topic_list
 from ..utils.validators import validate_topic_id, validate_amount
@@ -101,6 +102,146 @@ Select an option below:
         except Exception as e:
             logger.error(f"Error in admin_menu: {e}")
             await update.message.reply_text("❌ Error loading admin menu.")
+    
+    async def handle_topics_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle /topics command - show topic management interface."""
+        try:
+            if not await admin_only(update, context):
+                return
+            
+            chat_id = update.effective_chat.id
+            
+            # Get all topics for this group
+            topics = await self.db_manager.get_group_topics(chat_id)
+            
+            if not topics:
+                await update.message.reply_text(
+                    "📋 **No Topics Found**\n\n"
+                    "This group doesn't have any topics yet. Topics are created automatically "
+                    "when users post in forum threads.\n\n"
+                    "**Available Commands:**\n"
+                    "• `/settopicmode <topic_id> <mode>` - Set topic mode\n"
+                    "• `/setlinkscount <topic_id> <count>` - Set required reactions for links mode\n"
+                    "• `/setsignout <topic_id>` - Set as signout topic",
+                    parse_mode='Markdown'
+                )
+                return
+            
+            # Build topics list with current configuration
+            topics_text = "📋 **Topics Configuration:**\n\n"
+            
+            for topic in topics:
+                topic_id = topic.get('topic_id')
+                topic_name = topic.get('topic_name', f'Topic {topic_id}')
+                mode = topic.get('mode', 'session')
+                approved = topic.get('approved', False)
+                
+                # Parse links count from mode
+                links_count = None
+                if mode.startswith('links:'):
+                    try:
+                        links_count = int(mode.split(':')[1])
+                    except:
+                        links_count = DEFAULT_LINKS_COUNT
+                
+                status_emoji = "✅" if approved else "⏳"
+                mode_text = mode
+                if links_count:
+                    mode_text = f"Links Mode ({links_count} reactions required)"
+                elif mode == 'session':
+                    mode_text = "Session Mode"
+                
+                topics_text += f"{status_emoji} **{topic_name}** (ID: {topic_id})\n"
+                topics_text += f"   Mode: {mode_text}\n"
+                topics_text += f"   Status: {'Approved' if approved else 'Pending Approval'}\n\n"
+            
+            topics_text += "**Management Commands:**\n"
+            topics_text += "• `/settopicmode <topic_id> session` - Set to session mode\n"
+            topics_text += "• `/settopicmode <topic_id> links` - Set to links mode\n"
+            topics_text += f"• `/setlinkscount <topic_id> <count>` - Set reaction count ({MIN_LINKS_COUNT}-{MAX_LINKS_COUNT})\n"
+            topics_text += "• `/setsignout <topic_id>` - Set as signout topic\n\n"
+            topics_text += "**Examples:**\n"
+            topics_text += "• `/setlinkscount 123 25` - Require 25 reactions\n"
+            topics_text += "• `/setlinkscount 456 50` - Require 50 reactions"
+            
+            await update.message.reply_text(topics_text, parse_mode='Markdown')
+            
+        except Exception as e:
+            logger.error(f"Error in handle_topics_command: {e}")
+            await update.message.reply_text("❌ Error loading topics list.")
+    
+    async def set_topic_mode(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle /settopicmode command."""
+        try:
+            if not await admin_only(update, context):
+                return
+            
+            if len(context.args) < 2:
+                await update.message.reply_text(
+                    "**Usage:** `/settopicmode <topic_id> <mode>`\n\n"
+                    "**Available Modes:**\n"
+                    "• `session` - Users can drop links during active sessions\n"
+                    "• `links` - Users must get reactions before dropping links\n\n"
+                    "**Examples:**\n"
+                    "• `/settopicmode 123 session`\n"
+                    "• `/settopicmode 123 links`\n\n"
+                    "**Note:** After setting links mode, use `/setlinkscount` to specify reaction count.",
+                    parse_mode='Markdown'
+                )
+                return
+            
+            try:
+                topic_id = int(context.args[0])
+                mode = context.args[1].lower()
+            except ValueError:
+                await update.message.reply_text("❌ Invalid topic ID. Must be a number.")
+                return
+            
+            if mode not in ['session', 'links']:
+                await update.message.reply_text(
+                    "❌ Invalid mode. Use `session` or `links`.",
+                    parse_mode='Markdown'
+                )
+                return
+            
+            chat_id = update.effective_chat.id
+            
+            # Check if topic exists
+            topic = await self.topic_service.get_topic(topic_id, chat_id)
+            if not topic:
+                await update.message.reply_text(f"❌ Topic {topic_id} not found in this group.")
+                return
+            
+            # Set the mode
+            if mode == 'session':
+                await self.topic_service.set_topic_mode(topic_id, chat_id, 'session')
+                await update.message.reply_text(
+                    f"✅ Topic **{topic_id}** set to **Session Mode**\n\n"
+                    "Users can now drop links during active sessions.",
+                    parse_mode='Markdown'
+                )
+            else:  # links mode
+                # Get current links count or use default
+                current_mode = topic.get('mode', '')
+                links_count = DEFAULT_LINKS_COUNT
+                if current_mode.startswith('links:'):
+                    try:
+                        links_count = int(current_mode.split(':')[1])
+                    except:
+                        links_count = DEFAULT_LINKS_COUNT
+                
+                new_mode = f"links:{links_count}"
+                await self.topic_service.set_topic_mode(topic_id, chat_id, new_mode)
+                await update.message.reply_text(
+                    f"✅ Topic **{topic_id}** set to **Links Mode**\n\n"
+                    f"Users need **{links_count} reactions** before they can drop links.\n\n"
+                    f"Use `/setlinkscount {topic_id} <number>` to change the reaction count.",
+                    parse_mode='Markdown'
+                )
+            
+        except Exception as e:
+            logger.error(f"Error in set_topic_mode: {e}")
+            await update.message.reply_text("❌ Error setting topic mode.")
     
     async def set_fine_amount(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /setfine command."""
@@ -207,55 +348,45 @@ Select an option below:
             logger.error(f"Error in set_max_drops: {e}")
             await update.message.reply_text("❌ Error setting max drops.")
     
-    async def set_session_timeout(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-        """Handle /setsessiontimeout command."""
+    async def pending_payments(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle /pendingpayments command."""
         try:
             if not await admin_only(update, context):
                 return
             
-            if len(context.args) < 1:
+            # Get pending payments
+            payments = await self.db_manager.get_pending_payments()
+            
+            if not payments:
                 await update.message.reply_text(
-                    "Usage: `/setsessiontimeout <minutes>`\n\n"
-                    "Examples:\n"
-                    "• `/setsessiontimeout 60` - 1 hour timeout\n"
-                    "• `/setsessiontimeout 120` - 2 hour timeout\n"
-                    "• `/setsessiontimeout 0` - No timeout",
+                    "💰 **No Pending Payments**\n\n"
+                    "All payments have been processed or there are no payments yet.",
                     parse_mode='Markdown'
                 )
                 return
             
-            try:
-                timeout_minutes = int(context.args[0])
-                if timeout_minutes < 0 or timeout_minutes > 1440:  # Max 24 hours
-                    raise ValueError("Invalid timeout")
+            payments_text = "💰 **Pending Payments:**\n\n"
+            
+            for payment in payments:
+                user_id = payment.get('user_id')
+                amount = payment.get('amount', 0)
+                currency = payment.get('currency', 'USD')
+                purpose = payment.get('purpose', 'Unknown')
+                created_at = payment.get('created_at', 'Unknown')
                 
-                timeout_seconds = timeout_minutes * 60
-            except ValueError:
-                await update.message.reply_text("❌ Invalid timeout. Use 0-1440 minutes.")
-                return
+                payments_text += f"**User:** {user_id}\n"
+                payments_text += f"**Amount:** {amount:.2f} {currency}\n"
+                payments_text += f"**Purpose:** {purpose}\n"
+                payments_text += f"**Created:** {created_at}\n\n"
             
-            chat_id = update.effective_chat.id
-            
-            # Update group session timeout
-            await self.db_manager.update_group_settings(chat_id, {'session_timeout': timeout_seconds})
-            
-            if timeout_minutes == 0:
-                await update.message.reply_text(
-                    "✅ Session timeout **disabled** (sessions won't auto-end)",
-                    parse_mode='Markdown'
-                )
-            else:
-                await update.message.reply_text(
-                    f"✅ Session timeout set to **{timeout_minutes} minutes**",
-                    parse_mode='Markdown'
-                )
+            await update.message.reply_text(payments_text, parse_mode='Markdown')
             
         except Exception as e:
-            logger.error(f"Error in set_session_timeout: {e}")
-            await update.message.reply_text("❌ Error setting session timeout.")
+            logger.error(f"Error in pending_payments: {e}")
+            await update.message.reply_text("❌ Error loading pending payments.")
     
-    async def admin_settings(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-        """Handle /adminsettings command."""
+    async def payment_settings(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle /paymentsettings command."""
         try:
             if not await admin_only(update, context):
                 return
@@ -265,57 +396,28 @@ Select an option below:
             
             fine_amount = group_info.get('fine_amount', config.DEFAULT_FINE_AMOUNT)
             drop_amount = group_info.get('drop_payment_amount', config.DEFAULT_DROP_PAYMENT)
-            max_drops = group_info.get('max_drops_per_session', config.MAX_DROPS_PER_SESSION)
-            session_timeout = group_info.get('session_timeout', 3600)
             
-            keyboard = [
-                [
-                    InlineKeyboardButton("💰 Set Fine", callback_data="set_fine"),
-                    InlineKeyboardButton("🎯 Set Drop Price", callback_data="set_drop_payment")
-                ],
-                [
-                    InlineKeyboardButton("📊 Max Drops", callback_data="set_max_drops"),
-                    InlineKeyboardButton("⏰ Session Timeout", callback_data="set_timeout")
-                ],
-                [
-                    InlineKeyboardButton("🏦 Payment Gateways", callback_data="gateway_settings"),
-                    InlineKeyboardButton("📈 Analytics", callback_data="analytics_settings")
-                ]
-            ]
-            reply_markup = InlineKeyboardMarkup(keyboard)
-            
-            timeout_text = f"{session_timeout // 60} minutes" if session_timeout > 0 else "Disabled"
-            
-            message = f"""
-⚙️ **Bot Settings**
+            settings_text = f"""
+💰 **Payment Settings**
 
-**Payment Settings:**
+**Current Configuration:**
 • Fine Amount: ${fine_amount:.2f}
 • Paid Drop: ${drop_amount:.2f}
 
-**Session Settings:**
-• Max Drops/Session: {max_drops}
-• Session Timeout: {timeout_text}
+**Available Commands:**
+• `/setfine <amount>` - Set ban fine amount
+• `/setdroppayment <amount>` - Set paid drop amount
+• `/setupgateway` - Configure payment gateway
+• `/viewgateways` - View configured gateways
+• `/togglegateway <name>` - Enable/disable gateway
+• `/deletegateway <name>` - Remove gateway
 
-**Admin Commands:**
-• `/setfine <amount>` - Set ban fine
-• `/setdroppayment <amount>` - Set drop price
-• `/setmaxdrops <number>` - Set max drops per session
-• `/setsessiontimeout <minutes>` - Set session timeout
-
-**Configured Admins:** {len(config.ADMIN_IDS)}
-
-Select an option to configure:
+**Gateway Management:**
+Use `/setupgateway` to configure Cryptomus or Helket payment gateways.
             """
             
-            await update.message.reply_text(
-                message,
-                reply_markup=reply_markup,
-                parse_mode='Markdown'
-            )
+            await update.message.reply_text(settings_text, parse_mode='Markdown')
             
         except Exception as e:
-            logger.error(f"Error in admin_settings: {e}")
-            await update.message.reply_text("❌ Error loading admin settings.")
-    
-    # ... (rest of the methods remain the same but with admin_only checks added)
+            logger.error(f"Error in payment_settings: {e}")
+            await update.message.reply_text("❌ Error loading payment settings.")

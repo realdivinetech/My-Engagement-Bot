@@ -3,7 +3,6 @@ Main entry point for the engagement bot.
 Completely rebuilt and modularized system.
 """
 
-
 import logging
 import asyncio
 from typing import Dict, Any
@@ -42,7 +41,7 @@ class EngagementBot:
     def __init__(self, token: str, db_path: str = './data/bot.db'):
         self.token = token
         self.db_path = db_path
-        self.application = Application.builder().token(token).build()
+        self.application = None
         self.db_manager = None
         self.payment_config_manager = None
         self.handlers = {}
@@ -82,6 +81,9 @@ class EngagementBot:
     def setup_handlers(self):
         """Setup all command and message handlers."""
         try:
+            # Create application
+            self.application = Application.builder().token(self.token).build()
+            
             # Payment Gateway Configuration Conversation Handler
             payment_config_conv = ConversationHandler(
                 entry_points=[CommandHandler("setupgateway", self.handlers['payment_config'].setup_payment_gateway)],
@@ -107,12 +109,16 @@ class EngagementBot:
             self.application.add_handler(CommandHandler("admin", self.handlers['admin'].admin_menu))
             self.application.add_handler(CommandHandler("topics", self.handlers['admin'].handle_topics_command))
             self.application.add_handler(CommandHandler("settopicmode", self.handlers['admin'].set_topic_mode))
+            self.application.add_handler(CommandHandler("setlinkscount", self.handlers['topic'].set_links_count))
             self.application.add_handler(CommandHandler("setfine", self.handlers['admin'].set_fine_amount))
             self.application.add_handler(CommandHandler("setdroppayment", self.handlers['admin'].set_drop_payment))
+            self.application.add_handler(CommandHandler("setmaxdrops", self.handlers['admin'].set_max_drops))
             self.application.add_handler(CommandHandler("pendingpayments", self.handlers['admin'].pending_payments))
             self.application.add_handler(CommandHandler("paymentsettings", self.handlers['admin'].payment_settings))
             
             # User commands
+            self.application.add_handler(CommandHandler("start", self.handlers['user'].handle_start))
+            self.application.add_handler(CommandHandler("help", self.handlers['user'].handle_help))
             self.application.add_handler(CommandHandler("points", self.handlers['user'].handle_points))
             self.application.add_handler(CommandHandler("drops", self.handlers['user'].handle_drops))
             self.application.add_handler(CommandHandler("xid", self.handlers['user'].handle_xid))

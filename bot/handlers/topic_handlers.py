@@ -1,162 +1,302 @@
 """
-Topic management command handlers.
+Topic handlers for the engagement bot.
+Manages topic creation, configuration, and mode settings.
 """
 
 import logging
-import re
+from typing import Dict, Any, Optional
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ContextTypes
-from ..services.topic_service import TopicService
-from ..database.db_manager import DatabaseManager
-from ..utils.constants import MODE_SESSION, MODE_LINKS_20, MODE_LINKS_30
 
+from ..database.db_manager import DatabaseManager
+from ..services.topic_service import TopicService
+from ..utils.constants import (
+    MODE_SESSION, DEFAULT_LINKS_COUNT, MIN_LINKS_COUNT, MAX_LINKS_COUNT
+)
+from ..utils.validators import validate_topic_id
+from ..utils.admin_check import admin_only
 
 logger = logging.getLogger(__name__)
 
-
 class TopicHandlers:
-    """Handlers for topic-related commands."""
+    """Handles topic-related commands and interactions."""
     
-    def __init__(self, db: DatabaseManager, topic_service: TopicService, admin_ids: list):
-        """
-        Initialize topic handlers.
-        
-        Args:
-            db: Database manager
-            topic_service: Topic service instance
-            admin_ids: List of admin user IDs
-        """
-        self.db = db
-        self.topic_service = topic_service
-        self.admin_ids = admin_ids
+    def __init__(self, db_manager: DatabaseManager):
+        self.db_manager = db_manager
+        self.topic_service = TopicService(db_manager)
     
-    def is_admin(self, user_id: int) -> bool:
-        """Check if user is admin."""
-        return user_id in self.admin_ids
-    
-    async def cmd_topics(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """
-        List all topics in the group.
-        Command: /topics
-        """
-        user = update.effective_user
-        chat = update.effective_chat
-        
-        if not self.is_admin(user.id):
-            return await update.message.reply_text("❌ Only admins can manage topics.")
-        
-        # Fetch all topics for this group
-        # (Implementation would query database for all topics)
-        
-        await update.message.reply_text(
-            "🧵 <b>Topics Management</b>\n\n"
-            "Use buttons below to manage topics.",
-            parse_mode="HTML"
-        )
-    
-    async def cmd_settopicmode(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """
-        Set topic operating mode.
-        Command: /settopicmode <mode>
-        Usage: /settopicmode session
-               /settopicmode links:20
-               /settopicmode links:30
-        """
-        user = update.effective_user
-        chat = update.effective_chat
-        
-        if not self.is_admin(user.id):
-            return await update.message.reply_text("❌ Admin only.")
-        
-        if chat.type not in ['group', 'supergroup']:
-            return await update.message.reply_text(
-                "⚠️ Use this command inside the topic you want to configure."
-            )
-        
-        thread_id = getattr(update.message, "message_thread_id", None)
-        if not thread_id:
-            return await update.message.reply_text(
-                "⚠️ You need to run this command in the topic thread."
-            )
-        
-        if not context.args:
-            return await update.message.reply_text(
-                "Usage: /settopicmode <session|links:20|links:30>\n\n"
-                "Modes:\n"
-                "• session - Traditional session mode\n"
-                "• links:20 - Requires 20 reactions before drop\n"
-                "• links:30 - Requires 30 reactions before drop"
-            )
-        
-        mode = context.args[0].lower()
-        
-        # Validate mode
-        valid_modes = [MODE_SESSION, MODE_LINKS_20, MODE_LINKS_30]
-        if mode not in valid_modes and not re.match(r"links:\d+", mode):
-            return await update.message.reply_text(
-                f"❌ Invalid mode. Valid modes: {', '.join(valid_modes)}"
-            )
-        
-        # Register topic if not exists
-        await self.topic_service.register_topic(thread_id, chat.id, f"Topic {thread_id}")
-        
-        # Set mode
-        await self.topic_service.set_topic_mode(thread_id, chat.id, mode)
-        
-        # If session mode, ask for signout topic
-        if mode == MODE_SESSION:
-            await update.message.reply_text(
-                f"✅ Topic {thread_id} set to mode '{mode}'.\n\n"
-                "⚠️ For session mode, you should also set a signout topic using:\n"
-                "/setsignouttopic <signout_topic_id>"
-            )
-        else:
-            required = self.topic_service.parse_links_mode(mode)
-            await update.message.reply_text(
-                f"✅ Topic {thread_id} set to mode '{mode}'.\n\n"
-                f"Users must react to {required} drops before they can drop their own link."
-            )
-    
-    async def cmd_approvetopic(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """
-        Approve a topic for use.
-        Command: /approvetopic <topic_id>
-        """
-        user = update.effective_user
-        
-        if not self.is_admin(user.id):
-            return await update.message.reply_text("❌ Admin only.")
-        
-        if not context.args:
-            return await update.message.reply_text("Usage: /approvetopic <topic_id>")
-        
+    async def handle_topics_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle /topics command - show topic management interface."""
         try:
-            topic_id = int(context.args[0])
-        except ValueError:
-            return await update.message.reply_text("❌ Invalid topic ID.")
-        
-        await self.topic_service.approve_topic(topic_id, approved=True)
-        
-        await update.message.reply_text(f"✅ Topic {topic_id} approved successfully.")
+            if not await admin_only(update, context):
+                return
+            
+            chat_id = update.effective_chat.id
+            
+            # Get all topics for this group
+            topics = await self.db_manager.get_group_topics(chat_id)
+            
+            if not topics:
+                await update.message.reply_text(
+                    "📋 **No Topics Found**\n\n"
+                    "This group doesn't have any topics yet. Topics are created automatically "
+                    "when users post in forum threads.\n\n"
+                    "**Available Commands:**\n"
+                    "• `/settopicmode <topic_id> <mode>` - Set topic mode\n"
+                    "• `/setlinkscount <topic_id> <count>` - Set required reactions for links mode\n"
+                    "• `/setsignout <topic_id>` - Set as signout topic",
+                    parse_mode='Markdown'
+                )
+                return
+            
+            # Build topics list
+            topics_text = "📋 **Topics in this Group:**\n\n"
+            
+            for topic in topics:
+                topic_id = topic.get('topic_id')
+                topic_name = topic.get('topic_name', f'Topic {topic_id}')
+                mode = topic.get('mode', MODE_SESSION)
+                approved = topic.get('approved', False)
+                
+                # Parse links count from mode
+                links_count = None
+                if mode.startswith('links:'):
+                    try:
+                        links_count = int(mode.split(':')[1])
+                    except:
+                        links_count = DEFAULT_LINKS_COUNT
+                
+                status_emoji = "✅" if approved else "⏳"
+                mode_text = mode
+                if links_count:
+                    mode_text = f"Links Mode ({links_count} reactions required)"
+                elif mode == MODE_SESSION:
+                    mode_text = "Session Mode"
+                
+                topics_text += f"{status_emoji} **{topic_name}** (ID: {topic_id})\n"
+                topics_text += f"   Mode: {mode_text}\n"
+                topics_text += f"   Status: {'Approved' if approved else 'Pending Approval'}\n\n"
+            
+            topics_text += "**Management Commands:**\n"
+            topics_text += "• `/settopicmode <topic_id> session` - Set to session mode\n"
+            topics_text += "• `/settopicmode <topic_id> links` - Set to links mode\n"
+            topics_text += "• `/setlinkscount <topic_id> <count>` - Set reaction count (5-100)\n"
+            topics_text += "• `/setsignout <topic_id>` - Set as signout topic"
+            
+            await update.message.reply_text(topics_text, parse_mode='Markdown')
+            
+        except Exception as e:
+            logger.error(f"Error in handle_topics_command: {e}")
+            await update.message.reply_text("❌ Error loading topics list.")
     
-    async def cmd_unapprovetopic(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
-        """
-        Unapprove a topic.
-        Command: /unapprovetopic <topic_id>
-        """
-        user = update.effective_user
-        
-        if not self.is_admin(user.id):
-            return await update.message.reply_text("❌ Admin only.")
-        
-        if not context.args:
-            return await update.message.reply_text("Usage: /unapprovetopic <topic_id>")
-        
+    async def set_topic_mode(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle /settopicmode command."""
         try:
-            topic_id = int(context.args[0])
-        except ValueError:
-            return await update.message.reply_text("❌ Invalid topic ID.")
-        
-        await self.topic_service.approve_topic(topic_id, approved=False)
-        
-        await update.message.reply_text(f"🔴 Topic {topic_id} unapproved.")
+            if not await admin_only(update, context):
+                return
+            
+            if len(context.args) < 2:
+                await update.message.reply_text(
+                    "**Usage:** `/settopicmode <topic_id> <mode>`\n\n"
+                    "**Available Modes:**\n"
+                    "• `session` - Users can drop links during active sessions\n"
+                    "• `links` - Users must get reactions before dropping links\n\n"
+                    "**Examples:**\n"
+                    "• `/settopicmode 123 session`\n"
+                    "• `/settopicmode 123 links`\n\n"
+                    "**Note:** After setting links mode, use `/setlinkscount` to specify reaction count.",
+                    parse_mode='Markdown'
+                )
+                return
+            
+            try:
+                topic_id = int(context.args[0])
+                mode = context.args[1].lower()
+            except ValueError:
+                await update.message.reply_text("❌ Invalid topic ID. Must be a number.")
+                return
+            
+            if mode not in ['session', 'links']:
+                await update.message.reply_text(
+                    "❌ Invalid mode. Use `session` or `links`.",
+                    parse_mode='Markdown'
+                )
+                return
+            
+            chat_id = update.effective_chat.id
+            
+            # Check if topic exists
+            topic = await self.topic_service.get_topic(topic_id, chat_id)
+            if not topic:
+                await update.message.reply_text(f"❌ Topic {topic_id} not found in this group.")
+                return
+            
+            # Set the mode
+            if mode == 'session':
+                await self.topic_service.set_topic_mode(topic_id, chat_id, MODE_SESSION)
+                await update.message.reply_text(
+                    f"✅ Topic **{topic_id}** set to **Session Mode**\n\n"
+                    "Users can now drop links during active sessions.",
+                    parse_mode='Markdown'
+                )
+            else:  # links mode
+                # Get current links count or use default
+                current_mode = topic.get('mode', '')
+                links_count = DEFAULT_LINKS_COUNT
+                if current_mode.startswith('links:'):
+                    try:
+                        links_count = int(current_mode.split(':')[1])
+                    except:
+                        links_count = DEFAULT_LINKS_COUNT
+                
+                new_mode = f"links:{links_count}"
+                await self.topic_service.set_topic_mode(topic_id, chat_id, new_mode)
+                await update.message.reply_text(
+                    f"✅ Topic **{topic_id}** set to **Links Mode**\n\n"
+                    f"Users need **{links_count} reactions** before they can drop links.\n\n"
+                    f"Use `/setlinkscount {topic_id} <number>` to change the reaction count.",
+                    parse_mode='Markdown'
+                )
+            
+        except Exception as e:
+            logger.error(f"Error in set_topic_mode: {e}")
+            await update.message.reply_text("❌ Error setting topic mode.")
+    
+    async def set_links_count(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle /setlinkscount command."""
+        try:
+            if not await admin_only(update, context):
+                return
+            
+            if len(context.args) < 2:
+                await update.message.reply_text(
+                    f"**Usage:** `/setlinkscount <topic_id> <count>`\n\n"
+                    f"**Count Range:** {MIN_LINKS_COUNT}-{MAX_LINKS_COUNT}\n\n"
+                    f"**Examples:**\n"
+                    f"• `/setlinkscount 123 20` - Require 20 reactions\n"
+                    f"• `/setlinkscount 123 50` - Require 50 reactions\n"
+                    f"• `/setlinkscount 123 5` - Require 5 reactions (minimum)",
+                    parse_mode='Markdown'
+                )
+                return
+            
+            try:
+                topic_id = int(context.args[0])
+                links_count = int(context.args[1])
+            except ValueError:
+                await update.message.reply_text("❌ Invalid format. Both topic ID and count must be numbers.")
+                return
+            
+            if links_count < MIN_LINKS_COUNT or links_count > MAX_LINKS_COUNT:
+                await update.message.reply_text(
+                    f"❌ Invalid count. Must be between {MIN_LINKS_COUNT} and {MAX_LINKS_COUNT}."
+                )
+                return
+            
+            chat_id = update.effective_chat.id
+            
+            # Check if topic exists
+            topic = await self.topic_service.get_topic(topic_id, chat_id)
+            if not topic:
+                await update.message.reply_text(f"❌ Topic {topic_id} not found in this group.")
+                return
+            
+            # Set the new links mode with count
+            new_mode = f"links:{links_count}"
+            await self.topic_service.set_topic_mode(topic_id, chat_id, new_mode)
+            
+            await update.message.reply_text(
+                f"✅ **Topic {topic_id} Updated**\n\n"
+                f"Users now need **{links_count} reactions** before they can drop links.\n\n"
+                f"**Current Mode:** Links Mode ({links_count} reactions required)",
+                parse_mode='Markdown'
+            )
+            
+        except Exception as e:
+            logger.error(f"Error in set_links_count: {e}")
+            await update.message.reply_text("❌ Error setting links count.")
+    
+    async def set_signout_topic(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle /setsignout command."""
+        try:
+            if not await admin_only(update, context):
+                return
+            
+            if len(context.args) < 1:
+                await update.message.reply_text(
+                    "**Usage:** `/setsignout <topic_id>`\n\n"
+                    "Sets a topic as the signout topic where users confirm "
+                    "they've completed their engagement tasks.\n\n"
+                    "**Example:** `/setsignout 456`",
+                    parse_mode='Markdown'
+                )
+                return
+            
+            try:
+                topic_id = int(context.args[0])
+            except ValueError:
+                await update.message.reply_text("❌ Invalid topic ID. Must be a number.")
+                return
+            
+            chat_id = update.effective_chat.id
+            
+            # Check if topic exists
+            topic = await self.topic_service.get_topic(topic_id, chat_id)
+            if not topic:
+                await update.message.reply_text(f"❌ Topic {topic_id} not found in this group.")
+                return
+            
+            # Set as signout topic
+            await self.db_manager.set_signout_topic(chat_id, topic_id)
+            
+            await update.message.reply_text(
+                f"✅ **Topic {topic_id} set as Signout Topic**\n\n"
+                "Users will use this topic to confirm completion of their engagement tasks.",
+                parse_mode='Markdown'
+            )
+            
+        except Exception as e:
+            logger.error(f"Error in set_signout_topic: {e}")
+            await update.message.reply_text("❌ Error setting signout topic.")
+    
+    async def remove_topic_mode(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle /removetopicmode command."""
+        try:
+            if not await admin_only(update, context):
+                return
+            
+            if len(context.args) < 1:
+                await update.message.reply_text(
+                    "**Usage:** `/removetopicmode <topic_id>`\n\n"
+                    "Resets topic to default session mode.\n\n"
+                    "**Example:** `/removetopicmode 123`",
+                    parse_mode='Markdown'
+                )
+                return
+            
+            try:
+                topic_id = int(context.args[0])
+            except ValueError:
+                await update.message.reply_text("❌ Invalid topic ID. Must be a number.")
+                return
+            
+            chat_id = update.effective_chat.id
+            
+            # Check if topic exists
+            topic = await self.topic_service.get_topic(topic_id, chat_id)
+            if not topic:
+                await update.message.reply_text(f"❌ Topic {topic_id} not found in this group.")
+                return
+            
+            # Reset to session mode
+            await self.topic_service.set_topic_mode(topic_id, chat_id, MODE_SESSION)
+            
+            await update.message.reply_text(
+                f"✅ **Topic {topic_id} reset to Session Mode**\n\n"
+                "Users can now drop links during active sessions.",
+                parse_mode='Markdown'
+            )
+            
+        except Exception as e:
+            logger.error(f"Error in remove_topic_mode: {e}")
+            await update.message.reply_text("❌ Error removing topic mode.")

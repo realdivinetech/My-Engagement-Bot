@@ -1,59 +1,70 @@
 """
-Constants and configuration values for the bot.
+Constants and configuration values for the engagement bot.
 """
 
-
-import re
-
-# Regex patterns
-X_LINK_RE = re.compile(
-    r"(?:https?://)?(?:www\.)?(?:x\.com|twitter\.com)/([^/]+)/status/(\d+)",
-    re.IGNORECASE
-)
-
-# Session modes
+# Bot modes
 MODE_SESSION = "session"
 MODE_LINKS_20 = "links:20"
 MODE_LINKS_30 = "links:30"
-MODE_PAID = "paid"
 
-# Payment gateways
-GATEWAY_CRYPTOMUS = "cryptomus"
-GATEWAY_HELKET = "helket"
+# Topic modes (legacy constants for backward compatibility)
+SESSION_MODE = "session"
+REACTION_20_MODE = "links:20"
+REACTION_30_MODE = "links:30"
+PAID_MODE = "paid"
 
-# Reputation points
-REP_SIGNOUT = 10
-REP_NO_SIGNOUT = -10
-REP_FAKE_DONE = -20
-REP_MULTIPLE_LINKS = -5
-REP_CONFLICT = -5
-REP_WARNING = -30
-REP_GLOBAL_BAN = -50
+# Available topic modes
+TOPIC_MODES = {
+    "session": "Session Mode - Users drop links during active sessions",
+    "links": "Links Mode - Users must get specified reactions to drop links"
+}
 
-# Time constants
-REMINDER_INTERVAL_MINUTES = 10
-WEEKLY_RESET_DAY = 0  # Monday
+# Admin commands help text
+ADMIN_COMMANDS = {
+    "/admin": "Show admin control panel",
+    "/topics": "Manage topics and their modes",
+    "/settopicmode": "Set topic mode (session or links:N)",
+    "/setlinkscount": "Set required reaction count for links mode",
+    "/setfine": "Set fine amount for bans",
+    "/setdroppayment": "Set payment amount for paid drops",
+    "/setmaxdrops": "Set maximum drops per session",
+    "/setsessiontimeout": "Set session timeout in minutes",
+    "/pendingpayments": "View pending payments",
+    "/paymentsettings": "Configure payment settings",
+    "/setupgateway": "Setup payment gateway",
+    "/viewgateways": "View configured payment gateways",
+    "/togglegateway": "Enable/disable payment gateway",
+    "/deletegateway": "Delete payment gateway configuration"
+}
 
-# Payment status
+# Default values
+DEFAULT_LINKS_COUNT = 20
+MIN_LINKS_COUNT = 5
+MAX_LINKS_COUNT = 100
+
+# Payment statuses
 PAYMENT_PENDING = "pending"
-PAYMENT_PROCESSING = "processing"
 PAYMENT_COMPLETED = "completed"
 PAYMENT_FAILED = "failed"
 PAYMENT_EXPIRED = "expired"
 
 # Ban types
-BAN_TEMPORARY = "temporary"
-BAN_PERMANENT = "permanent"
-BAN_PAYMENT_REQUIRED = "payment_required"
+BAN_TYPE_TEMPORARY = "temporary"
+BAN_TYPE_PERMANENT = "permanent"
+BAN_TYPE_FINE = "fine"
 
-# Message templates
-MSG_SESSION_STARTED = "📢 Session started! Drop your X links now."
-MSG_SESSION_ENDED = "📢 Session ended. Signout period started! Say 'done' to sign out and earn +10 rep."
-MSG_SIGNOUT_SUCCESS = "✅ The user with the xid {xid} has signed out!"
-MSG_DROP_ACCEPTED = "✅ Drop accepted"
-MSG_DROP_PENDING = "🔁 Pending drop"
+# Reaction emojis
+VALID_REACTIONS = ["❤️", "👍", "🔥", "💯", "⭐", "🎯"]
 
-# Limits
-MAX_DROPS_PER_SESSION = 1
-MAX_PENDING_PAYMENTS = 5
-PAYMENT_REMINDER_HOURS = 24
+# Rate limiting
+MAX_MESSAGES_PER_MINUTE = 20
+MAX_DROPS_PER_HOUR = 5
+MAX_REACTIONS_PER_MINUTE = 10
+
+# Database settings
+DB_VERSION = "1.0"
+DB_TIMEOUT = 30
+
+# Logging
+LOG_FORMAT = "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+LOG_LEVEL = "INFO"

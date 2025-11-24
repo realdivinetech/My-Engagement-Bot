@@ -1,105 +1,252 @@
 """
-Formatting utilities for messages and data display.
+Formatting utilities for the engagement bot.
 """
 
+import logging
+from typing import Dict, Any, List, Optional
+from datetime import datetime, timedelta
 
-from datetime import datetime, timezone
-from typing import Optional
-from telegram.helpers import escape_markdown
+logger = logging.getLogger(__name__)
 
-
-def format_username(username: str, with_at: bool = True) -> str:
+async def format_admin_stats(db_manager, chat_id: int) -> str:
     """
-    Format a username consistently.
+    Format admin statistics for display.
     
     Args:
-        username: The username
-        with_at: Whether to include @ prefix
+        db_manager: Database manager instance
+        chat_id: Chat ID
         
     Returns:
-        Formatted username
-    """
-    username = username.lstrip('@')
-    return f"@{username}" if with_at else username
-
-
-def format_timestamp(timestamp: str) -> str:
-    """
-    Format ISO timestamp to readable format.
-    
-    Args:
-        timestamp: ISO format timestamp
-        
-    Returns:
-        Formatted timestamp
+        Formatted statistics string
     """
     try:
-        dt = datetime.fromisoformat(timestamp.replace('Z', '+00:00'))
-        return dt.strftime("%Y-%m-%d %H:%M:%S UTC")
-    except:
-        return timestamp
+        # Get basic stats
+        total_users = await db_manager.get_user_count(chat_id)
+        active_sessions = await db_manager.get_active_sessions_count(chat_id)
+        total_drops = await db_manager.get_total_drops_count(chat_id)
+        pending_payments = await db_manager.get_pending_payments_count()
+        
+        stats = f"""
+**📊 Group Statistics:**
+• Total Users: {total_users}
+• Active Sessions: {active_sessions}
+• Total Drops: {total_drops}
+• Pending Payments: {pending_payments}
+        """
+        
+        return stats.strip()
+        
+    except Exception as e:
+        logger.error(f"Error formatting admin stats: {e}")
+        return "📊 **Statistics unavailable**"
 
-
-def format_amount(amount: float, currency: str = "USD") -> str:
+async def format_topic_list(topics: List[Dict[str, Any]]) -> str:
     """
-    Format payment amount.
+    Format topics list for display.
     
     Args:
-        amount: Amount to format
-        currency: Currency code
+        topics: List of topic dictionaries
         
     Returns:
-        Formatted amount string
+        Formatted topics string
     """
-    return f"${amount:.2f} {currency}"
+    try:
+        if not topics:
+            return "No topics found."
+        
+        topics_text = "📋 **Topics:**\n\n"
+        
+        for topic in topics:
+            topic_id = topic.get('topic_id')
+            topic_name = topic.get('topic_name', f'Topic {topic_id}')
+            mode = topic.get('mode', 'session')
+            approved = topic.get('approved', False)
+            
+            status_emoji = "✅" if approved else "⏳"
+            topics_text += f"{status_emoji} **{topic_name}** (ID: {topic_id})\n"
+            topics_text += f"   Mode: {mode}\n"
+            topics_text += f"   Status: {'Approved' if approved else 'Pending'}\n\n"
+        
+        return topics_text
+        
+    except Exception as e:
+        logger.error(f"Error formatting topic list: {e}")
+        return "Error formatting topics."
 
-
-def escape_markdown_v2(text: str) -> str:
+def format_user_stats(user_data: Dict[str, Any]) -> str:
     """
-    Escape text for MarkdownV2 parse mode.
+    Format user statistics for display.
     
     Args:
-        text: Text to escape
+        user_data: User data dictionary
         
     Returns:
-        Escaped text
+        Formatted user stats string
     """
-    return escape_markdown(text, version=2)
+    try:
+        username = user_data.get('username', 'Unknown')
+        points = user_data.get('points', 0)
+        drops = user_data.get('drops', 0)
+        reactions = user_data.get('reactions', 0)
+        
+        stats = f"""
+👤 **User Statistics**
 
+**Username:** @{username}
+**Points:** {points}
+**Total Drops:** {drops}
+**Total Reactions:** {reactions}
+        """
+        
+        return stats.strip()
+        
+    except Exception as e:
+        logger.error(f"Error formatting user stats: {e}")
+        return "Error formatting user statistics."
 
-def format_drop_message(username: str, x_handle: str, link: str, accepted: bool = False) -> str:
+def format_session_info(session_data: Dict[str, Any]) -> str:
     """
-    Format a drop message for display.
+    Format session information for display.
     
     Args:
-        username: Telegram username
-        x_handle: X/Twitter handle
-        link: The link
-        accepted: Whether drop is accepted
+        session_data: Session data dictionary
         
     Returns:
-        Formatted message
+        Formatted session info string
     """
-    status = "✅ Drop accepted" if accepted else "🔁 Pending drop"
-    return f"{status}\n👤 TG: @{username}\n🐦 X: @{x_handle}\n🔗 {link}"
+    try:
+        session_id = session_data.get('id')
+        chat_title = session_data.get('chat_title', 'Unknown')
+        start_time = session_data.get('start_time')
+        active = session_data.get('active', False)
+        
+        status = "🟢 Active" if active else "🔴 Inactive"
+        
+        info = f"""
+📋 **Session Information**
 
+**ID:** {session_id}
+**Chat:** {chat_title}
+**Started:** {start_time}
+**Status:** {status}
+        """
+        
+        return info.strip()
+        
+    except Exception as e:
+        logger.error(f"Error formatting session info: {e}")
+        return "Error formatting session information."
 
-def format_payment_invoice(amount: float, description: str, gateway: str) -> str:
+def format_payment_info(payment_data: Dict[str, Any]) -> str:
     """
-    Format payment invoice message.
+    Format payment information for display.
     
     Args:
-        amount: Payment amount
-        description: Payment description
-        gateway: Payment gateway name
+        payment_data: Payment data dictionary
         
     Returns:
-        Formatted invoice message
+        Formatted payment info string
     """
-    return (
-        f"💳 **Payment Invoice**\n\n"
-        f"Amount: {format_amount(amount)}\n"
-        f"Description: {description}\n"
-        f"Gateway: {gateway.title()}\n\n"
-        f"Please complete payment to continue."
-    )
+    try:
+        amount = payment_data.get('amount', 0)
+        currency = payment_data.get('currency', 'USD')
+        status = payment_data.get('status', 'unknown')
+        gateway = payment_data.get('gateway', 'unknown')
+        created_at = payment_data.get('created_at')
+        
+        info = f"""
+💰 **Payment Information**
+
+**Amount:** {amount:.2f} {currency}
+**Status:** {status.title()}
+**Gateway:** {gateway.title()}
+**Created:** {created_at}
+        """
+        
+        return info.strip()
+        
+    except Exception as e:
+        logger.error(f"Error formatting payment info: {e}")
+        return "Error formatting payment information."
+
+def format_leaderboard(users: List[Dict[str, Any]], limit: int = 10) -> str:
+    """
+    Format leaderboard for display.
+    
+    Args:
+        users: List of user dictionaries sorted by points
+        limit: Maximum number of users to show
+        
+    Returns:
+        Formatted leaderboard string
+    """
+    try:
+        if not users:
+            return "🏆 **Leaderboard**\n\nNo users found."
+        
+        leaderboard = "🏆 **Leaderboard**\n\n"
+        
+        for i, user in enumerate(users[:limit], 1):
+            username = user.get('username', 'Unknown')
+            points = user.get('points', 0)
+            
+            # Add medal emojis for top 3
+            if i == 1:
+                medal = "🥇"
+            elif i == 2:
+                medal = "🥈"
+            elif i == 3:
+                medal = "🥉"
+            else:
+                medal = f"{i}."
+            
+            leaderboard += f"{medal} @{username} - {points} points\n"
+        
+        return leaderboard
+        
+    except Exception as e:
+        logger.error(f"Error formatting leaderboard: {e}")
+        return "Error formatting leaderboard."
+
+def format_time_duration(seconds: int) -> str:
+    """
+    Format duration in seconds to human readable format.
+    
+    Args:
+        seconds: Duration in seconds
+        
+    Returns:
+        Formatted duration string
+    """
+    try:
+        if seconds < 60:
+            return f"{seconds}s"
+        elif seconds < 3600:
+            minutes = seconds // 60
+            return f"{minutes}m"
+        else:
+            hours = seconds // 3600
+            minutes = (seconds % 3600) // 60
+            if minutes > 0:
+                return f"{hours}h {minutes}m"
+            else:
+                return f"{hours}h"
+                
+    except Exception as e:
+        logger.error(f"Error formatting time duration: {e}")
+        return "Unknown"
+
+def truncate_text(text: str, max_length: int = 100) -> str:
+    """
+    Truncate text to specified length with ellipsis.
+    
+    Args:
+        text: Text to truncate
+        max_length: Maximum length
+        
+    Returns:
+        Truncated text
+    """
+    if len(text) <= max_length:
+        return text
+    return text[:max_length-3] + "..."
