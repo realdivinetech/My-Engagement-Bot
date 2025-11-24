@@ -2,12 +2,11 @@
 Callback handlers for the engagement bot.
 Handles all inline keyboard button callbacks.
 """
-
+ 
 import logging
 from typing import Dict, Any, Optional
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ContextTypes
-
 from ..database.db_manager import DatabaseManager
 from ..services.session_service import SessionService
 from ..services.topic_service import TopicService

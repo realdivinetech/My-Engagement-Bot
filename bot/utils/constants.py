@@ -2,6 +2,7 @@
 Constants and configuration values for the bot.
 """
 
+
 import re
 
 # Regex patterns

@@ -2,14 +2,13 @@
 Message handlers for the engagement bot.
 Handles drop processing, reaction detection, and message routing.
 """
-
+ 
 import logging
 import re
 from typing import Dict, Any, Optional, List
 from datetime import datetime
 from telegram import Update, Message, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ContextTypes
-
 from ..database.db_manager import DatabaseManager
 from ..services.session_service import SessionService
 from ..services.topic_service import TopicService

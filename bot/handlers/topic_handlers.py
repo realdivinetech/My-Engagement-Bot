@@ -10,6 +10,7 @@ from ..services.topic_service import TopicService
 from ..database.db_manager import DatabaseManager
 from ..utils.constants import MODE_SESSION, MODE_LINKS_20, MODE_LINKS_30
 
+
 logger = logging.getLogger(__name__)
 
 

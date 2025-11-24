@@ -2,6 +2,7 @@
 Database manager for all database operations.
 """
 
+
 import aiosqlite
 import logging
 from typing import Optional, List, Dict, Any

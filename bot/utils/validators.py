@@ -2,6 +2,7 @@
 Validation utilities for links, users, and data.
 """
 
+
 from typing import Optional, Tuple
 from .constants import X_LINK_RE
 

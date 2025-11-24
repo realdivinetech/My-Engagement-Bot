@@ -6,7 +6,6 @@ import pytest
 import asyncio
 from unittest.mock import AsyncMock, MagicMock
 from datetime import datetime
-
 from bot.services.session_service import SessionService
 from bot.database.db_manager import DatabaseManager
 

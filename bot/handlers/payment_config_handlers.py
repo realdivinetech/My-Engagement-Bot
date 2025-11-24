@@ -423,4 +423,4 @@ You'll need to provide API credentials from your gateway account.
         
         except Exception as e:
             logger.error(f"Error in delete_gateway: {e}")
-            await update.message.reply_text("❌ Error deleting gateway.")
+            await update.message.reply_text("❌ Error deleting gateway.")      

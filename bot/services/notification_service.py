@@ -8,7 +8,6 @@ from typing import Dict, Any, Optional, List
 from datetime import datetime, timedelta
 from telegram import Bot, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.error import TelegramError
-
 from ..database.db_manager import DatabaseManager
 from ..utils.formatters import format_notification_message
 

@@ -7,7 +7,6 @@ import logging
 from typing import Dict, Any, Optional
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ContextTypes
-
 from ..database.db_manager import DatabaseManager
 from ..services.reputation_service import ReputationService
 from ..utils.constants import REPUTATION_VALUES

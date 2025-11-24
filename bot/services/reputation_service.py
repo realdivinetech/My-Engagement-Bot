@@ -2,6 +2,7 @@
 Reputation management service.
 """
 
+
 import logging
 from typing import Optional
 from ..database.db_manager import DatabaseManager

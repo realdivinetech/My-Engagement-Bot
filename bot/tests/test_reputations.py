@@ -6,7 +6,6 @@ import pytest
 import asyncio
 from unittest.mock import AsyncMock, MagicMock
 from datetime import datetime
-
 from bot.services.reputation_service import ReputationService
 from bot.database.db_manager import DatabaseManager
 from bot.utils.constants import REPUTATION_VALUES
