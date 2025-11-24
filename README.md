@@ -288,4 +288,6 @@ python main.py
 - **User-friendly**: Clear commands and documentation
 - **Production-ready**: Complete deployment setup
 
-This bot transforms your original 4000-line monolith into a professional, maintainable system while preserving all functionality and adding powerful new features!
+This bot transforms your original 4000-line monolith into a professional, maintainable system while preserving all functionality and adding powerful new features!`
+
+**realdivinetech**
