@@ -1,0 +1,147 @@
+"""
+Reaction tracking service for N-links modes.
+"""
+
+import logging
+import aiosqlite
+from typing import List, Dict, Optional
+from datetime import datetime, timezone
+from ..database.db_manager import DatabaseManager
+
+logger = logging.getLogger(__name__)
+
+
+class ReactionService:
+    """Manages reaction tracking for engagement validation."""
+    
+    def __init__(self, db: DatabaseManager):
+        """
+        Initialize reaction service.
+        
+        Args:
+            db: Database manager instance
+        """
+        self.db = db
+    
+    async def record_reaction(self, drop_id: int, user_id: int, 
+                            username: str, emoji: str) -> bool:
+        """
+        Record a user's reaction to a drop.
+        
+        Args:
+            drop_id: Drop ID
+            user_id: User who reacted
+            username: User's username
+            emoji: Emoji used
+            
+        Returns:
+            True if recorded successfully
+        """
+        try:
+            now = datetime.now(timezone.utc).isoformat()
+            async with aiosqlite.connect(self.db.db_file, timeout=30) as db:
+                await db.execute("""
+                    INSERT OR IGNORE INTO reactions 
+                    (drop_id, reacted_by_tg_id, reacted_by_tg_username, emoji, reacted_at)
+                    VALUES (?, ?, ?, ?, ?)
+                """, (drop_id, user_id, username, emoji, now))
+                await db.commit()
+            logger.info(f"Recorded reaction from {user_id} to drop {drop_id}")
+            return True
+        except Exception as e:
+            logger.error(f"Failed to record reaction: {e}")
+            return False
+    
+    async def count_user_reactions_since(self, user_id: int, topic_id: int,
+                                        since_timestamp: Optional[str]) -> int:
+        """
+        Count how many distinct drops a user has reacted to since a timestamp.
+        
+        Args:
+            user_id: User ID
+            topic_id: Topic ID
+            since_timestamp: ISO timestamp or None
+            
+        Returns:
+            Count of distinct drops reacted to
+        """
+        async with aiosqlite.connect(self.db.db_file, timeout=30) as db:
+            if since_timestamp:
+                cur = await db.execute("""
+                    SELECT COUNT(DISTINCT r.drop_id)
+                    FROM reactions r
+                    JOIN drops d ON r.drop_id = d.id
+                    WHERE r.reacted_by_tg_id = ?
+                      AND d.topic_id = ?
+                      AND r.reacted_at > ?
+                      AND d.tg_id != ?
+                """, (user_id, topic_id, since_timestamp, user_id))
+            else:
+                cur = await db.execute("""
+                    SELECT COUNT(DISTINCT r.drop_id)
+                    FROM reactions r
+                    JOIN drops d ON r.drop_id = d.id
+                    WHERE r.reacted_by_tg_id = ?
+                      AND d.topic_id = ?
+                      AND d.tg_id != ?
+                """, (user_id, topic_id, user_id))
+            
+            row = await cur.fetchone()
+            return row[0] if row else 0
+    
+    async def get_last_accepted_timestamp(self, user_id: int, topic_id: int) -> Optional[str]:
+        """
+        Get timestamp of user's last accepted drop in a topic.
+        
+        Args:
+            user_id: User ID
+            topic_id: Topic ID
+            
+        Returns:
+            ISO timestamp or None
+        """
+        async with aiosqlite.connect(self.db.db_file, timeout=30) as db:
+            cur = await db.execute("""
+                SELECT accepted_at
+                FROM drops
+                WHERE tg_id = ? AND topic_id = ? AND accepted = 1
+                ORDER BY accepted_at DESC
+                LIMIT 1
+            """, (user_id, topic_id))
+            row = await cur.fetchone()
+            return row[0] if row else None
+    
+    async def has_sufficient_reactions(self, user_id: int, topic_id: int,
+                                      required: int) -> bool:
+        """
+        Check if user has sufficient reactions to drop.
+        
+        Args:
+            user_id: User ID
+            topic_id: Topic ID
+            required: Required reaction count
+            
+        Returns:
+            True if user has enough reactions
+        """
+        last_accepted = await self.get_last_accepted_timestamp(user_id, topic_id)
+        count = await self.count_user_reactions_since(user_id, topic_id, last_accepted)
+        return count >= required
+    
+    async def get_reaction_count(self, drop_id: int) -> int:
+        """
+        Get total reaction count for a drop.
+        
+        Args:
+            drop_id: Drop ID
+            
+        Returns:
+            Reaction count
+        """
+        async with aiosqlite.connect(self.db.db_file, timeout=30) as db:
+            cur = await db.execute(
+                "SELECT COUNT(*) FROM reactions WHERE drop_id = ?",
+                (drop_id,)
+            )
+            row = await cur.fetchone()
+            return row[0] if row else 0

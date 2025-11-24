@@ -1,0 +1,397 @@
+"""
+Message handlers for the engagement bot.
+Handles drop processing, reaction detection, and message routing.
+"""
+
+import logging
+import re
+from typing import Dict, Any, Optional, List
+from datetime import datetime
+from telegram import Update, Message, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram.ext import ContextTypes
+
+from ..database.db_manager import DatabaseManager
+from ..services.session_service import SessionService
+from ..services.topic_service import TopicService
+from ..services.reaction_service import ReactionService
+from ..utils.constants import (
+    SESSION_MODE, REACTION_20_MODE, REACTION_30_MODE, PAID_MODE,
+    TWITTER_URL_PATTERNS, SIGNOUT_PATTERNS
+)
+from ..utils.validators import validate_twitter_link, extract_twitter_handle
+from ..utils.formatters import format_drop_message
+
+logger = logging.getLogger(__name__)
+
+class MessageHandlers:
+    """Handles all message processing and routing."""
+    
+    def __init__(self, db_manager: DatabaseManager):
+        self.db_manager = db_manager
+        self.session_service = SessionService(db_manager)
+        self.topic_service = TopicService(db_manager)
+        self.reaction_service = ReactionService(db_manager)
+    
+    async def handle_message(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Main message handler - routes messages based on context."""
+        try:
+            message = update.message
+            if not message or not message.text:
+                return
+            
+            chat_id = message.chat_id
+            user_id = message.from_user.id
+            topic_id = getattr(message, 'message_thread_id', None)
+            
+            # Get group and topic info
+            group_info = await self.db_manager.get_group(chat_id)
+            if not group_info:
+                return
+            
+            # Route based on topic vs group
+            if topic_id:
+                await self._handle_topic_message(update, context, topic_id)
+            else:
+                await self._handle_group_message(update, context)
+                
+        except Exception as e:
+            logger.error(f"Error in handle_message: {e}")
+    
+    async def _handle_topic_message(self, update: Update, context: ContextTypes.DEFAULT_TYPE, topic_id: int) -> None:
+        """Handle messages in topics."""
+        try:
+            message = update.message
+            chat_id = message.chat_id
+            user_id = message.from_user.id
+            text = message.text.strip()
+            
+            # Get topic configuration
+            topic_info = await self.db_manager.get_topic(chat_id, topic_id)
+            if not topic_info or not topic_info.get('approved', False):
+                return
+            
+            topic_mode = topic_info.get('mode', SESSION_MODE)
+            
+            # Handle based on topic mode
+            if topic_mode == SESSION_MODE:
+                await self._handle_session_topic_message(update, context, topic_id, topic_info)
+            elif topic_mode in [REACTION_20_MODE, REACTION_30_MODE]:
+                await self._handle_reaction_topic_message(update, context, topic_id, topic_info)
+            elif topic_mode == PAID_MODE:
+                await self._handle_paid_topic_message(update, context, topic_id, topic_info)
+                
+        except Exception as e:
+            logger.error(f"Error in _handle_topic_message: {e}")
+    
+    async def _handle_group_message(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle messages in main group."""
+        try:
+            message = update.message
+            chat_id = message.chat_id
+            user_id = message.from_user.id
+            text = message.text.strip()
+            
+            # Get group configuration
+            group_info = await self.db_manager.get_group(chat_id)
+            group_mode = group_info.get('mode', SESSION_MODE)
+            
+            # Handle based on group mode
+            if group_mode == SESSION_MODE:
+                await self._handle_session_group_message(update, context)
+            elif group_mode in [REACTION_20_MODE, REACTION_30_MODE]:
+                await self._handle_reaction_group_message(update, context)
+            elif group_mode == PAID_MODE:
+                await self._handle_paid_group_message(update, context)
+                
+        except Exception as e:
+            logger.error(f"Error in _handle_group_message: {e}")
+    
+    async def _handle_session_topic_message(self, update: Update, context: ContextTypes.DEFAULT_TYPE, topic_id: int, topic_info: Dict) -> None:
+        """Handle messages in session mode topics."""
+        try:
+            message = update.message
+            chat_id = message.chat_id
+            user_id = message.from_user.id
+            text = message.text.strip()
+            
+            # Check if this is signout topic
+            signout_topic_id = topic_info.get('signout_topic_id')
+            
+            if topic_id == signout_topic_id:
+                # Handle signout
+                if any(pattern in text.lower() for pattern in SIGNOUT_PATTERNS):
+                    await self._process_signout(update, context, topic_id)
+                return
+            
+            # Check for Twitter links
+            if validate_twitter_link(text):
+                await self._process_drop(update, context, text, topic_id)
+                
+        except Exception as e:
+            logger.error(f"Error in _handle_session_topic_message: {e}")
+    
+    async def _handle_reaction_topic_message(self, update: Update, context: ContextTypes.DEFAULT_TYPE, topic_id: int, topic_info: Dict) -> None:
+        """Handle messages in reaction mode topics."""
+        try:
+            message = update.message
+            chat_id = message.chat_id
+            user_id = message.from_user.id
+            text = message.text.strip()
+            
+            # Check for Twitter links
+            if validate_twitter_link(text):
+                topic_mode = topic_info.get('mode')
+                required_reactions = 20 if topic_mode == REACTION_20_MODE else 30
+                
+                # Check if user has enough reactions
+                user_reactions = await self.reaction_service.get_user_reaction_count(chat_id, user_id, topic_id)
+                
+                if user_reactions >= required_reactions:
+                    await self._process_drop(update, context, text, topic_id)
+                    # Reset reaction count after successful drop
+                    await self.reaction_service.reset_user_reactions(chat_id, user_id, topic_id)
+                else:
+                    needed = required_reactions - user_reactions
+                    await message.reply_text(
+                        f"❌ You need {needed} more reactions before you can drop.\n"
+                        f"Current: {user_reactions}/{required_reactions}",
+                        quote=True
+                    )
+                    # Delete the message
+                    try:
+                        await message.delete()
+                    except Exception:
+                        pass
+                
+        except Exception as e:
+            logger.error(f"Error in _handle_reaction_topic_message: {e}")
+    
+    async def _handle_paid_topic_message(self, update: Update, context: ContextTypes.DEFAULT_TYPE, topic_id: int, topic_info: Dict) -> None:
+        """Handle messages in paid mode topics."""
+        try:
+            message = update.message
+            chat_id = message.chat_id
+            user_id = message.from_user.id
+            text = message.text.strip()
+            
+            # Check for Twitter links
+            if validate_twitter_link(text):
+                # Check if user has paid for drop permission
+                has_permission = await self.db_manager.check_paid_drop_permission(chat_id, user_id, topic_id)
+                
+                if has_permission:
+                    await self._process_drop(update, context, text, topic_id)
+                    # Remove permission after use
+                    await self.db_manager.use_paid_drop_permission(chat_id, user_id, topic_id)
+                else:
+                    keyboard = [[InlineKeyboardButton("💰 Buy Drop Permission", callback_data=f"buy_drop_{topic_id}")]]
+                    reply_markup = InlineKeyboardMarkup(keyboard)
+                    
+                    await message.reply_text(
+                        "❌ You need to purchase drop permission for this topic.\n"
+                        "Click the button below to buy access.",
+                        reply_markup=reply_markup,
+                        quote=True
+                    )
+                    # Delete the message
+                    try:
+                        await message.delete()
+                    except Exception:
+                        pass
+                
+        except Exception as e:
+            logger.error(f"Error in _handle_paid_topic_message: {e}")
+    
+    async def _handle_session_group_message(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle messages in session mode group."""
+        try:
+            message = update.message
+            text = message.text.strip()
+            
+            # Check for Twitter links
+            if validate_twitter_link(text):
+                await self._process_drop(update, context, text)
+                
+        except Exception as e:
+            logger.error(f"Error in _handle_session_group_message: {e}")
+    
+    async def _handle_reaction_group_message(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle messages in reaction mode group."""
+        try:
+            message = update.message
+            chat_id = message.chat_id
+            user_id = message.from_user.id
+            text = message.text.strip()
+            
+            # Check for Twitter links
+            if validate_twitter_link(text):
+                group_info = await self.db_manager.get_group(chat_id)
+                group_mode = group_info.get('mode')
+                required_reactions = 20 if group_mode == REACTION_20_MODE else 30
+                
+                # Check if user has enough reactions
+                user_reactions = await self.reaction_service.get_user_reaction_count(chat_id, user_id)
+                
+                if user_reactions >= required_reactions:
+                    await self._process_drop(update, context, text)
+                    # Reset reaction count after successful drop
+                    await self.reaction_service.reset_user_reactions(chat_id, user_id)
+                else:
+                    needed = required_reactions - user_reactions
+                    await message.reply_text(
+                        f"❌ You need {needed} more reactions before you can drop.\n"
+                        f"Current: {user_reactions}/{required_reactions}",
+                        quote=True
+                    )
+                    # Delete the message
+                    try:
+                        await message.delete()
+                    except Exception:
+                        pass
+                
+        except Exception as e:
+            logger.error(f"Error in _handle_reaction_group_message: {e}")
+    
+    async def _handle_paid_group_message(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle messages in paid mode group."""
+        try:
+            message = update.message
+            chat_id = message.chat_id
+            user_id = message.from_user.id
+            text = message.text.strip()
+            
+            # Check for Twitter links
+            if validate_twitter_link(text):
+                # Check if user has paid for drop permission
+                has_permission = await self.db_manager.check_paid_drop_permission(chat_id, user_id)
+                
+                if has_permission:
+                    await self._process_drop(update, context, text)
+                    # Remove permission after use
+                    await self.db_manager.use_paid_drop_permission(chat_id, user_id)
+                else:
+                    keyboard = [[InlineKeyboardButton("💰 Buy Drop Permission", callback_data="buy_drop")]]
+                    reply_markup = InlineKeyboardMarkup(keyboard)
+                    
+                    await message.reply_text(
+                        "❌ You need to purchase drop permission.\n"
+                        "Click the button below to buy access.",
+                        reply_markup=reply_markup,
+                        quote=True
+                    )
+                    # Delete the message
+                    try:
+                        await message.delete()
+                    except Exception:
+                        pass
+                
+        except Exception as e:
+            logger.error(f"Error in _handle_paid_group_message: {e}")
+    
+    async def _process_drop(self, update: Update, context: ContextTypes.DEFAULT_TYPE, link: str, topic_id: Optional[int] = None) -> None:
+        """Process a Twitter link drop."""
+        try:
+            message = update.message
+            chat_id = message.chat_id
+            user_id = message.from_user.id
+            
+            # Extract Twitter handle from link
+            twitter_handle = extract_twitter_handle(link)
+            
+            # Get user data
+            user_data = await self.db_manager.get_user_data(chat_id, user_id)
+            user_handle = user_data.get('twitter_handle') if user_data else None
+            
+            # Delete original message
+            try:
+                await message.delete()
+            except Exception:
+                pass
+            
+            # Create structured drop message
+            drop_data = {
+                'user_id': user_id,
+                'username': message.from_user.username or message.from_user.first_name,
+                'twitter_handle': twitter_handle or user_handle,
+                'link': link,
+                'chat_id': chat_id,
+                'topic_id': topic_id,
+                'created_at': datetime.now().isoformat()
+            }
+            
+            # Save drop to database
+            drop_id = await self.db_manager.add_drop(**drop_data)
+            
+            # Format and send structured message
+            formatted_message = format_drop_message(drop_data)
+            
+            # Send the structured drop message
+            if topic_id:
+                sent_message = await context.bot.send_message(
+                    chat_id=chat_id,
+                    message_thread_id=topic_id,
+                    text=formatted_message,
+                    parse_mode='Markdown',
+                    disable_web_page_preview=True
+                )
+            else:
+                sent_message = await context.bot.send_message(
+                    chat_id=chat_id,
+                    text=formatted_message,
+                    parse_mode='Markdown',
+                    disable_web_page_preview=True
+                )
+            
+            # Update drop with message ID for reaction tracking
+            await self.db_manager.update_drop(drop_id, {
+                'message_id': sent_message.message_id,
+                'status': 'accepted'
+            })
+            
+            logger.info(f"Processed drop from user {user_id} in chat {chat_id}, topic {topic_id}")
+            
+        except Exception as e:
+            logger.error(f"Error in _process_drop: {e}")
+            await message.reply_text("❌ Error processing your drop.", quote=True)
+    
+    async def _process_signout(self, update: Update, context: ContextTypes.DEFAULT_TYPE, topic_id: int) -> None:
+        """Process a session signout."""
+        try:
+            message = update.message
+            chat_id = message.chat_id
+            user_id = message.from_user.id
+            
+            # Check if user has active session
+            active_session = await self.session_service.get_active_session(chat_id, topic_id)
+            if not active_session:
+                await message.reply_text("❌ No active session to sign out from.", quote=True)
+                return
+            
+            # Record signout
+            success = await self.session_service.record_signout(
+                chat_id, user_id, active_session['session_id'], topic_id
+            )
+            
+            if success:
+                await message.reply_text("✅ Successfully signed out from session.", quote=True)
+                
+                # Update reputation based on participation
+                # This would be handled by reputation service
+                
+            else:
+                await message.reply_text("❌ Error signing out. You may have already signed out.", quote=True)
+                
+        except Exception as e:
+            logger.error(f"Error in _process_signout: {e}")
+            await message.reply_text("❌ Error processing signout.", quote=True)
+    
+    async def handle_reaction(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle reaction updates for reaction counting."""
+        try:
+            # This would be called by a reaction handler
+            # Telegram Bot API doesn't provide direct reaction updates
+            # This is a placeholder for future implementation or webhook handling
+            pass
+            
+        except Exception as e:
+            logger.error(f"Error in handle_reaction: {e}")

@@ -1,0 +1,219 @@
+"""
+Main entry point for the engagement bot.
+Completely rebuilt and modularized system.
+"""
+
+import logging
+import asyncio
+from typing import Dict, Any
+from telegram.ext import Application, CommandHandler, MessageHandler, CallbackQueryHandler, filters, ConversationHandler
+
+# Import configuration from config.py (single source of truth)
+from config import BOT_TOKEN, DATABASE_PATH, WEBHOOK_URL, WEBHOOK_PORT, validate_config
+
+# Import all handlers and services
+from bot.database.db_manager import DatabaseManager
+from bot.database.payment_config import PaymentConfigManager
+from bot.handlers.admin_handlers import AdminHandlers
+from bot.handlers.user_handlers import UserHandlers
+from bot.handlers.message_handlers import MessageHandlers
+from bot.handlers.ban_handlers import BanHandlers
+from bot.handlers.callback_handlers import CallbackHandlers
+from bot.handlers.session_handlers import SessionHandlers
+from bot.handlers.topic_handlers import TopicHandlers
+from bot.handlers.payment_handlers import PaymentHandlers
+from bot.handlers.payment_config_handlers import PaymentConfigHandlers
+from bot.handlers.payment_config_handlers import (
+    GATEWAY_SELECT, CRYPTOMUS_API_KEY, CRYPTOMUS_MERCHANT_ID, CRYPTOMUS_TEST_MODE,
+    HELKET_API_KEY, HELKET_SHOP_ID, HELKET_TEST_MODE
+)
+
+# Configure logging
+logging.basicConfig(
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+    level=logging.INFO
+)
+logger = logging.getLogger(__name__)
+
+class EngagementBot:
+    """Main bot class that orchestrates all components."""
+    
+    def __init__(self, token: str, db_path: str = './data/bot.db'):
+        self.token = token
+        self.db_path = db_path
+        self.application = Application.builder().token(token).build()
+        self.db_manager = None
+        self.payment_config_manager = None
+        self.handlers = {}
+        
+    async def initialize(self):
+        """Initialize database and all handlers."""
+        try:
+            # Initialize database
+            self.db_manager = DatabaseManager(self.db_path)
+            await self.db_manager.init_db()
+            logger.info("Database initialized successfully")
+            
+            # Initialize payment config manager
+            self.payment_config_manager = PaymentConfigManager(self.db_path)
+            await self.payment_config_manager.init_payment_config_table()
+            logger.info("Payment configuration table initialized")
+            
+            # Initialize all handlers
+            self.handlers = {
+                'admin': AdminHandlers(self.db_manager),
+                'user': UserHandlers(self.db_manager),
+                'message': MessageHandlers(self.db_manager),
+                'ban': BanHandlers(self.db_manager),
+                'callback': CallbackHandlers(self.db_manager),
+                'session': SessionHandlers(self.db_manager),
+                'topic': TopicHandlers(self.db_manager),
+                'payment': PaymentHandlers(self.db_manager),
+                'payment_config': PaymentConfigHandlers(self.db_path)
+            }
+            
+            logger.info("All handlers initialized successfully")
+            
+        except Exception as e:
+            logger.error(f"Error during initialization: {e}")
+            raise
+    
+    def setup_handlers(self):
+        """Setup all command and message handlers."""
+        try:
+            # Payment Gateway Configuration Conversation Handler
+            payment_config_conv = ConversationHandler(
+                entry_points=[CommandHandler("setupgateway", self.handlers['payment_config'].setup_payment_gateway)],
+                states={
+                    GATEWAY_SELECT: [CallbackQueryHandler(self.handlers['payment_config'].gateway_selected)],
+                    CRYPTOMUS_API_KEY: [MessageHandler(filters.TEXT & ~filters.COMMAND, self.handlers['payment_config'].cryptomus_api_key)],
+                    CRYPTOMUS_MERCHANT_ID: [MessageHandler(filters.TEXT & ~filters.COMMAND, self.handlers['payment_config'].cryptomus_merchant_id)],
+                    CRYPTOMUS_TEST_MODE: [CallbackQueryHandler(self.handlers['payment_config'].cryptomus_test_mode)],
+                    HELKET_API_KEY: [MessageHandler(filters.TEXT & ~filters.COMMAND, self.handlers['payment_config'].helket_api_key)],
+                    HELKET_SHOP_ID: [MessageHandler(filters.TEXT & ~filters.COMMAND, self.handlers['payment_config'].helket_shop_id)],
+                    HELKET_TEST_MODE: [CallbackQueryHandler(self.handlers['payment_config'].helket_test_mode)],
+                },
+                fallbacks=[CommandHandler("cancel", self.handlers['payment_config'].cancel_setup)]
+            )
+            self.application.add_handler(payment_config_conv)
+            
+            # Payment Gateway Management Commands
+            self.application.add_handler(CommandHandler("viewgateways", self.handlers['payment_config'].view_gateways))
+            self.application.add_handler(CommandHandler("togglegateway", self.handlers['payment_config'].toggle_gateway))
+            self.application.add_handler(CommandHandler("deletegateway", self.handlers['payment_config'].delete_gateway))
+            
+            # Admin commands
+            self.application.add_handler(CommandHandler("admin", self.handlers['admin'].admin_menu))
+            self.application.add_handler(CommandHandler("topics", self.handlers['admin'].handle_topics_command))
+            self.application.add_handler(CommandHandler("settopicmode", self.handlers['admin'].set_topic_mode))
+            self.application.add_handler(CommandHandler("setfine", self.handlers['admin'].set_fine_amount))
+            self.application.add_handler(CommandHandler("setdroppayment", self.handlers['admin'].set_drop_payment))
+            self.application.add_handler(CommandHandler("pendingpayments", self.handlers['admin'].pending_payments))
+            self.application.add_handler(CommandHandler("paymentsettings", self.handlers['admin'].payment_settings))
+            
+            # User commands
+            self.application.add_handler(CommandHandler("points", self.handlers['user'].handle_points))
+            self.application.add_handler(CommandHandler("drops", self.handlers['user'].handle_drops))
+            self.application.add_handler(CommandHandler("xid", self.handlers['user'].handle_xid))
+            self.application.add_handler(CommandHandler("leaderboard", self.handlers['user'].handle_leaderboard))
+            self.application.add_handler(CommandHandler("manual", self.handlers['user'].handle_manual))
+            self.application.add_handler(CommandHandler("rules", self.handlers['user'].handle_rules))
+            
+            # Session commands
+            self.application.add_handler(CommandHandler("startsession", self.handlers['session'].start_session))
+            self.application.add_handler(CommandHandler("endsession", self.handlers['session'].end_session))
+            self.application.add_handler(CommandHandler("defaulters", self.handlers['session'].get_defaulters))
+            self.application.add_handler(CommandHandler("sessionstats", self.handlers['session'].get_session_stats))
+            
+            # Topic commands
+            self.application.add_handler(CommandHandler("setsignout", self.handlers['topic'].set_signout_topic))
+            self.application.add_handler(CommandHandler("removetopicmode", self.handlers['topic'].remove_topic_mode))
+            
+            # Ban commands
+            self.application.add_handler(CommandHandler("ban", self.handlers['ban'].ban_user))
+            self.application.add_handler(CommandHandler("unban", self.handlers['ban'].unban_user))
+            self.application.add_handler(CommandHandler("appeal", self.handlers['ban'].handle_ban_appeal))
+            
+            # Payment commands
+            self.application.add_handler(CommandHandler("buydrop", self.handlers['payment'].buy_drop_permission))
+            self.application.add_handler(CommandHandler("checkpayment", self.handlers['payment'].check_payment_status))
+            
+            # Message handlers
+            self.application.add_handler(
+                MessageHandler(filters.TEXT & ~filters.COMMAND, self.handlers['message'].handle_message)
+            )
+            
+            # Callback query handler
+            self.application.add_handler(CallbackQueryHandler(self.handlers['callback'].handle_callback))
+            
+            logger.info("All handlers registered successfully")
+            
+        except Exception as e:
+            logger.error(f"Error setting up handlers: {e}")
+            raise
+    
+    async def start_polling(self):
+        """Start the bot with polling."""
+        try:
+            await self.initialize()
+            self.setup_handlers()
+            
+            logger.info("Starting bot polling...")
+            await self.application.run_polling(
+                allowed_updates=['message', 'callback_query', 'chat_member']
+            )
+            
+        except Exception as e:
+            logger.error(f"Error starting bot: {e}")
+            raise
+    
+    async def start_webhook(self, webhook_url: str, port: int = 8443):
+        """Start the bot with webhook (for production)."""
+        try:
+            await self.initialize()
+            self.setup_handlers()
+            
+            logger.info(f"Starting bot webhook on {webhook_url}:{port}")
+            await self.application.run_webhook(
+                listen="0.0.0.0",
+                port=port,
+                webhook_url=webhook_url,
+                allowed_updates=['message', 'callback_query', 'chat_member']
+            )
+            
+        except Exception as e:
+            logger.error(f"Error starting webhook: {e}")
+            raise
+
+async def main():
+    """Main function to run the bot."""
+    try:
+        # Validate configuration before starting
+        validate_config()
+        logger.info("Configuration validated successfully")
+        
+    except ValueError as e:
+        logger.error(f"Configuration error: {e}")
+        logger.error("Please check your .env file and ensure all required variables are set")
+        return
+    
+    # Create data directory if it doesn't exist
+    import os
+    os.makedirs(os.path.dirname(DATABASE_PATH) if os.path.dirname(DATABASE_PATH) else './data', exist_ok=True)
+    
+    # Create and start bot
+    bot = EngagementBot(BOT_TOKEN, DATABASE_PATH)
+    
+    # Check if webhook mode is enabled
+    if WEBHOOK_URL:
+        await bot.start_webhook(WEBHOOK_URL, WEBHOOK_PORT)
+    else:
+        await bot.start_polling()
+
+if __name__ == '__main__':
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        logger.info("Bot stopped by user")
+    except Exception as e:
+        logger.error(f"Fatal error: {e}")

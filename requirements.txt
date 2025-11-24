@@ -1,0 +1,46 @@
+# Core dependencies
+python-telegram-bot>=20.0
+aiohttp>=3.8.0
+aiosqlite>=0.19.0
+asyncio-mqtt>=0.11.0
+
+# Database and ORM
+#sqlite3
+
+# Cryptography for payment security
+cryptography>=3.4.8
+pycryptodome>=3.15.0
+
+# HTTP client for payment gateways
+httpx>=0.24.0
+requests>=2.28.0
+
+# Data validation and parsing
+pydantic>=2.0.0
+python-dateutil>=2.8.2
+
+# Logging and monitoring
+structlog>=22.1.0
+python-json-logger>=2.0.4
+
+# Configuration management
+python-dotenv>=0.19.0
+pyyaml>=6.0
+
+# Testing dependencies
+pytest>=7.0.0
+pytest-asyncio>=0.21.0
+pytest-mock>=3.10.0
+pytest-cov>=4.0.0
+
+# Development dependencies
+black>=22.0.0
+flake8>=5.0.0
+mypy>=1.0.0
+pre-commit>=2.20.0
+
+# Optional: Performance monitoring
+psutil>=5.9.0
+
+# Optional: Advanced scheduling
+apscheduler>=3.9.0

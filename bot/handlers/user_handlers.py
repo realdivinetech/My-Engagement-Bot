@@ -1,0 +1,385 @@
+"""
+User handlers for the engagement bot.
+Handles user commands like points, drops, xid, etc.
+"""
+
+import logging
+from typing import Dict, Any, Optional
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram.ext import ContextTypes
+
+from ..database.db_manager import DatabaseManager
+from ..services.reputation_service import ReputationService
+from ..utils.constants import REPUTATION_VALUES
+from ..utils.formatters import format_user_stats, format_leaderboard
+from ..utils.validators import validate_twitter_handle
+
+logger = logging.getLogger(__name__)
+
+class UserHandlers:
+    """Handles all user-related commands and interactions."""
+    
+    def __init__(self, db_manager: DatabaseManager):
+        self.db_manager = db_manager
+        self.reputation_service = ReputationService(db_manager)
+    
+    async def handle_points(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle /points command - show user's reputation points."""
+        try:
+            user_id = update.effective_user.id
+            chat_id = update.effective_chat.id
+            
+            # Get user stats
+            user_stats = await self.reputation_service.get_user_reputation(chat_id, user_id)
+            
+            if not user_stats:
+                await update.message.reply_text(
+                    "📊 **Your Stats**\n\n"
+                    "You haven't participated in any sessions yet.\n"
+                    "Drop some links and engage to start earning points!",
+                    parse_mode='Markdown'
+                )
+                return
+            
+            # Format user stats
+            stats_text = await format_user_stats(user_stats)
+            
+            keyboard = [
+                [
+                    InlineKeyboardButton("🏆 Leaderboard", callback_data="user_leaderboard"),
+                    InlineKeyboardButton("📈 History", callback_data="user_history")
+                ],
+                [InlineKeyboardButton("🔄 Refresh", callback_data="refresh_points")]
+            ]
+            reply_markup = InlineKeyboardMarkup(keyboard)
+            
+            await update.message.reply_text(
+                f"📊 **Your Stats**\n\n{stats_text}",
+                reply_markup=reply_markup,
+                parse_mode='Markdown'
+            )
+            
+        except Exception as e:
+            logger.error(f"Error in handle_points: {e}")
+            await update.message.reply_text("❌ Error loading your stats.")
+    
+    async def handle_drops(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle /drops command - show user's recent drops."""
+        try:
+            user_id = update.effective_user.id
+            chat_id = update.effective_chat.id
+            
+            # Get user's recent drops
+            drops = await self.db_manager.get_user_drops(chat_id, user_id, limit=10)
+            
+            if not drops:
+                await update.message.reply_text(
+                    "📋 **Your Drops**\n\n"
+                    "You haven't dropped any links yet.\n"
+                    "Share your X/Twitter links to get started!",
+                    parse_mode='Markdown'
+                )
+                return
+            
+            message = "📋 **Your Recent Drops**\n\n"
+            
+            for i, drop in enumerate(drops, 1):
+                status_emoji = "✅" if drop['status'] == 'accepted' else "⏳" if drop['status'] == 'pending' else "❌"
+                
+                message += f"{i}. {status_emoji} **{drop['twitter_handle'] or 'Unknown'}**\n"
+                message += f"   🔗 [Link]({drop['link']})\n"
+                message += f"   📅 {drop['created_at'][:10]}\n"
+                
+                if drop['status'] == 'rejected':
+                    message += f"   ❌ Reason: {drop.get('rejection_reason', 'Unknown')}\n"
+                elif drop['status'] == 'accepted':
+                    message += f"   ⚡ Reactions: {drop.get('reaction_count', 0)}\n"
+                
+                message += "\n"
+            
+            keyboard = [
+                [
+                    InlineKeyboardButton("📊 Stats", callback_data="user_stats"),
+                    InlineKeyboardButton("🔄 Refresh", callback_data="refresh_drops")
+                ]
+            ]
+            reply_markup = InlineKeyboardMarkup(keyboard)
+            
+            await update.message.reply_text(
+                message,
+                reply_markup=reply_markup,
+                parse_mode='Markdown'
+            )
+            
+        except Exception as e:
+            logger.error(f"Error in handle_drops: {e}")
+            await update.message.reply_text("❌ Error loading your drops.")
+    
+    async def handle_xid(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle /xid command - set or view Twitter handle."""
+        try:
+            user_id = update.effective_user.id
+            chat_id = update.effective_chat.id
+            
+            if len(context.args) == 0:
+                # Show current XID
+                user_data = await self.db_manager.get_user_data(chat_id, user_id)
+                current_xid = user_data.get('twitter_handle') if user_data else None
+                
+                if current_xid:
+                    keyboard = [[InlineKeyboardButton("✏️ Change XID", callback_data="change_xid")]]
+                    reply_markup = InlineKeyboardMarkup(keyboard)
+                    
+                    await update.message.reply_text(
+                        f"🐦 **Your Twitter Handle**\n\n@{current_xid}",
+                        reply_markup=reply_markup,
+                        parse_mode='Markdown'
+                    )
+                else:
+                    await update.message.reply_text(
+                        "🐦 **Set Your Twitter Handle**\n\n"
+                        "Usage: `/xid @your_handle`\n"
+                        "Example: `/xid @johndoe`",
+                        parse_mode='Markdown'
+                    )
+                return
+            
+            # Set new XID
+            new_handle = context.args[0].strip()
+            
+            # Clean up handle format
+            if new_handle.startswith('@'):
+                new_handle = new_handle[1:]
+            
+            if not validate_twitter_handle(new_handle):
+                await update.message.reply_text(
+                    "❌ Invalid Twitter handle format.\n"
+                    "Handle should contain only letters, numbers, and underscores."
+                )
+                return
+            
+            # Update user's Twitter handle
+            await self.db_manager.update_user_data(chat_id, user_id, {
+                'twitter_handle': new_handle
+            })
+            
+            await update.message.reply_text(
+                f"✅ Twitter handle set to **@{new_handle}**",
+                parse_mode='Markdown'
+            )
+            
+        except Exception as e:
+            logger.error(f"Error in handle_xid: {e}")
+            await update.message.reply_text("❌ Error setting Twitter handle.")
+    
+    async def handle_leaderboard(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle /leaderboard command - show top users."""
+        try:
+            chat_id = update.effective_chat.id
+            topic_id = getattr(update.effective_message, 'message_thread_id', None)
+            
+            # Get leaderboard data
+            if topic_id:
+                leaderboard = await self.reputation_service.get_topic_leaderboard(chat_id, topic_id)
+                title = f"🏆 **Topic #{topic_id} Leaderboard**"
+            else:
+                leaderboard = await self.reputation_service.get_group_leaderboard(chat_id)
+                title = "🏆 **Group Leaderboard**"
+            
+            if not leaderboard:
+                await update.message.reply_text(
+                    f"{title}\n\n"
+                    "No data available yet.\n"
+                    "Start engaging to see the leaderboard!",
+                    parse_mode='Markdown'
+                )
+                return
+            
+            # Format leaderboard
+            leaderboard_text = await format_leaderboard(leaderboard, context.bot)
+            
+            keyboard = [
+                [
+                    InlineKeyboardButton("📊 My Stats", callback_data="user_stats"),
+                    InlineKeyboardButton("🔄 Refresh", callback_data="refresh_leaderboard")
+                ]
+            ]
+            reply_markup = InlineKeyboardMarkup(keyboard)
+            
+            await update.message.reply_text(
+                f"{title}\n\n{leaderboard_text}",
+                reply_markup=reply_markup,
+                parse_mode='Markdown'
+            )
+            
+        except Exception as e:
+            logger.error(f"Error in handle_leaderboard: {e}")
+            await update.message.reply_text("❌ Error loading leaderboard.")
+    
+    async def handle_manual(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle /manual command - show user manual."""
+        try:
+            chat_id = update.effective_chat.id
+            group_info = await self.db_manager.get_group(chat_id)
+            group_mode = group_info.get('mode', 'session') if group_info else 'session'
+            
+            manual_text = f"""
+📖 **User Manual**
+
+**Current Mode:** {group_mode.title()}
+
+**Basic Commands:**
+• `/points` - View your reputation points
+• `/drops` - See your recent drops
+• `/xid @handle` - Set your Twitter handle
+• `/leaderboard` - View top users
+• `/rules` - View engagement rules
+
+**How to Engage:**
+"""
+            
+            if group_mode == 'session':
+                manual_text += """
+**Session Mode:**
+1. Wait for admin to start a session
+2. Drop your X/Twitter link when session is active
+3. Engage with others' content (like, retweet, comment)
+4. Sign out in the designated signout topic when done
+5. Earn points based on your engagement quality
+
+**Session Commands:**
+• Drop format: Just paste your X/Twitter link
+• Signout: Type "Done" in signout topic
+"""
+            
+            elif group_mode in ['20links', '30links']:
+                reactions_needed = 20 if group_mode == '20links' else 30
+                manual_text += f"""
+**Reaction Mode ({reactions_needed} reactions):**
+1. Engage with {reactions_needed} posts since your last drop
+2. React with emojis to show engagement
+3. Once you have enough reactions, you can drop your link
+4. Bot will automatically track your engagement
+
+**Engagement Rules:**
+• React to posts with genuine engagement
+• No spam reactions or fake engagement
+• Quality over quantity - meaningful interactions count more
+"""
+            
+            elif group_mode == 'paid':
+                manual_text += """
+**Paid Mode:**
+1. Purchase a drop slot using `/buydrop`
+2. Choose payment method (Cryptomus or Helket)
+3. Complete payment to unlock drop permission
+4. Drop your link once payment is confirmed
+5. Each payment allows one drop per session
+
+**Payment Commands:**
+• `/buydrop` - Purchase drop permission
+• `/pendingpayments` - Check payment status
+"""
+            
+            manual_text += """
+
+**Payment & Bans:**
+• If banned, you can pay a fine to get unbanned
+• Use payment buttons in DM to complete transactions
+• Automatic unban and group invite after payment
+
+**Tips for Success:**
+• Set your Twitter handle with `/xid @yourhandle`
+• Engage genuinely with others' content
+• Follow group rules and be respectful
+• Check leaderboard to track your progress
+
+Need help? Contact group admins.
+            """
+            
+            keyboard = [
+                [
+                    InlineKeyboardButton("📋 Rules", callback_data="show_rules"),
+                    InlineKeyboardButton("📊 My Stats", callback_data="user_stats")
+                ]
+            ]
+            reply_markup = InlineKeyboardMarkup(keyboard)
+            
+            await update.message.reply_text(
+                manual_text,
+                reply_markup=reply_markup,
+                parse_mode='Markdown'
+            )
+            
+        except Exception as e:
+            logger.error(f"Error in handle_manual: {e}")
+            await update.message.reply_text("❌ Error loading manual.")
+    
+    async def handle_rules(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle /rules command - show engagement rules."""
+        try:
+            rules_text = """
+📋 **Engagement Rules**
+
+**General Rules:**
+1. **Genuine Engagement Only** - Real likes, retweets, and comments
+2. **No Spam** - Quality interactions, not quantity spam
+3. **Respect Others** - Be courteous and professional
+4. **One Account** - Use only your main Twitter account
+5. **Follow Instructions** - Listen to admin commands and bot messages
+
+**Drop Guidelines:**
+• Only share your own X/Twitter content
+• Links must be active and accessible
+• No NSFW, offensive, or inappropriate content
+• No duplicate drops in the same session
+
+**Engagement Requirements:**
+• Like the post genuinely
+• Retweet with or without comment
+• Leave meaningful comments when possible
+• Engage within reasonable time frames
+
+**Violations & Consequences:**
+• Fake engagement → Warning or ban
+• Spam behavior → Temporary ban
+• Repeated violations → Permanent ban
+• Bans can be lifted by paying fines (if enabled)
+
+**Reputation System:**
+• Earn points for quality engagement
+• Lose points for violations
+• Higher reputation = better standing in community
+• Check `/points` to see your current status
+
+**Payment Rules (if applicable):**
+• All payments are final
+• Pay only through official bot payment methods
+• Contact admins if payment issues occur
+• Refunds only in case of technical errors
+
+**Getting Help:**
+• Use `/manual` for detailed instructions
+• Contact group admins for support
+• Report issues or bugs to administrators
+
+Remember: This is about building a genuine engagement community. Play fair and help others succeed!
+            """
+            
+            keyboard = [
+                [
+                    InlineKeyboardButton("📖 Manual", callback_data="show_manual"),
+                    InlineKeyboardButton("📊 My Stats", callback_data="user_stats")
+                ]
+            ]
+            reply_markup = InlineKeyboardMarkup(keyboard)
+            
+            await update.message.reply_text(
+                rules_text,
+                reply_markup=reply_markup,
+                parse_mode='Markdown'
+            )
+            
+        except Exception as e:
+            logger.error(f"Error in handle_rules: {e}")
+            await update.message.reply_text("❌ Error loading rules.")
