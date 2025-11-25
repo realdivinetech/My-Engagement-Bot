@@ -4,6 +4,7 @@ Handles all inline keyboard button callbacks.
 """
  
 import logging
+import re
 from typing import Dict, Any, Optional
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ContextTypes
@@ -31,29 +32,89 @@ class CallbackHandlers:
         """Main callback handler - routes callbacks based on data."""
         try:
             query = update.callback_query
-            await query.answer()
+            if not query:
+                logger.warning("handle_callback called but update.callback_query is None")
+                return
+
+            # Log incoming callback for debugging unresponsive-button issues
+            callback_data = query.data or ""
+            user_id = (update.effective_user.id if update.effective_user else None)
+            chat_id = (update.effective_chat.id if update.effective_chat else None)
+            message_id = (query.message.message_id if query.message else None)
+            logger.info(
+                f"CallbackQuery received: user_id={user_id} chat_id={chat_id} "
+                f"message_id={message_id} data={callback_data}"
+            )
+
+            # Acknowledge quickly so the client doesn't show a loading state
+            try:
+                await query.answer()
+            except Exception:
+                # Best-effort — keep processing even if answer fails
+                logger.exception("Failed to answer callback query")
             
-            callback_data = query.data
-            
-            # Route based on callback data prefix
-            if callback_data.startswith('admin_'):
-                await self._handle_admin_callback(update, context, callback_data)
-            elif callback_data.startswith('user_'):
-                await self._handle_user_callback(update, context, callback_data)
-            elif callback_data.startswith('payment_'):
-                await self._handle_payment_callback(update, context, callback_data)
-            elif callback_data.startswith('ban_'):
-                await self._handle_ban_callback(update, context, callback_data)
-            elif callback_data.startswith('topic_'):
-                await self._handle_topic_callback(update, context, callback_data)
-            elif callback_data.startswith('session_'):
-                await self._handle_session_callback(update, context, callback_data)
-            else:
-                await self._handle_general_callback(update, context, callback_data)
+            # Robust routing: normalize token (left of first ':') and route
+            token = callback_data.split(':', 1)[0]
+
+            # Admin-related tokens (legacy patterns included)
+            admin_tokens = {
+                'admin_stats', 'admin_topics', 'admin_sessions', 'admin_payments',
+                'admin_bans', 'admin_leaderboard', 'admin_group_list', 'admin_menu',
+                'admin_exit', 'group_select', 'action', 'add_topic', 'edit_topic',
+                'payment_history', 'pending_payments', 'set_fine', 'set_drop_payment'
+            }
+
+            # Payment-related tokens
+            payment_tokens = {'payment', 'check_payment', 'cancel_payment', 'buydrop', 'pay', 'pay:close', 'pay:back', 'buy_drop'}
+
+            # Ban/defaulter tokens
+            ban_tokens = {'ban', 'unban', 'mute', 'unmute', 'bandefaulters', 'mutedefaulters', 'warndefaulters', 'view_active_bans', 'ban_history'}
+
+            # Topic tokens
+            topic_tokens = {'topic', 'topic_manage', 'topic_approve', 'topic_unapprove', 'topic_mode', 'topic_set_links', 'topic_set_signout'}
+
+            # Session/manual/general tokens
+            general_tokens = {'show_manual', 'show_rules', 'manual', 'manual_close', 'manual_next', 'manual_prev', 'manual_', 'nreact', 'nav'}
+
+            # Determine handler
+            try:
+                if token.startswith('admin') or token in admin_tokens or token == 'group_select' or token == 'action':
+                    logger.info(f"Dispatching to admin handler for token={token}")
+                    await self._handle_admin_callback(update, context, callback_data)
+                elif token.startswith('user') or callback_data.startswith('user_'):
+                    logger.info(f"Dispatching to user handler for token={token}")
+                    await self._handle_user_callback(update, context, callback_data)
+                elif token in payment_tokens or callback_data.startswith('check_payment_'):
+                    logger.info(f"Dispatching to payment handler for token={token}")
+                    await self._handle_payment_callback(update, context, callback_data)
+                elif token in ban_tokens or callback_data.startswith(('ban_', 'unban', 'mute', 'unmute')):
+                    logger.info(f"Dispatching to ban handler for token={token}")
+                    await self._handle_ban_callback(update, context, callback_data)
+                elif token in topic_tokens or token.startswith('topic'):
+                    logger.info(f"Dispatching to topic handler for token={token}")
+                    await self._handle_topic_callback(update, context, callback_data)
+                elif token.startswith('session') or token in general_tokens or callback_data.startswith('manual_'):
+                    logger.info(f"Dispatching to session/general handler for token={token}")
+                    # Prefer session handler for explicit session_ tokens, otherwise general
+                    if token.startswith('session'):
+                        await self._handle_session_callback(update, context, callback_data)
+                    else:
+                        await self._handle_general_callback(update, context, callback_data)
+                else:
+                    logger.info(f"Dispatching to general handler (fallback) for token={token}")
+                    await self._handle_general_callback(update, context, callback_data)
+            except Exception:
+                logger.exception(f"Error dispatching callback token={token} data={callback_data}")
                 
         except Exception as e:
-            logger.error(f"Error in handle_callback: {e}")
-            await query.answer("❌ Error processing request.")
+            # Log full exception with stack trace for diagnostics
+            logger.exception("Unhandled error in handle_callback")
+            try:
+                # Try to notify the user if possible
+                if update and getattr(update, 'callback_query', None):
+                    await update.callback_query.answer("❌ Error processing request.")
+            except Exception:
+                logger.exception("Failed to send error answer to user")
     
     async def _handle_admin_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE, callback_data: str) -> None:
         """Handle admin-related callbacks."""
@@ -355,11 +416,20 @@ Select an option to manage bans:
                 user_stats = await reputation_service.get_user_reputation(chat_id, user_id)
                 stats_text = await format_user_stats(user_stats) if user_stats else "No data available yet."
                 
+                # Show leaderboard button only to admins
+                try:
+                    from ..utils.admin_check import is_admin
+                    show_leaderboard = await is_admin(user_id, chat_id, context)
+                except Exception:
+                    show_leaderboard = False
+
+                buttons = []
+                if show_leaderboard:
+                    buttons.append(InlineKeyboardButton("🏆 Leaderboard", callback_data="user_leaderboard"))
+                buttons.append(InlineKeyboardButton("📈 History", callback_data="user_history"))
+
                 keyboard = [
-                    [
-                        InlineKeyboardButton("🏆 Leaderboard", callback_data="user_leaderboard"),
-                        InlineKeyboardButton("📈 History", callback_data="user_history")
-                    ],
+                    buttons,
                     [InlineKeyboardButton("🔄 Refresh", callback_data="user_stats")]
                 ]
                 reply_markup = InlineKeyboardMarkup(keyboard)
@@ -371,6 +441,18 @@ Select an option to manage bans:
                 )
                 
             elif callback_data == 'user_leaderboard':
+                # Only allow admins to view the group leaderboard via this callback
+                try:
+                    from ..utils.admin_check import admin_only
+                    if not await admin_only(update, context):
+                        return
+                except Exception:
+                    # If admin check fails unexpectedly, deny access
+                    try:
+                        await update.callback_query.answer("🚫 Access denied.", show_alert=True)
+                    except Exception:
+                        pass
+                    return
                 from ..services.reputation_service import ReputationService
                 from ..utils.formatters import format_leaderboard
                 
@@ -631,10 +713,10 @@ Select an option to manage bans:
 **Current Mode:** {group_mode.title()}
 
 **Basic Commands:**
-• `/points` - View your reputation points
-• `/drops` - See your recent drops
-• `/xid @handle` - Set your Twitter handle
-• `/rules` - View engagement rules
+• /points - View your reputation points
+• /drops - See your recent drops
+• /xid @handle - Set your Twitter handle
+• /rules - View engagement rules
 
 **How to Engage:**
 """
@@ -669,15 +751,15 @@ Select an option to manage bans:
                 elif group_mode == 'paid':
                     manual_text += """
 **Paid Mode:**
-1. Purchase a drop slot using `/buydrop`
+1. Purchase a drop slot using /buydrop
 2. Choose payment method (Cryptomus or Heleket)
 3. Complete payment to unlock drop permission
 4. Drop your link once payment is confirmed
 5. Each payment allows one drop per session
 
 **Payment Commands:**
-• `/buydrop` - Purchase drop permission
-• `/pendingpayments` - Check payment status
+• /buydrop - Purchase drop permission
+• /pendingpayments - Check payment status
 """
 
                 manual_text += """
@@ -688,7 +770,7 @@ Select an option to manage bans:
 • Automatic unban and group invite after payment
 
 **Tips for Success:**
-• Set your Twitter handle with `/xid @yourhandle`
+• Set your Twitter handle with /xid @yourhandle
 • Engage genuinely with others' content
 • Follow group rules and be respectful
 • Check leaderboard to track your progress
@@ -737,7 +819,7 @@ Need help? Contact group admins.
 • Earn points for quality engagement
 • Lose points for violations
 • Higher reputation = better standing in community
-• Check `/points` to see your current status
+• Check /points to see your current status
 
 **Payment Rules (if applicable):**
 • All payments are final
@@ -746,9 +828,9 @@ Need help? Contact group admins.
 • Refunds only in case of technical errors
 
 **Getting Help:**
-• Use `/manual` for detailed instructions
-• Contact group admins for support
-• Report issues or bugs to administrators
+• Use /manual for detailed instructions
+                • Contact group admins for support
+                • Report issues or bugs to administrators
 
 Remember: This is about building a genuine engagement community. Play fair and help others succeed!
 """

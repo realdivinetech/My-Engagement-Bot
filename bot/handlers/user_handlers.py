@@ -11,7 +11,7 @@ from ..database.db_manager import DatabaseManager
 from ..services.reputation_service import ReputationService
 from ..utils.constants import REPUTATION_VALUES
 from ..utils.formatters import format_user_stats, format_leaderboard
-from ..utils.admin_check import admin_only
+from ..utils.admin_check import admin_only, is_admin
 from ..utils.validators import validate_twitter_handle
 
 logger = logging.getLogger(__name__)
@@ -61,11 +61,19 @@ class UserHandlers:
             # Format user stats
             stats_text = await format_user_stats(user_stats)
             
+            # Show leaderboard button only to admins
+            try:
+                show_leaderboard = await is_admin(user_id, chat_id, context)
+            except Exception:
+                show_leaderboard = False
+
+            buttons = []
+            if show_leaderboard:
+                buttons.append(InlineKeyboardButton("🏆 Leaderboard", callback_data="user_leaderboard"))
+            buttons.append(InlineKeyboardButton("📈 History", callback_data="user_history"))
+
             keyboard = [
-                [
-                    InlineKeyboardButton("🏆 Leaderboard", callback_data="user_leaderboard"),
-                    InlineKeyboardButton("📈 History", callback_data="user_history")
-                ],
+                buttons,
                 [InlineKeyboardButton("🔄 Refresh", callback_data="refresh_points")]
             ]
             reply_markup = InlineKeyboardMarkup(keyboard)
@@ -249,10 +257,10 @@ class UserHandlers:
 **Current Mode:** {group_mode.title()}
 
 **Basic Commands:**
-• `/points` - View your reputation points
-• `/drops` - See your recent drops
-• `/xid @handle` - Set your Twitter handle
-• `/rules` - View engagement rules
+• /points - View your reputation points
+• /drops - See your recent drops
+• /xid @handle - Set your Twitter handle
+• /rules - View engagement rules
 
 **How to Engage:**
 """
@@ -296,8 +304,8 @@ class UserHandlers:
 5. Each payment allows one drop per session
 
 **Payment Commands:**
-• `/buydrop` - Purchase drop permission
-• `/pendingpayments` - Check payment status
+• /buydrop - Purchase drop permission
+• /pendingpayments - Check payment status
 """
             
             manual_text += """
@@ -308,7 +316,7 @@ class UserHandlers:
 • Automatic unban and group invite after payment
 
 **Tips for Success:**
-• Set your Twitter handle with `/xid @yourhandle`
+• Set your Twitter handle with /xid @yourhandle
 • Engage genuinely with others' content
 • Follow group rules and be respectful
 • Check leaderboard to track your progress
@@ -339,15 +347,21 @@ Need help? Contact group admins.
         try:
             commands_text = (
                 "📜 **Available User Commands**\n\n"
-                "• `/start` — Welcome and quick manual\n"
-                "• `/help` — Same as manual\n"
-                "• `/manual` — Detailed usage guide\n"
-                "• `/rules` — Engagement rules\n"
-                "• `/points` — View your reputation points\n"
-                "• `/drops` — View your recent drops\n"
-                "• `/xid @handle` — Set your Twitter handle\n"
+                "• /start — Welcome and quick manual\n"
+                "• /help — Same as manual\n"
+                "• /manual — Detailed usage guide\n"
+                "• /rules — Engagement rules\n"
+                "• /points — View your reputation points\n"
+                "• /drops — View your recent drops\n"
+                "• /xid @handle — Set your Twitter handle\n"
+                "• /leaderboard — View top users\n"
+                "• /getgroupid — Show current chat id\n"
             )
-            keyboard = [[InlineKeyboardButton("📖 Manual", callback_data="show_manual"), InlineKeyboardButton("📋 Rules", callback_data="show_rules")]]
+            keyboard = [[
+                InlineKeyboardButton("📖 Manual", callback_data="show_manual"),
+                InlineKeyboardButton("📋 Rules", callback_data="show_rules"),
+                InlineKeyboardButton("📊 My Stats", callback_data="user_stats")
+            ]]
             await update.message.reply_text(commands_text, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode='Markdown')
         except Exception as e:
             logger.error(f"Error in handle_commands: {e}")
@@ -402,7 +416,7 @@ Need help? Contact group admins.
 • Earn points for quality engagement
 • Lose points for violations
 • Higher reputation = better standing in community
-• Check `/points` to see your current status
+• Check /points to see your current status
 
 **Payment Rules (if applicable):**
 • All payments are final
@@ -411,7 +425,7 @@ Need help? Contact group admins.
 • Refunds only in case of technical errors
 
 **Getting Help:**
-• Use `/manual` for detailed instructions
+• Use /manual for detailed instructions
 • Contact group admins for support
 • Report issues or bugs to administrators
 
