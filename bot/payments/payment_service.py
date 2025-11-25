@@ -8,9 +8,9 @@ import uuid
 from typing import Dict, Optional, List
 from ..database.db_manager import DatabaseManager
 from ..database.payment_config import PaymentConfigManager
-from ..utils.constants import PAYMENT_PENDING, PAYMENT_COMPLETED, GATEWAY_CRYPTOMUS, GATEWAY_HELKET
+from ..utils.constants import PAYMENT_PENDING, PAYMENT_COMPLETED, GATEWAY_CRYPTOMUS, GATEWAY_HELEKET
 from .cryptomus import CryptomusGateway
-from .helket import HelketGateway
+from .heleket import HeleketGateway
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +34,7 @@ class PaymentService:
         
         # Gateways will be initialized on-demand with admin-configured credentials
         self._cryptomus = None
-        self._helket = None
+        self._heleket = None
     
     async def _get_gateway(self, gateway_name: str):
         """
@@ -68,11 +68,11 @@ class PaymentService:
                 merchant_id=config['merchant_id']
             )
         
-        elif gateway_name == GATEWAY_HELKET:
+        elif gateway_name == GATEWAY_HELEKET:
             if not config.get('api_key') or not config.get('shop_id'):
-                raise ValueError(f"Helket gateway is missing required credentials.")
+                raise ValueError(f"Heleket gateway is missing required credentials.")
             
-            return HelketGateway(
+            return HeleketGateway(
                 api_key=config['api_key'],
                 shop_id=config['shop_id']
             )
@@ -89,7 +89,7 @@ class PaymentService:
         """
         gateways = []
         
-        for gateway_name in [GATEWAY_CRYPTOMUS, GATEWAY_HELKET]:
+        for gateway_name in [GATEWAY_CRYPTOMUS, GATEWAY_HELEKET]:
             if await self.config_manager.is_gateway_configured(gateway_name):
                 gateways.append(gateway_name)
         
@@ -262,7 +262,7 @@ class PaymentService:
                 return status
 
             # Otherwise try available gateways
-            for g in [GATEWAY_CRYPTOMUS, GATEWAY_HELKET]:
+            for g in [GATEWAY_CRYPTOMUS, GATEWAY_HELEKET]:
                 try:
                     status = await self.check_payment(invoice_id, g)
                     if status == PAYMENT_COMPLETED:

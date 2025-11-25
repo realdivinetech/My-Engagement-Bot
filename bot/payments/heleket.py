@@ -1,5 +1,5 @@
 """
-Helket payment gateway integration.
+Heleket payment gateway integration.
 """
 
 
@@ -11,36 +11,27 @@ from .base_gateway import PaymentGateway
 logger = logging.getLogger(__name__)
 
 
-class HelketGateway(PaymentGateway):
-    """Helket payment gateway implementation."""
+class HeleketGateway(PaymentGateway):
+    """Heleket payment gateway implementation."""
     
     def __init__(self, api_key: str, shop_id: str):
         """
-        Initialize Helket gateway.
+        Initialize Heleket gateway.
         
         Args:
-            api_key: Helket API key
+            api_key: Heleket API key
             shop_id: Shop ID
         """
         self.api_key = api_key
         self.shop_id = shop_id
-        self.base_url = "https://api.helket.com/v1"
+        # Keep the existing base_url; update later if you have official docs
+        self.base_url = "https://api.heleket.com/v1"
     
     async def create_invoice(self, amount: float, currency: str,
                            order_id: str, description: str,
                            user_id: int) -> Dict:
         """
-        Create Helket payment invoice.
-        
-        Args:
-            amount: Payment amount
-            currency: Currency code
-            order_id: Unique order ID
-            description: Payment description
-            user_id: User ID
-            
-        Returns:
-            Dict with invoice_id, payment_url
+        Create Heleket payment invoice.
         """
         try:
             headers = {
@@ -67,27 +58,21 @@ class HelketGateway(PaymentGateway):
                     
                     if response.status == 200:
                         return {
-                            "invoice_id": result["invoice_id"],
-                            "payment_url": result["payment_url"],
+                            "invoice_id": result.get("invoice_id"),
+                            "payment_url": result.get("payment_url"),
                             "status": "pending"
                         }
                     else:
-                        logger.error(f"Helket invoice creation failed: {result}")
+                        logger.error(f"Heleket invoice creation failed: {result}")
                         return {"error": result.get("message", "Unknown error")}
         
         except Exception as e:
-            logger.error(f"Helket API error: {e}")
+            logger.error(f"Heleket API error: {e}")
             return {"error": str(e)}
     
     async def check_payment_status(self, invoice_id: str) -> str:
         """
-        Check Helket payment status.
-        
-        Args:
-            invoice_id: Invoice ID
-            
-        Returns:
-            Status: pending, completed, failed, expired
+        Check Heleket payment status.
         """
         try:
             headers = {
@@ -116,18 +101,12 @@ class HelketGateway(PaymentGateway):
                     return "pending"
         
         except Exception as e:
-            logger.error(f"Helket status check error: {e}")
+            logger.error(f"Heleket status check error: {e}")
             return "pending"
     
     async def get_payment_details(self, invoice_id: str) -> Optional[Dict]:
         """
-        Get Helket payment details.
-        
-        Args:
-            invoice_id: Invoice ID
-            
-        Returns:
-            Payment details dict
+        Get Heleket payment details.
         """
         try:
             headers = {
@@ -146,5 +125,5 @@ class HelketGateway(PaymentGateway):
                     return None
         
         except Exception as e:
-            logger.error(f"Helket details error: {e}")
+            logger.error(f"Heleket details error: {e}")
             return None

@@ -50,7 +50,7 @@ PAYMENT_EXPIRED = "expired"
 
 # Gateway constants
 GATEWAY_CRYPTOMUS = "cryptomus"
-GATEWAY_HELKET = "helket"
+GATEWAY_HELEKET = "heleket"
 
 # Reputation constants and scoring
 # Small set of canonical reputation keys (other modules should reference these keys)
@@ -89,7 +89,7 @@ BAN_REASONS = {
 # Payment gateways
 PAYMENT_GATEWAYS = {
     "cryptomus": "Cryptomus",
-    "helket": "Helket"
+    "heleket": "Heleket"
 }
 
 # Ban types
