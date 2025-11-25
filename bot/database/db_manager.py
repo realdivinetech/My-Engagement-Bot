@@ -124,6 +124,20 @@ class DatabaseManager:
         except Exception as e:
             logger.error(f"Error getting group: {e}")
             return None
+
+    async def get_all_groups(self) -> List[Dict[str, Any]]:
+        """Return all registered groups with their titles."""
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                db.row_factory = aiosqlite.Row
+                async with db.execute(
+                    "SELECT chat_id, title FROM groups ORDER BY title ASC"
+                ) as cursor:
+                    rows = await cursor.fetchall()
+                    return [dict(row) for row in rows]
+        except Exception as e:
+            logger.error(f"Error listing groups: {e}")
+            return []
     
     async def update_group_settings(self, chat_id: int, settings: Dict[str, Any]) -> None:
         """Update group settings."""

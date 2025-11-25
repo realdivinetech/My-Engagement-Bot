@@ -10,6 +10,7 @@ from telegram import Bot, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.error import TelegramError
 from ..database.db_manager import DatabaseManager
 from ..utils.formatters import format_notification_message
+from ..utils.messaging import safe_send_dm
 
 logger = logging.getLogger(__name__)
 
@@ -51,10 +52,12 @@ After successful payment:
 Click the button below to start the appeal process.
             """
             
-            await bot.send_message(
-                chat_id=user_id,
-                text=message,
-                reply_markup=reply_markup,
+            await safe_send_dm(
+                bot,
+                user_id,
+                message,
+                group_id=ban_data.get('chat_id'),
+                mention_username=f"@{ban_data.get('username')}" if ban_data.get('username') else None,
                 parse_mode='Markdown'
             )
             
@@ -81,10 +84,11 @@ Click the button below to start the appeal process.
                 reply_markup = None
                 message += "\n\nPlease contact an admin for a new invite link."
             
-            await bot.send_message(
-                chat_id=user_id,
-                text=message,
-                reply_markup=reply_markup,
+            await safe_send_dm(
+                bot,
+                user_id,
+                message,
+                group_id=chat_id,
                 parse_mode='Markdown'
             )
             
@@ -132,9 +136,10 @@ You can now drop your link in the current session.
 Your payment has been processed successfully.
                 """
             
-            await bot.send_message(
-                chat_id=user_id,
-                text=message,
+            await safe_send_dm(
+                bot,
+                user_id,
+                message,
                 parse_mode='Markdown'
             )
             
@@ -221,10 +226,10 @@ Thank you for participating!
             else:
                 reply_markup = None
             
-            await bot.send_message(
-                chat_id=user_id,
-                text=message,
-                reply_markup=reply_markup,
+            await safe_send_dm(
+                bot,
+                user_id,
+                message,
                 parse_mode='Markdown'
             )
             

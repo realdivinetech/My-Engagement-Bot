@@ -196,6 +196,8 @@ class EngagementBot:
             self.application.add_handler(CommandHandler("checkpayment", self.handlers['payment'].check_payment_status))
             
             # Message handlers
+            # Admin DM text flows (ban days / autocheck)
+            self.application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND & filters.ChatType.PRIVATE, self.handlers['admin'].handle_admin_text_input))
             # Inline warning removal callback (admin-only)
             self.application.add_handler(CallbackQueryHandler(self.handlers['admin'].removewarn_callback, pattern=r"^removewarn:\d+$"))
             # General callback handler (fallback)

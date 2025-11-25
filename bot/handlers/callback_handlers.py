@@ -59,9 +59,54 @@ class CallbackHandlers:
         """Handle admin-related callbacks."""
         try:
             query = update.callback_query
-            chat_id = update.effective_chat.id
+            # Resolve target group from DM state if available
+            chat_id = context.user_data.get('target_group') or update.effective_chat.id
             
-            if callback_data == 'admin_stats':
+            if callback_data.startswith('group_select:'):
+                gid = int(callback_data.split(':')[1])
+                context.user_data['target_group'] = gid
+                title = (await self.db_manager.get_group(gid) or {}).get('title') or str(gid)
+                keyboard = [
+                    [InlineKeyboardButton("📊 Group Stats", callback_data="admin_stats"), InlineKeyboardButton("🎯 Topics", callback_data="admin_topics")],
+                    [InlineKeyboardButton("📋 Sessions", callback_data="admin_sessions"), InlineKeyboardButton("💰 Payments", callback_data="admin_payments")],
+                    [InlineKeyboardButton("🚫 Bans", callback_data="admin_bans"), InlineKeyboardButton("🏆 Leaderboard", callback_data="admin_leaderboard")],
+                    [InlineKeyboardButton("⬅ Back", callback_data="admin_group_list"), InlineKeyboardButton("❌ Exit", callback_data="admin_exit")]
+                ]
+                await query.edit_message_text(
+                    f"⚙ **Admin Panel for**: {title}\nSelect an option:",
+                    reply_markup=InlineKeyboardMarkup(keyboard),
+                    parse_mode='Markdown'
+                )
+
+            elif callback_data == 'admin_group_list':
+                groups = await self.db_manager.get_all_groups()
+                if not groups:
+                    await query.edit_message_text("⚠️ No groups registered.")
+                    return
+                keyboard = [[InlineKeyboardButton(g.get('title') or str(g.get('chat_id')), callback_data=f"group_select:{g.get('chat_id')}")]
+                            for g in groups]
+                await query.edit_message_text("🧩 Select a group to manage:", reply_markup=InlineKeyboardMarkup(keyboard))
+
+            elif callback_data == 'admin_menu':
+                # Go back to group admin panel
+                gid = context.user_data.get('target_group')
+                if not gid:
+                    await query.answer("No group selected.")
+                    return
+                title = (await self.db_manager.get_group(gid) or {}).get('title') or str(gid)
+                keyboard = [
+                    [InlineKeyboardButton("📊 Group Stats", callback_data="admin_stats"), InlineKeyboardButton("🎯 Topics", callback_data="admin_topics")],
+                    [InlineKeyboardButton("📋 Sessions", callback_data="admin_sessions"), InlineKeyboardButton("💰 Payments", callback_data="admin_payments")],
+                    [InlineKeyboardButton("🚫 Bans", callback_data="admin_bans"), InlineKeyboardButton("🏆 Leaderboard", callback_data="admin_leaderboard")],
+                    [InlineKeyboardButton("⬅ Back", callback_data="admin_group_list"), InlineKeyboardButton("❌ Exit", callback_data="admin_exit")]
+                ]
+                await query.edit_message_text(
+                    f"⚙ **Admin Panel for**: {title}\nSelect an option:",
+                    reply_markup=InlineKeyboardMarkup(keyboard),
+                    parse_mode='Markdown'
+                )
+
+            elif callback_data == 'admin_stats':
                 stats_text = await format_admin_stats(self.db_manager, chat_id)
                 
                 keyboard = [
@@ -132,6 +177,15 @@ Select an option to manage payments:
                     reply_markup=reply_markup,
                     parse_mode='Markdown'
                 )
+            elif callback_data == 'admin_sessions':
+                keyboard = [
+                    [InlineKeyboardButton("📊 Summary", callback_data="session_summary"), InlineKeyboardButton("🧾 Audit", callback_data="session_audit")],
+                    [InlineKeyboardButton("📜 Droplist", callback_data="session_droplist"), InlineKeyboardButton("❌ Defaulters", callback_data="session_defaulters")],
+                    [InlineKeyboardButton("🚫 Ban Defaulters", callback_data="session_bandefaulters"), InlineKeyboardButton("🕵 Auto Check", callback_data="session_autocheck")],
+                    [InlineKeyboardButton("🔁 Reset Data", callback_data="session_resetdata"), InlineKeyboardButton("📈 Stats", callback_data="session_stats")],
+                    [InlineKeyboardButton("⬅️ Back to Menu", callback_data="admin_menu")]
+                ]
+                await query.edit_message_text("📋 **Session Tools**\n\nChoose an action:", reply_markup=InlineKeyboardMarkup(keyboard), parse_mode='Markdown')
                 
             elif callback_data == 'admin_bans':
                 active_bans = await self.db_manager.get_active_bans(chat_id)
@@ -163,6 +217,129 @@ Select an option to manage bans:
         except Exception as e:
             logger.error(f"Error in _handle_admin_callback: {e}")
             await query.answer("❌ Error processing admin request.")
+
+    async def _handle_session_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE, callback_data: str) -> None:
+        """Handle session-related callbacks."""
+        try:
+            query = update.callback_query
+            chat_id = context.user_data.get('target_group') or update.effective_chat.id
+
+            if callback_data == 'session_summary':
+                # Render summary similar to admin_handlers
+                session = await self.session_service.get_active_session(chat_id)
+                if not session:
+                    if hasattr(self.db_manager, 'get_last_concluded_session_obj'):
+                        session = await self.db_manager.get_last_concluded_session_obj(chat_id)
+                    else:
+                        sid = await self.db_manager.get_last_concluded_session(chat_id)
+                        session = None
+                if not session and 'sid' not in locals():
+                    await query.edit_message_text("⚠️ No session found.")
+                    return
+                session_id = session.id if session and hasattr(session, 'id') else locals().get('sid')
+                drops = await self.db_manager.get_drops_by_session(session_id, chat_id)
+                total = len(drops)
+                accepted = await self.db_manager.get_accepted_count_by_session(session_id, chat_id)
+                defaulters = max(0, total - accepted)
+                msg = (
+                    f"📊 Session Summary\nSession ID: {session_id}\nTotal Drops: {total}\nAccepted / Done: {accepted}\nDefaulters: {defaulters}"
+                )
+                await query.edit_message_text(msg, reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="admin_sessions")]]))
+
+            elif callback_data == 'session_audit':
+                session = await self.session_service.get_active_session(chat_id)
+                if not session:
+                    if hasattr(self.db_manager, 'get_last_concluded_session_obj'):
+                        session = await self.db_manager.get_last_concluded_session_obj(chat_id)
+                    else:
+                        sid = await self.db_manager.get_last_concluded_session(chat_id)
+                        session = None
+                if not session and 'sid' not in locals():
+                    await query.edit_message_text("⚠️ No session found.")
+                    return
+                session_id = session.id if session and hasattr(session, 'id') else locals().get('sid')
+                drops = await self.db_manager.get_drops_by_session(session_id, chat_id)
+                droppers_ids = {d.get('tg_id') for d in drops}
+                signouts = await self.db_manager.get_session_signouts(session_id, chat_id)
+                signout_ids = {s.get('tg_id') for s in signouts}
+                defaulters = droppers_ids - signout_ids
+                lines = [f"🧾 Audit Report (session {session_id}):", "\nSigned-out users:"]
+                if signouts:
+                    for s in signouts:
+                        uname = s.get('tg_username') or str(s.get('tg_id'))
+                        lines.append(f"- @{uname}")
+                else:
+                    lines.append("- None")
+                lines.append("\nDefaulters:")
+                if defaulters:
+                    for d in drops:
+                        if d.get('tg_id') in defaulters:
+                            uname = d.get('tg_username') or str(d.get('tg_id'))
+                            lines.append(f"- @{uname}")
+                else:
+                    lines.append("- None")
+                await query.edit_message_text("\n".join(lines)[:4000], reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="admin_sessions")]]))
+
+            elif callback_data == 'session_droplist':
+                session = await self.session_service.get_active_session(chat_id)
+                if not session:
+                    if hasattr(self.db_manager, 'get_last_concluded_session_obj'):
+                        session = await self.db_manager.get_last_concluded_session_obj(chat_id)
+                    else:
+                        sid = await self.db_manager.get_last_concluded_session(chat_id)
+                        session = None
+                if not session and 'sid' not in locals():
+                    await query.edit_message_text("⚠️ No session found.")
+                    return
+                session_id = session.id if session and hasattr(session, 'id') else locals().get('sid')
+                drops = await self.db_manager.get_drops_by_session(session_id, chat_id)
+                if not drops:
+                    await query.edit_message_text("No drops found.")
+                    return
+                text = "📋 Droplist:\n\n" + "\n".join([f"- @{d.get('tg_username') or d.get('tg_id')}" for d in drops])
+                await query.edit_message_text(text[:4000], reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="admin_sessions")]]))
+
+            elif callback_data == 'session_defaulters':
+                session = await self.session_service.get_active_session(chat_id)
+                if not session:
+                    if hasattr(self.db_manager, 'get_last_concluded_session_obj'):
+                        session = await self.db_manager.get_last_concluded_session_obj(chat_id)
+                    else:
+                        sid = await self.db_manager.get_last_concluded_session(chat_id)
+                        session = None
+                if not session and 'sid' not in locals():
+                    await query.edit_message_text("⚠️ No session found.")
+                    return
+                session_id = session.id if session and hasattr(session, 'id') else locals().get('sid')
+                drops = await self.db_manager.get_drops_by_session(session_id, chat_id)
+                droppers_ids = {d.get('tg_id') for d in drops}
+                signouts = await self.db_manager.get_session_signouts(session_id, chat_id)
+                signout_ids = {s.get('tg_id') for s in signouts}
+                defaulters = droppers_ids - signout_ids
+                if not defaulters:
+                    await query.edit_message_text("❌ No defaulters.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="admin_sessions")]]))
+                    return
+                text = "❌ Defaulters:\n\n" + "\n".join([f"- @{d.get('tg_username') or d.get('tg_id')}" for d in drops if d.get('tg_id') in defaulters])
+                await query.edit_message_text(text[:4000], reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="admin_sessions")]]))
+
+            elif callback_data == 'session_bandefaulters':
+                context.user_data['awaiting_ban_days'] = True
+                await query.edit_message_text("⏳ Enter number of days to ban defaulters (e.g. 3).")
+
+            elif callback_data == 'session_autocheck':
+                context.user_data['awaiting_autocheck'] = True
+                await query.edit_message_text("📋 Paste the X comment section text (copied from browser):")
+
+            elif callback_data == 'session_resetdata':
+                keyboard = [[InlineKeyboardButton("Yes", callback_data="confirm_reset:yes"), InlineKeyboardButton("No", callback_data="confirm_reset:no")]]
+                await query.edit_message_text("Are you sure you want to reset session data?", reply_markup=InlineKeyboardMarkup(keyboard))
+
+            elif callback_data == 'session_stats':
+                await query.edit_message_text("📈 Stats view coming soon.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="admin_sessions")]]))
+
+        except Exception as e:
+            logger.error(f"Error in _handle_session_callback: {e}")
+            await query.answer("❌ Error processing session request.")
     
     async def _handle_user_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE, callback_data: str) -> None:
         """Handle user-related callbacks."""

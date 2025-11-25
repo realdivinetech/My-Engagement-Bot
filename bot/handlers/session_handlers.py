@@ -257,13 +257,18 @@ class SessionHandlers:
 
                 # Compute defaulters
                 defaulters = await self.session_service.get_session_defaulters(chat_id, session_id)
+                from ..utils.messaging import safe_send_dm
                 for d in defaulters:
                     tg_id = d.get('user_id')
                     try:
-                        await bot.send_message(tg_id, "⏰ Reminder: Signout period is active — reply 'Done' in the signout topic to sign out and earn points.")
+                        await safe_send_dm(
+                            bot,
+                            tg_id,
+                            "⏰ Reminder: Signout period is active — reply 'Done' in the signout topic to sign out and earn points.",
+                            group_id=chat_id
+                        )
                         await asyncio.sleep(0.3)
                     except Exception:
-                        # Ignore DM failures
                         pass
 
                 # Sleep for the configured interval

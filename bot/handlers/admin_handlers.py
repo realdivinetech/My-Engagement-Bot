@@ -124,76 +124,136 @@ class AdminHandlers:
                     await update.callback_query.answer("❌ Error removing warning.", show_alert=True)
                 except Exception:
                     pass
-        """Display main admin menu with current group/topic status."""
+        """DM-only entry: show group selection first, then group admin panel."""
         try:
             # Admin menu must be opened in bot DM only
             if not await admin_only_dm(update, context):
                 return
             
-            chat_id = update.effective_chat.id
-            user_id = update.effective_user.id
-            
-            # Get current group/topic info
-            group_info = await self.db_manager.get_group(chat_id)
-            if not group_info:
-                await self.db_manager.add_group(chat_id, update.effective_chat.title or "Unknown")
-                group_info = await self.db_manager.get_group(chat_id)
-            
-            # Build admin menu
-            keyboard = [
-                [
-                    InlineKeyboardButton("📊 Group Stats", callback_data="admin_stats"),
-                    InlineKeyboardButton("🎯 Topics", callback_data="admin_topics")
-                ],
-                [
-                    InlineKeyboardButton("💰 Payment Settings", callback_data="admin_payments"),
-                    InlineKeyboardButton("🚫 Ban Management", callback_data="admin_bans")
-                ],
-                [
-                    InlineKeyboardButton("📋 Sessions", callback_data="admin_sessions"),
-                    InlineKeyboardButton("⚙️ Bot Settings", callback_data="admin_settings")
-                ],
-                [
-                    InlineKeyboardButton("📖 Logs", callback_data="admin_logs"),
-                    InlineKeyboardButton("🏆 Leaderboard", callback_data="admin_leaderboard")
-                ]
-            ]
-            
+            # Show group selection list
+            groups = await self.db_manager.get_all_groups()
+            if not groups:
+                await update.message.reply_text("⚠️ No groups registered yet. Use bot in a group first.")
+                return
+
+            keyboard = [[InlineKeyboardButton(g.get('title') or str(g.get('chat_id')), callback_data=f"group_select:{g.get('chat_id')}")]
+                        for g in groups]
             reply_markup = InlineKeyboardMarkup(keyboard)
-            
-            stats_text = await format_admin_stats(self.db_manager, chat_id)
-            
-            # Get current settings
-            fine_amount = group_info.get('fine_amount', config.DEFAULT_FINE_AMOUNT)
-            drop_payment = group_info.get('drop_payment_amount', config.DEFAULT_DROP_PAYMENT)
-            max_drops = group_info.get('max_drops_per_session', config.MAX_DROPS_PER_SESSION)
-            
-            message = f"""
-🔧 **Admin Control Panel**
-
-**Group:** {update.effective_chat.title}
-**Mode:** {group_info.get('mode', 'session')}
-**Status:** {'🟢 Active' if group_info.get('active', True) else '🔴 Inactive'}
-
-**Current Settings:**
-• Fine Amount: ${fine_amount:.2f}
-• Drop Payment: ${drop_payment:.2f}
-• Max Drops/Session: {max_drops}
-
-{stats_text}
-
-Select an option below:
-            """
-            
-            await update.message.reply_text(
-                message,
-                reply_markup=reply_markup,
-                parse_mode='Markdown'
-            )
+            await update.message.reply_text("🧩 Select a group to manage:", reply_markup=reply_markup)
             
         except Exception as e:
             logger.error(f"Error in admin_menu: {e}")
             await update.message.reply_text("❌ Error loading admin menu.")
+
+    async def handle_admin_text_input(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """DM-only admin text flows: ban days and autocheck defaulters paste."""
+        try:
+            if update.effective_chat.type != 'private':
+                return
+            if not await admin_only_dm(update, context):
+                return
+
+            text = (update.message.text or '').strip()
+            chat_id = context.user_data.get('target_group')
+
+            # Ban days input
+            if context.user_data.get('awaiting_ban_days'):
+                context.user_data.pop('awaiting_ban_days', None)
+                if not chat_id:
+                    await update.message.reply_text("⚠️ No group selected.")
+                    return
+                try:
+                    days = int(text)
+                    if days < 1 or days > 365:
+                        raise ValueError()
+                except Exception:
+                    await update.message.reply_text("❌ Invalid days. Enter 1-365.")
+                    return
+
+                session = await self.db_manager.get_last_concluded_session_obj(chat_id)
+                if not session:
+                    await update.message.reply_text("⚠️ No concluded session.")
+                    return
+                sid = session.id
+                drops = await self.db_manager.get_drops_by_session(sid, chat_id)
+                droppers_ids = {d.get('tg_id') for d in drops}
+                signouts = await self.db_manager.get_session_signouts(sid, chat_id)
+                signout_ids = {s.get('tg_id') for s in signouts}
+                defaulters = droppers_ids - signout_ids
+
+                from datetime import datetime, timedelta, timezone
+                until_ts = int((datetime.now(timezone.utc) + timedelta(days=days)).timestamp())
+                from telegram import ChatPermissions
+                restricted = 0
+                for uid in defaulters:
+                    try:
+                        perms = ChatPermissions(can_send_messages=False)
+                        await context.bot.restrict_chat_member(chat_id, uid, perms, until_date=until_ts)
+                        restricted += 1
+                    except Exception:
+                        pass
+                await update.message.reply_text(f"✅ Restricted {restricted} defaulter(s) for {days} day(s).")
+                return
+
+            # Autocheck paste
+            if context.user_data.get('awaiting_autocheck'):
+                context.user_data.pop('awaiting_autocheck', None)
+                if not chat_id:
+                    await update.message.reply_text("⚠️ No group selected.")
+                    return
+                import re
+                pasted_usernames = set(u.lower().lstrip('@') for u in re.findall(r"\b@?([a-zA-Z0-9_]{1,15})\b", text or ''))
+                if not pasted_usernames:
+                    await update.message.reply_text("⚠️ No usernames found in pasted text.")
+                    return
+
+                session = await self.db_manager.get_last_concluded_session_obj(chat_id)
+                if not session:
+                    await update.message.reply_text("⚠️ No concluded session.")
+                    return
+                sid = session.id
+                done = await self.db_manager.get_session_signouts(sid, chat_id)
+                fake = []
+
+                import aiosqlite
+                async with aiosqlite.connect(self.db_manager.db_path) as db:
+                    for s in done:
+                        tg_id = s.get('tg_id')
+                        tg_username = s.get('tg_username')
+                        async with db.execute("SELECT x_username FROM xid_map WHERE tg_id=?", (tg_id,)) as cur:
+                            row = await cur.fetchone()
+                            if not row or not row[0]:
+                                continue
+                            x_user = row[0].lower().lstrip('@')
+                            if x_user not in pasted_usernames:
+                                fake.append((tg_id, tg_username, row[0]))
+                    if not fake:
+                        await update.message.reply_text("✅ No fake done users found.")
+                        return
+                    # Penalize and remove
+                    for tg_id, tg_username, x_user in fake:
+                        try:
+                            await db.execute("DELETE FROM done WHERE session_id=? AND chat_id=? AND tg_id=?", (sid, chat_id, tg_id))
+                            await db.commit()
+                            # reputation -20
+                            from ..services.reputation_service import ReputationService
+                            rep = ReputationService(self.db_manager)
+                            await rep.increment_reputation(tg_id, -20, reason="fake_done")
+                            # notify
+                            from ..utils.messaging import safe_send_dm
+                            await safe_send_dm(context.bot, tg_id, "⚠️ You were flagged for Fake Done and penalized -20 points.", group_id=chat_id)
+                        except Exception:
+                            pass
+                # summary
+                lines = ["❌ Fake Done Users Penalized (-20):"]
+                lines += [f"- @{u} ({x})" for _, u, x in fake if u]
+                await update.message.reply_text("\n".join(lines))
+        except Exception as e:
+            logger.error(f"Error in handle_admin_text_input: {e}")
+            try:
+                await update.message.reply_text("❌ Error processing input.")
+            except Exception:
+                pass
     
     async def handle_topics_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /topics command - show topic management interface."""

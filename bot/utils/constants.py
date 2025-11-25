@@ -64,18 +64,20 @@ REP_WARNING = "warning"
 REP_GLOBAL_BAN = "global_ban"
 REP_NO_SIGNOUT = "no_signout"
 
-# Reputation values for different actions
+# Reputation values for different actions (aligned to reference implementation)
 REPUTATION_VALUES = {
-    "like": 1,
-    "retweet": 2,
-    "comment": 3,
-    REP_SIGNOUT: 5,
-    REP_FAKE_DONE: -10,
+    # Positive actions
+    "drop_accepted": 10,
+    "engagement_quality": 5,
+    REP_SIGNOUT: 10,
+    # Negative actions
+    REP_FAKE_DONE: -20,
+    "fake_engagement": -20,
     REP_MULTIPLE_LINKS: -5,
     REP_CONFLICT: -5,
     REP_WARNING: -30,
     REP_GLOBAL_BAN: -50,
-    REP_NO_SIGNOUT: -5
+    REP_NO_SIGNOUT: -10
 }
 
 # Ban reasons
