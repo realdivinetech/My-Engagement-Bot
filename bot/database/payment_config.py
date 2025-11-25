@@ -74,7 +74,7 @@ class PaymentConfigManager:
                     await db.execute("""
                         UPDATE payment_configs 
                         SET api_key=?, merchant_id=?, shop_id=?, test_mode=?, 
-                            enabled=?, configured_by=?, last_updated=?
+                            enabled=?, configured_by=?, last_updated=?, metadata=?
                         WHERE gateway_name=?
                     """, (
                         config_data.get('api_key'),
@@ -84,6 +84,7 @@ class PaymentConfigManager:
                         int(config_data.get('enabled', True)),
                         admin_id,
                         now,
+                        (None if not config_data.get('metadata') else str(config_data.get('metadata'))),
                         gateway_name
                     ))
                 else:
@@ -91,8 +92,8 @@ class PaymentConfigManager:
                     await db.execute("""
                         INSERT INTO payment_configs 
                         (gateway_name, api_key, merchant_id, shop_id, test_mode, 
-                         enabled, configured_by, configured_at, last_updated)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                         enabled, configured_by, configured_at, last_updated, metadata)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """, (
                         gateway_name,
                         config_data.get('api_key'),
@@ -102,7 +103,8 @@ class PaymentConfigManager:
                         int(config_data.get('enabled', True)),
                         admin_id,
                         now,
-                        now
+                        now,
+                        (None if not config_data.get('metadata') else str(config_data.get('metadata')))
                     ))
                 
                 await db.commit()
@@ -127,7 +129,7 @@ class PaymentConfigManager:
             async with aiosqlite.connect(self.db_file, timeout=30) as db:
                 cur = await db.execute("""
                     SELECT api_key, merchant_id, shop_id, test_mode, enabled, 
-                           configured_by, configured_at, last_updated
+                           configured_by, configured_at, last_updated, metadata
                     FROM payment_configs
                     WHERE gateway_name=?
                 """, (gateway_name,))
@@ -145,7 +147,8 @@ class PaymentConfigManager:
                     'enabled': bool(row[4]),
                     'configured_by': row[5],
                     'configured_at': row[6],
-                    'last_updated': row[7]
+                    'last_updated': row[7],
+                    'metadata': row[8]
                 }
         
         except Exception as e:
@@ -163,7 +166,7 @@ class PaymentConfigManager:
             async with aiosqlite.connect(self.db_file, timeout=30) as db:
                 cur = await db.execute("""
                     SELECT gateway_name, api_key, merchant_id, shop_id, test_mode, 
-                           enabled, configured_by, configured_at, last_updated
+                           enabled, configured_by, configured_at, last_updated, metadata
                     FROM payment_configs
                 """)
                 
@@ -180,7 +183,8 @@ class PaymentConfigManager:
                         'enabled': bool(row[5]),
                         'configured_by': row[6],
                         'configured_at': row[7],
-                        'last_updated': row[8]
+                        'last_updated': row[8],
+                        'metadata': row[9]
                     }
                 
                 return configs

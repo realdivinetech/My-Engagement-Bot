@@ -45,6 +45,12 @@ Select which payment gateway you want to configure:
 **Heleket** - Multi-currency payment gateway
 
 You'll need to provide API credentials from your gateway account.
+
+Sign up links (copy your API key from dashboard):
+• Cryptomus: https://app.cryptomus.com/signup/?ref=7YpR3P
+• Heleket: https://dash.heleket.com/signup?ref=0joDp6
+
+Note: In many cases, KYC may not be required to obtain an API key.
             """
             
             await update.message.reply_text(
@@ -73,8 +79,8 @@ You'll need to provide API credentials from your gateway account.
             context.user_data['gateway'] = 'cryptomus'
             await query.edit_message_text(
                 "💎 **Cryptomus Setup**\n\n"
-                "Please enter your **Cryptomus API Key**:\n\n"
-                "You can find this in your Cryptomus dashboard under API settings.\n\n"
+                "Sign up: https://app.cryptomus.com/signup/?ref=7YpR3P\n"
+                "Copy your **API Key** from the Cryptomus dashboard (API settings), then paste it here.\n\n"
                 "Send /cancel to abort setup.",
                 parse_mode='Markdown'
             )
@@ -84,8 +90,8 @@ You'll need to provide API credentials from your gateway account.
             context.user_data['gateway'] = 'heleket'
             await query.edit_message_text(
                 "💳 **Heleket Setup**\n\n"
-                "Please enter your **Heleket API Key**:\n\n"
-                "You can find this in your Heleket dashboard under API settings.\n\n"
+                "Sign up: https://dash.heleket.com/signup?ref=0joDp6\n"
+                "Copy your **API Key** from the Heleket dashboard (API settings), then paste it here.\n\n"
                 "Send /cancel to abort setup.",
                 parse_mode='Markdown'
             )
@@ -151,12 +157,32 @@ You'll need to provide API credentials from your gateway account.
         test_mode = query.data == "test_mode_yes"
         context.user_data['test_mode'] = test_mode
         
+        # Compute callback URL tied to group id (unique per group)
+        try:
+            chat = update.effective_chat
+            group_id = chat.id if chat and chat.type in ['group', 'supergroup'] else context.user_data.get('target_group')
+        except Exception:
+            group_id = None
+        try:
+            import config
+            base = getattr(config, 'WEBHOOK_URL', '') or ''
+            if base:
+                callback_url = f"{base.rstrip('/')}/payments/cryptomus/{group_id or 'global'}"
+            else:
+                callback_url = f"https://your-domain.example/engagement-bot/payments/cryptomus/{group_id or 'global'}"
+        except Exception:
+            callback_url = f"https://your-domain.example/engagement-bot/payments/cryptomus/{group_id or 'global'}"
+
         # Save configuration
         config_data = {
             'api_key': context.user_data['cryptomus_api_key'],
             'merchant_id': context.user_data['cryptomus_merchant_id'],
             'test_mode': test_mode,
-            'enabled': True
+            'enabled': True,
+            'metadata': {
+                'callback_url': callback_url,
+                'group_id': group_id
+            }
         }
         
         success = await self.config_manager.set_gateway_config(
@@ -171,7 +197,7 @@ You'll need to provide API credentials from your gateway account.
                 f"✅ **Cryptomus configured successfully!**\n\n"
                 f"**Mode:** {mode_text}\n"
                 f"**Status:** Enabled\n\n"
-                f"You can now accept payments through Cryptomus.\n\n"
+                f"If the gateway requires a callback/webhook URL, use:\n{callback_url}\n\n"
                 f"Use `/viewgateways` to see all configured gateways.\n"
                 f"Use `/togglegateway cryptomus` to enable/disable.",
                 parse_mode='Markdown'
@@ -243,12 +269,32 @@ You'll need to provide API credentials from your gateway account.
         test_mode = query.data == "test_mode_yes"
         context.user_data['test_mode'] = test_mode
         
+        # Compute callback URL tied to group id (unique per group)
+        try:
+            chat = update.effective_chat
+            group_id = chat.id if chat and chat.type in ['group', 'supergroup'] else context.user_data.get('target_group')
+        except Exception:
+            group_id = None
+        try:
+            import config
+            base = getattr(config, 'WEBHOOK_URL', '') or ''
+            if base:
+                callback_url = f"{base.rstrip('/')}/payments/heleket/{group_id or 'global'}"
+            else:
+                callback_url = f"https://your-domain.example/engagement-bot/payments/heleket/{group_id or 'global'}"
+        except Exception:
+            callback_url = f"https://your-domain.example/engagement-bot/payments/heleket/{group_id or 'global'}"
+
         # Save configuration
         config_data = {
             'api_key': context.user_data['heleket_api_key'],
             'shop_id': context.user_data['heleket_shop_id'],
             'test_mode': test_mode,
-            'enabled': True
+            'enabled': True,
+            'metadata': {
+                'callback_url': callback_url,
+                'group_id': group_id
+            }
         }
         
         success = await self.config_manager.set_gateway_config(
@@ -263,7 +309,7 @@ You'll need to provide API credentials from your gateway account.
                 f"✅ **Heleket configured successfully!**\n\n"
                 f"**Mode:** {mode_text}\n"
                 f"**Status:** Enabled\n\n"
-                f"You can now accept payments through Heleket.\n\n"
+                f"If the gateway requires a callback/webhook URL, use:\n{callback_url}\n\n"
                 f"Use `/viewgateways` to see all configured gateways.\n"
                 f"Use `/togglegateway heleket` to enable/disable.",
                 parse_mode='Markdown'
@@ -313,6 +359,21 @@ You'll need to provide API credentials from your gateway account.
                     message += f"• Merchant ID: {config['merchant_id'][:8]}...\n"
                 elif gateway_name == 'heleket':
                     message += f"• Shop ID: {config['shop_id'][:8]}...\n"
+                # Show callback URL snippet if stored
+                meta = config.get('metadata') or ''
+                try:
+                    if meta:
+                        # naive parse from str(dict)
+                        if 'callback_url' in meta:
+                            # extract between quotes
+                            start = meta.find('callback_url')
+                            url_start = meta.find("'", start)
+                            url_end = meta.find("'", url_start+1)
+                            callback_url = meta[url_start+1:url_end] if (url_start != -1 and url_end != -1) else None
+                            if callback_url:
+                                message += f"• Callback URL: {callback_url}\n"
+                except Exception:
+                    pass
                 
                 message += f"• Last Updated: {config['last_updated'][:10]}\n\n"
             
