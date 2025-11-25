@@ -20,12 +20,12 @@ logger = logging.getLogger(__name__)
 class CallbackHandlers:
     """Handles all callback query interactions."""
     
-    def __init__(self, db_manager: DatabaseManager):
+    def __init__(self, db_manager: DatabaseManager, payment_service: PaymentService, db_file: str):
         self.db_manager = db_manager
         self.session_service = SessionService(db_manager)
         self.topic_service = TopicService(db_manager)
-        self.payment_service = PaymentService(db_manager)
-        self.ban_handlers = BanHandlers(db_manager)
+        self.payment_service = payment_service
+        self.ban_handlers = BanHandlers(db_manager, db_file)
     
     async def handle_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Main callback handler - routes callbacks based on data."""

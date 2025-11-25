@@ -105,3 +105,28 @@ class SessionHandlers:
         )
         
         logger.info(f"Session {session_id} ended by {user.id} in chat {chat.id}")
+
+    # Backwards-compatible wrappers expected by main.py
+    async def start_session(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Compatibility wrapper for /startsession command registration."""
+        return await self.cmd_startsession(update, context)
+
+    async def end_session(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Compatibility wrapper for /endsession command registration."""
+        return await self.cmd_endsession(update, context)
+
+    async def get_defaulters(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle /defaulters command - placeholder implementation."""
+        try:
+            await update.message.reply_text("⚠️ Defaulters report is not available right now.")
+        except Exception as e:
+            logger.error(f"Error in get_defaulters: {e}")
+            await update.message.reply_text("❌ Error retrieving defaulters.")
+
+    async def get_session_stats(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle /sessionstats command - placeholder implementation."""
+        try:
+            await update.message.reply_text("📊 Session statistics are not available right now.")
+        except Exception as e:
+            logger.error(f"Error in get_session_stats: {e}")
+            await update.message.reply_text("❌ Error retrieving session statistics.")

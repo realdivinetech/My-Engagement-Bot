@@ -83,22 +83,34 @@ def validate_twitter_url(url: str) -> bool:
 def validate_username(username: str) -> bool:
     """
     Validate username format.
-    
+
     Args:
         username: Username to validate
-        
+
     Returns:
         True if valid, False otherwise
     """
     try:
         # Remove @ if present
         username = username.lstrip('@')
-        
+
         # Username should be 1-15 characters, alphanumeric + underscore
         pattern = r'^[a-zA-Z0-9_]{1,15}$'
         return bool(re.match(pattern, username))
     except Exception:
         return False
+
+def validate_twitter_handle(handle: str) -> bool:
+    """
+    Validate Twitter handle format.
+
+    Args:
+        handle: Twitter handle to validate
+
+    Returns:
+        True if valid, False otherwise
+    """
+    return validate_username(handle)
 
 def validate_telegram_user_id(user_id: str) -> bool:
     """
@@ -200,8 +212,9 @@ def extract_command_args(text: str, command: str) -> Optional[str]:
     """
     try:
         # Remove the command part and return the rest
-        pattern = rf'^/{command}\s*(.*)$'
-        match = re.match(pattern, text.strip(), re.IGNORECASE)
+        # Escape the command to avoid regex injection and preserve case-sensitivity
+        pattern = rf'^/{re.escape(command)}\s*(.*)$'
+        match = re.match(pattern, text.strip())
         
         if match:
             args = match.group(1).strip()
@@ -235,10 +248,10 @@ def is_valid_currency(currency: str) -> bool:
 def validate_payment_purpose(purpose: str) -> bool:
     """
     Validate payment purpose.
-    
+
     Args:
         purpose: Payment purpose to validate
-        
+
     Returns:
         True if valid, False otherwise
     """
@@ -246,7 +259,91 @@ def validate_payment_purpose(purpose: str) -> bool:
         valid_purposes = {
             'fine', 'drop_permission', 'subscription', 'premium', 'donation'
         }
-        
+
         return purpose.lower() in valid_purposes
+    except Exception:
+        return False
+
+def validate_twitter_link(link: str) -> bool:
+    """
+    Validate if a link is a valid Twitter/X link.
+
+    Args:
+        link: Link to validate
+
+    Returns:
+        True if valid Twitter/X link, False otherwise
+    """
+    try:
+        from ..utils.constants import TWITTER_URL_PATTERNS
+        return any(re.match(pattern, link.strip()) for pattern in TWITTER_URL_PATTERNS)
+    except Exception:
+        return False
+
+def extract_twitter_handle(link: str) -> Optional[str]:
+    """
+    Extract Twitter handle from a Twitter/X link.
+
+    Args:
+        link: Twitter/X link
+
+    Returns:
+        Twitter handle or None if not found
+    """
+    try:
+        # Parse the URL
+        parsed = urlparse(link.strip())
+        if not parsed.netloc or not parsed.path:
+            return None
+
+        # Extract handle from path
+        path_parts = parsed.path.strip('/').split('/')
+        if len(path_parts) >= 1:
+            handle = path_parts[0]
+            # Validate the handle format
+            if validate_username(handle):
+                return handle
+
+        return None
+    except Exception:
+        return None
+
+def validate_ban_duration(duration: str) -> bool:
+    """
+    Validate ban duration format.
+
+    Args:
+        duration: Duration string (e.g., "1h", "30m", "7d")
+
+    Returns:
+        True if valid, False otherwise
+    """
+    try:
+        if not duration:
+            return False
+
+        # Remove whitespace
+        duration = duration.strip().lower()
+
+        # Check format: number + unit
+        import re
+        pattern = r'^(\d+)([hmd])$'
+        match = re.match(pattern, duration)
+
+        if not match:
+            return False
+
+        number = int(match.group(1))
+        unit = match.group(2)
+
+        # Validate ranges
+        if unit == 'h' and not (1 <= number <= 168):  # 1 hour to 1 week
+            return False
+        elif unit == 'm' and not (1 <= number <= 10080):  # 1 minute to 1 week
+            return False
+        elif unit == 'd' and not (1 <= number <= 365):  # 1 day to 1 year
+            return False
+
+        return True
     except Exception:
         return False

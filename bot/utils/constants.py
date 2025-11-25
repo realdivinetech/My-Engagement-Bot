@@ -2,16 +2,16 @@
 Constants and configuration values for the engagement bot.
 """
 
-# Bot modes
+# Bot modes (canonical names)
 MODE_SESSION = "session"
 MODE_LINKS_20 = "links:20"
 MODE_LINKS_30 = "links:30"
-
-# Topic modes (legacy constants for backward compatibility)
-SESSION_MODE = "session"
-REACTION_20_MODE = "links:20"
-REACTION_30_MODE = "links:30"
 PAID_MODE = "paid"
+
+# Backwards-compatible aliases (keep these for imports elsewhere; prefer canonical names)
+SESSION_MODE = MODE_SESSION
+REACTION_20_MODE = MODE_LINKS_20
+REACTION_30_MODE = MODE_LINKS_30
 
 # Available topic modes
 TOPIC_MODES = {
@@ -48,6 +48,50 @@ PAYMENT_COMPLETED = "completed"
 PAYMENT_FAILED = "failed"
 PAYMENT_EXPIRED = "expired"
 
+# Gateway constants
+GATEWAY_CRYPTOMUS = "cryptomus"
+GATEWAY_HELKET = "helket"
+
+# Reputation constants and scoring
+# Small set of canonical reputation keys (other modules should reference these keys)
+REP_SIGNOUT = "signout"
+REP_FAKE_DONE = "fake_done"
+REP_MULTIPLE_LINKS = "multiple_links"
+REP_CONFLICT = "conflict"
+REP_WARNING = "warning"
+REP_GLOBAL_BAN = "global_ban"
+REP_NO_SIGNOUT = "no_signout"
+
+# Reputation values for different actions
+REPUTATION_VALUES = {
+    "like": 1,
+    "retweet": 2,
+    "comment": 3,
+    REP_SIGNOUT: 5,
+    REP_FAKE_DONE: -10,
+    REP_MULTIPLE_LINKS: -5,
+    REP_CONFLICT: -5,
+    REP_WARNING: -30,
+    REP_GLOBAL_BAN: -50,
+    REP_NO_SIGNOUT: -5
+}
+
+# Ban reasons
+BAN_REASONS = {
+    "spam": "Spamming messages",
+    "fake_engagement": "Fake or artificial engagement",
+    "multiple_accounts": "Using multiple accounts",
+    "harassment": "Harassing other users",
+    "inappropriate_content": "Sharing inappropriate content",
+    "violation": "General rule violation"
+}
+
+# Payment gateways
+PAYMENT_GATEWAYS = {
+    "cryptomus": "Cryptomus",
+    "helket": "Helket"
+}
+
 # Ban types
 BAN_TYPE_TEMPORARY = "temporary"
 BAN_TYPE_PERMANENT = "permanent"
@@ -62,9 +106,27 @@ MAX_DROPS_PER_HOUR = 5
 MAX_REACTIONS_PER_MINUTE = 10
 
 # Database settings
-DB_VERSION = "1.0"
+# DB_VERSION kept out (not required); keep timeout configurable here
 DB_TIMEOUT = 30
 
-# Logging
+# Twitter URL patterns for link detection
+TWITTER_URL_PATTERNS = [
+    r'https?://(?:www\.)?twitter\.com/[a-zA-Z0-9_]+/status/\d+',
+    r'https?://(?:www\.)?x\.com/[a-zA-Z0-9_]+/status/\d+',
+    r'https?://(?:www\.)?twitter\.com/[a-zA-Z0-9_]+',
+    r'https?://(?:www\.)?x\.com/[a-zA-Z0-9_]+'
+]
+
+# Signout patterns for session signout detection
+# Use lowercase canonical patterns; handlers typically normalize input with `text.lower()`
+SIGNOUT_PATTERNS = [
+    "done",
+    "signout",
+    "sign out",
+    "finished",
+    "complete",
+    "exit"
+]
+
+# Logging defaults (overridden by config.py if present)
 LOG_FORMAT = "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
-LOG_LEVEL = "INFO"

@@ -21,6 +21,23 @@ class UserHandlers:
     def __init__(self, db_manager: DatabaseManager):
         self.db_manager = db_manager
         self.reputation_service = ReputationService(db_manager)
+
+    async def handle_start(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle /start command - show welcome/manual."""
+        try:
+            # Reuse manual handler to show starting information
+            await self.handle_manual(update, context)
+        except Exception as e:
+            logger.error(f"Error in handle_start: {e}")
+            await update.message.reply_text("Welcome! Use /manual to get started.")
+
+    async def handle_help(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle /help command - show help/manual."""
+        try:
+            await self.handle_manual(update, context)
+        except Exception as e:
+            logger.error(f"Error in handle_help: {e}")
+            await update.message.reply_text("Use /manual to see available commands and help.")
     
     async def handle_points(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /points command - show user's reputation points."""

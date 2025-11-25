@@ -18,16 +18,19 @@ logger = logging.getLogger(__name__)
 class PaymentService:
     """Manages payment operations."""
     
-    def __init__(self, db: DatabaseManager, db_file: str):
+    def __init__(self, db: DatabaseManager, db_file: Optional[str] = None):
         """
         Initialize payment service.
-        
+
         Args:
             db: Database manager instance
-            db_file: Path to database file for payment config
+            db_file: Optional path to database file for payment config. If not provided,
+                     falls back to `db.db_path` when available.
         """
         self.db = db
-        self.config_manager = PaymentConfigManager(db_file)
+        # Prefer explicit db_file; otherwise use DatabaseManager.db_path if present
+        db_file_to_use = db_file if db_file else getattr(db, 'db_path', './data/bot.db')
+        self.config_manager = PaymentConfigManager(db_file_to_use)
         
         # Gateways will be initialized on-demand with admin-configured credentials
         self._cryptomus = None
@@ -223,3 +226,56 @@ class PaymentService:
         # Return payment details for further processing
         # (unban logic will be in ban service)
         return {"invoice_id": invoice_id, "status": PAYMENT_COMPLETED}
+
+    async def check_payment_status(self, payment_identifier: str) -> str:
+        """
+        Higher-level check that accepts either a payment DB id or an invoice id.
+
+        Attempts to resolve the provided identifier to an invoice and gateway,
+        then checks the gateway for status and processes completion if finished.
+        """
+        try:
+            # If db exposes get_payment, try to resolve identifier as payment id
+            invoice_id = None
+            gateway = None
+
+            get_payment = getattr(self.db, 'get_payment', None)
+            if get_payment:
+                try:
+                    payment = await get_payment(payment_identifier)
+                    if payment:
+                        invoice_id = payment.get('invoice_id')
+                        gateway = payment.get('gateway')
+                except Exception:
+                    # Not a DB id or lookup failed; fall back
+                    invoice_id = None
+
+            # If we still don't have invoice_id, assume identifier is the invoice id
+            if not invoice_id:
+                invoice_id = payment_identifier
+
+            # If gateway is known, check directly
+            if gateway:
+                status = await self.check_payment(invoice_id, gateway)
+                if status == PAYMENT_COMPLETED:
+                    await self.process_payment_completion(invoice_id)
+                return status
+
+            # Otherwise try available gateways
+            for g in [GATEWAY_CRYPTOMUS, GATEWAY_HELKET]:
+                try:
+                    status = await self.check_payment(invoice_id, g)
+                    if status == PAYMENT_COMPLETED:
+                        await self.process_payment_completion(invoice_id)
+                        return status
+                    # If gateway responded but not completed, return its status
+                    return status
+                except Exception:
+                    # Try next gateway
+                    continue
+
+            return PAYMENT_PENDING
+
+        except Exception as e:
+            logger.error(f"Error in check_payment_status wrapper: {e}")
+            return PAYMENT_PENDING

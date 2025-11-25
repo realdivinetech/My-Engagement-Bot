@@ -20,9 +20,9 @@ logger = logging.getLogger(__name__)
 class BanHandlers:
     """Handles all ban-related operations and payment workflows."""
     
-    def __init__(self, db_manager: DatabaseManager):
+    def __init__(self, db_manager: DatabaseManager, db_file: str):
         self.db_manager = db_manager
-        self.payment_service = PaymentService(db_manager)
+        self.payment_service = PaymentService(db_manager, db_file)
         self.notification_service = NotificationService(db_manager)
     
     async def ban_user(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

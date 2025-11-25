@@ -9,7 +9,7 @@ from typing import Dict, Any
 from telegram.ext import Application, CommandHandler, MessageHandler, CallbackQueryHandler, filters, ConversationHandler
 
 # Import configuration from config.py (single source of truth)
-from config import BOT_TOKEN, DATABASE_PATH, WEBHOOK_URL, WEBHOOK_PORT, validate_config
+from config import BOT_TOKEN, DATABASE_PATH, WEBHOOK_URL, WEBHOOK_PORT, validate_config, ADMIN_IDS
 
 # Import all handlers and services
 from bot.database.db_manager import DatabaseManager
@@ -59,16 +59,26 @@ class EngagementBot:
             await self.payment_config_manager.init_payment_config_table()
             logger.info("Payment configuration table initialized")
             
+            # Initialize payment service
+            from bot.payments.payment_service import PaymentService
+            self.payment_service = PaymentService(self.db_manager, self.db_path)
+
+            # Initialize core services used by handlers
+            from bot.services.session_service import SessionService
+            from bot.services.topic_service import TopicService
+            self.session_service = SessionService(self.db_manager)
+            self.topic_service = TopicService(self.db_manager)
+
             # Initialize all handlers
             self.handlers = {
                 'admin': AdminHandlers(self.db_manager),
                 'user': UserHandlers(self.db_manager),
                 'message': MessageHandlers(self.db_manager),
-                'ban': BanHandlers(self.db_manager),
-                'callback': CallbackHandlers(self.db_manager),
-                'session': SessionHandlers(self.db_manager),
+                'ban': BanHandlers(self.db_manager, self.db_path),
+                'callback': CallbackHandlers(self.db_manager, self.payment_service, self.db_path),
+                'session': SessionHandlers(self.db_manager, self.session_service, self.topic_service, ADMIN_IDS),
                 'topic': TopicHandlers(self.db_manager),
-                'payment': PaymentHandlers(self.db_manager),
+                'payment': PaymentHandlers(self.payment_service),
                 'payment_config': PaymentConfigHandlers(self.db_path)
             }
             
@@ -96,7 +106,8 @@ class EngagementBot:
                     HELKET_SHOP_ID: [MessageHandler(filters.TEXT & ~filters.COMMAND, self.handlers['payment_config'].helket_shop_id)],
                     HELKET_TEST_MODE: [CallbackQueryHandler(self.handlers['payment_config'].helket_test_mode)],
                 },
-                fallbacks=[CommandHandler("cancel", self.handlers['payment_config'].cancel_setup)]
+                fallbacks=[CommandHandler("cancel", self.handlers['payment_config'].cancel_setup)],
+                per_user=True
             )
             self.application.add_handler(payment_config_conv)
             
@@ -192,35 +203,57 @@ class EngagementBot:
             logger.error(f"Error starting webhook: {e}")
             raise
 
-async def main():
-    """Main function to run the bot."""
+def run():
+    """Run the bot with explicit event loop management.
+
+    This avoids nested use of `asyncio.run` which can cause "Cannot close a running
+    event loop" errors when the telegram `Application` lifecycle also manages the
+    loop. We create a dedicated loop, run async initialization on it, then run
+    `Application.run_polling` on the same loop using `run_until_complete`.
+    """
     try:
         # Validate configuration before starting
         validate_config()
         logger.info("Configuration validated successfully")
-        
+
     except ValueError as e:
         logger.error(f"Configuration error: {e}")
         logger.error("Please check your .env file and ensure all required variables are set")
         return
-    
+
     # Create data directory if it doesn't exist
     import os
     os.makedirs(os.path.dirname(DATABASE_PATH) if os.path.dirname(DATABASE_PATH) else './data', exist_ok=True)
-    
-    # Create and start bot
-    bot = EngagementBot(BOT_TOKEN, DATABASE_PATH)
-    
-    # Check if webhook mode is enabled
-    if WEBHOOK_URL:
-        await bot.start_webhook(WEBHOOK_URL, WEBHOOK_PORT)
-    else:
-        await bot.start_polling()
 
-if __name__ == '__main__':
+    # Create bot instance
+    bot = EngagementBot(BOT_TOKEN, DATABASE_PATH)
+
+    # Create and set a new event loop for the application lifecycle
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
     try:
-        asyncio.run(main())
+        # Run async initialization (db init, payment config, handlers setup)
+        loop.run_until_complete(bot.initialize())
+        bot.setup_handlers()
+
+        logger.info("Starting bot polling...")
+        # Call the synchronous convenience method which manages its own loop.
+        # This avoids nested loop management issues.
+        bot.application.run_polling(
+            allowed_updates=['message', 'callback_query', 'chat_member']
+        )
+
     except KeyboardInterrupt:
         logger.info("Bot stopped by user")
+
     except Exception as e:
         logger.error(f"Fatal error: {e}")
+
+    finally:
+        try:
+            loop.close()
+        except Exception:
+            pass
+
+if __name__ == '__main__':
+    run()

@@ -239,14 +239,240 @@ def format_time_duration(seconds: int) -> str:
 def truncate_text(text: str, max_length: int = 100) -> str:
     """
     Truncate text to specified length with ellipsis.
-    
+
     Args:
         text: Text to truncate
         max_length: Maximum length
-        
+
     Returns:
         Truncated text
     """
     if len(text) <= max_length:
         return text
     return text[:max_length-3] + "..."
+
+def format_drop_message(drop_data: Dict[str, Any]) -> str:
+    """
+    Format a drop message for display.
+
+    Args:
+        drop_data: Drop data dictionary containing user info, link, etc.
+
+    Returns:
+        Formatted drop message string
+    """
+    try:
+        user_id = drop_data.get('user_id')
+        username = drop_data.get('username', 'Unknown')
+        twitter_handle = drop_data.get('twitter_handle')
+        link = drop_data.get('link', '')
+        topic_id = drop_data.get('topic_id')
+
+        # Format username
+        user_display = f"@{username}" if username != 'Unknown' else f"User {user_id}"
+
+        # Format Twitter handle
+        if twitter_handle:
+            twitter_display = f"@{twitter_handle}"
+        else:
+            twitter_display = "Unknown"
+
+        # Format topic info
+        topic_info = f" (Topic {topic_id})" if topic_id else ""
+
+        # Create the formatted message
+        message = f"""
+🎯 **New Drop{topic_info}**
+
+👤 **User:** {user_display}
+🐦 **Twitter:** {twitter_display}
+🔗 **Link:** {link}
+        """.strip()
+
+        return message
+
+    except Exception as e:
+        logger.error(f"Error formatting drop message: {e}")
+        return "Error formatting drop message."
+
+def format_notification_message(notification_data: Dict[str, Any]) -> str:
+    """
+    Format a notification message for display.
+
+    Args:
+        notification_data: Notification data dictionary containing type, message, etc.
+
+    Returns:
+        Formatted notification message string
+    """
+    try:
+        notification_type = notification_data.get('type', 'info')
+        message = notification_data.get('message', '')
+        user_id = notification_data.get('user_id')
+        username = notification_data.get('username', 'Unknown')
+
+        # Format notification type emoji
+        type_emojis = {
+            'info': 'ℹ️',
+            'warning': '⚠️',
+            'error': '❌',
+            'success': '✅',
+            'ban': '🚫',
+            'unban': '✅',
+            'payment': '💰',
+            'session': '📋'
+        }
+
+        emoji = type_emojis.get(notification_type.lower(), '📢')
+
+        # Format username
+        user_display = f"@{username}" if username != 'Unknown' else f"User {user_id}"
+
+        # Create the formatted message
+        formatted_message = f"""
+{emoji} **Notification**
+
+👤 **User:** {user_display}
+📝 **Message:** {message}
+        """.strip()
+
+        return formatted_message
+
+    except Exception as e:
+        logger.error(f"Error formatting notification message: {e}")
+        return "Error formatting notification message."
+
+def format_ban_message(ban_data: Dict[str, Any]) -> str:
+    """
+    Format a ban message for display.
+
+    Args:
+        ban_data: Ban data dictionary containing user info, ban type, reason, etc.
+
+    Returns:
+        Formatted ban message string
+    """
+    try:
+        user_id = ban_data.get('user_id')
+        username = ban_data.get('username', 'Unknown')
+        ban_type = ban_data.get('ban_type', 'temporary')
+        reason = ban_data.get('reason', 'No reason provided')
+        duration = ban_data.get('duration')
+
+        # Format username
+        user_display = f"@{username}" if username != 'Unknown' else f"User {user_id}"
+
+        # Format ban type
+        ban_type_display = ban_type.title()
+
+        # Format duration if temporary
+        duration_text = ""
+        if ban_type.lower() == 'temporary' and duration:
+            duration_text = f" for {duration}"
+
+        # Create the formatted message
+        message = f"""
+🚫 **User Banned**
+
+👤 **User:** {user_display}
+📋 **Type:** {ban_type_display}{duration_text}
+📝 **Reason:** {reason}
+        """.strip()
+
+        return message
+
+    except Exception as e:
+        logger.error(f"Error formatting ban message: {e}")
+        return "Error formatting ban message."
+
+def format_payment_options(payment_data: Dict[str, Any]) -> str:
+    """
+    Format payment options for display.
+
+    Args:
+        payment_data: Payment data dictionary containing amount, currency, etc.
+
+    Returns:
+        Formatted payment options string
+    """
+    try:
+        amount = payment_data.get('amount', 0)
+        currency = payment_data.get('currency', 'USD')
+        description = payment_data.get('description', 'Payment')
+
+        # Create the formatted message
+        message = f"""
+💰 **Payment Required**
+
+📝 **Description:** {description}
+💵 **Amount:** {amount:.2f} {currency}
+
+Choose your payment method below:
+        """.strip()
+
+        return message
+
+    except Exception as e:
+        logger.error(f"Error formatting payment options: {e}")
+        return "Error formatting payment options."
+
+def format_amount(amount: float, currency: str = 'USD') -> str:
+    """
+    Format amount with currency for display.
+
+    Args:
+        amount: Amount to format
+        currency: Currency code
+
+    Returns:
+        Formatted amount string
+    """
+    try:
+        return f"{amount:.2f} {currency.upper()}"
+    except Exception as e:
+        logger.error(f"Error formatting amount: {e}")
+        return f"{amount} {currency}"
+
+def format_payment_invoice(invoice_data: Dict[str, Any]) -> str:
+    """
+    Format payment invoice for display.
+
+    Args:
+        invoice_data: Invoice data dictionary containing payment details
+
+    Returns:
+        Formatted invoice string
+    """
+    try:
+        invoice_id = invoice_data.get('invoice_id', 'Unknown')
+        amount = invoice_data.get('amount', 0)
+        currency = invoice_data.get('currency', 'USD')
+        description = invoice_data.get('description', 'Payment')
+        status = invoice_data.get('status', 'pending')
+        created_at = invoice_data.get('created_at', 'Unknown')
+
+        # Format status with emoji
+        status_emojis = {
+            'pending': '⏳',
+            'paid': '✅',
+            'expired': '❌',
+            'cancelled': '🚫'
+        }
+        status_emoji = status_emojis.get(status.lower(), '❓')
+
+        # Create the formatted invoice
+        invoice = f"""
+💳 **Payment Invoice**
+
+🆔 **Invoice ID:** {invoice_id}
+📝 **Description:** {description}
+💵 **Amount:** {format_amount(amount, currency)}
+{status_emoji} **Status:** {status.title()}
+📅 **Created:** {created_at}
+        """.strip()
+
+        return invoice
+
+    except Exception as e:
+        logger.error(f"Error formatting payment invoice: {e}")
+        return "Error formatting payment invoice."
