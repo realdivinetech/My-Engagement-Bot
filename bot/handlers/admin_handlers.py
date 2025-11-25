@@ -18,7 +18,7 @@ from ..utils.constants import (
 )
 from ..utils.formatters import format_admin_stats, format_topic_list
 from ..utils.validators import validate_topic_id, validate_amount
-from ..utils.admin_check import admin_only
+from ..utils.admin_check import admin_only, admin_only_dm
 import config
 
 logger = logging.getLogger(__name__)
@@ -35,7 +35,8 @@ class AdminHandlers:
     async def admin_menu(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Display main admin menu with current group/topic status."""
         try:
-            if not await admin_only(update, context):
+            # Admin menu must be opened in bot DM only
+            if not await admin_only_dm(update, context):
                 return
             
             chat_id = update.effective_chat.id

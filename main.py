@@ -6,7 +6,9 @@ Completely rebuilt and modularized system.
 import logging
 import asyncio
 from typing import Dict, Any
+import warnings
 from telegram.ext import Application, CommandHandler, MessageHandler, CallbackQueryHandler, filters, ConversationHandler
+from telegram.warnings import PTBUserWarning
 
 # Import configuration from config.py (single source of truth)
 from config import BOT_TOKEN, DATABASE_PATH, WEBHOOK_URL, WEBHOOK_PORT, validate_config, ADMIN_IDS
@@ -34,6 +36,10 @@ logging.basicConfig(
     level=logging.INFO
 )
 logger = logging.getLogger(__name__)
+
+# Suppress informational PTBUserWarning about mixing CallbackQueryHandler and MessageHandler
+# (the library warns when per_message/per_user settings could affect callback tracking).
+warnings.filterwarnings("ignore", category=PTBUserWarning, message=".*per_message.*")
 
 class EngagementBot:
     """Main bot class that orchestrates all components."""

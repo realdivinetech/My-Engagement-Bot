@@ -82,3 +82,35 @@ async def is_admin(user_id: int, chat_id: int, context: ContextTypes.DEFAULT_TYP
     except Exception as e:
         logger.error(f"Error checking admin status: {e}")
         return False
+
+
+async def admin_only_dm(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
+    """
+    Ensure the command is used in a private (DM) chat and by an admin.
+
+    Returns True only if the chat is private and the user is an admin.
+    If called from a group, sends a friendly message explaining the DM-only restriction.
+    """
+    try:
+        # Enforce DM-only
+        if update.effective_chat.type != 'private':
+            # Prefer replying to message when available
+            try:
+                await update.message.reply_text(
+                    "This command is only available in bot DM. Please message the bot directly.")
+            except Exception:
+                # Fallback to callback_query if no message
+                if getattr(update, 'callback_query', None):
+                    await update.callback_query.answer("This command is only available in bot DM.", show_alert=True)
+            return False
+
+        # Now perform normal admin check
+        return await admin_only(update, context)
+
+    except Exception as e:
+        logger.error(f"Error in admin_only_dm: {e}")
+        try:
+            await update.message.reply_text("❌ Error checking admin permissions.")
+        except Exception:
+            pass
+        return False

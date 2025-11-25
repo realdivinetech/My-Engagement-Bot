@@ -4,11 +4,13 @@ aiohttp>=3.8.0
 aiosqlite>=0.19.0
 asyncio-mqtt>=0.11.0
 
+apscheduler>=3.9.0
+
 # Database and ORM
 #sqlite3
 
 # Cryptography for payment security
-cryptography>=3.4.8
+cryptography==41.0.7
 pycryptodome>=3.15.0
 
 # HTTP client for payment gateways
@@ -24,7 +26,7 @@ structlog>=22.1.0
 python-json-logger>=2.0.4
 
 # Configuration management
-python-dotenv>=0.19.0
+python-dotenv==1.0.0
 pyyaml>=6.0
 
 # Testing dependencies
@@ -42,5 +44,4 @@ pre-commit>=2.20.0
 # Optional: Performance monitoring
 psutil>=5.9.0
 
-# Optional: Advanced scheduling
-apscheduler>=3.9.0
+requests==2.31.0
