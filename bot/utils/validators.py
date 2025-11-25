@@ -341,7 +341,7 @@ def validate_ban_duration(duration: str) -> bool:
             return False
         elif unit == 'm' and not (1 <= number <= 10080):  # 1 minute to 1 week
             return False
-        elif unit == 'd' and not (1 <= number <= 365):  # 1 day to 1 year
+        elif unit == 'd' and not (1 <= number <= 366):  # 1 day to 366 days (Telegram max)
             return False
 
         return True
