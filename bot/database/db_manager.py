@@ -110,6 +110,33 @@ class DatabaseManager:
         except Exception as e:
             logger.error(f"Error adding group: {e}")
             raise
+
+    async def is_group_approved(self, chat_id: int) -> bool:
+        """Return True if group is approved/authorized to use the bot."""
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                async with db.execute(
+                    "SELECT COALESCE(approved, 0) FROM groups WHERE chat_id = ?",
+                    (chat_id,)
+                ) as cursor:
+                    row = await cursor.fetchone()
+                    return bool(row[0]) if row is not None else False
+        except Exception as e:
+            logger.error(f"Error checking group approval: {e}")
+            return False
+
+    async def set_group_approved(self, chat_id: int, approved: bool = True) -> None:
+        """Approve or revoke group authorization."""
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute(
+                    "UPDATE groups SET approved = ?, mode = COALESCE(mode, 'session') WHERE chat_id = ?",
+                    (1 if approved else 0, chat_id)
+                )
+                await db.commit()
+        except Exception as e:
+            logger.error(f"Error setting group approval: {e}")
+            raise
     
     async def get_group(self, chat_id: int) -> Optional[Dict[str, Any]]:
         """Get group information."""
@@ -232,6 +259,34 @@ class DatabaseManager:
         except Exception as e:
             logger.error(f"Error approving topic: {e}")
             raise
+
+    async def get_accepted_drops_in_topic(self, chat_id: int, topic_id: int) -> int:
+        """Return count of accepted drops for a given topic in a group."""
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                async with db.execute(
+                    "SELECT COUNT(*) FROM drops WHERE chat_id = ? AND topic_id = ? AND status = 'accepted'",
+                    (chat_id, topic_id)
+                ) as cursor:
+                    row = await cursor.fetchone()
+                    return row[0] if row else 0
+        except Exception as e:
+            logger.error(f"Error counting accepted drops in topic: {e}")
+            return 0
+
+    async def get_accepted_drops_in_group(self, chat_id: int) -> int:
+        """Return count of accepted drops in the main group (non-topic messages)."""
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                async with db.execute(
+                    "SELECT COUNT(*) FROM drops WHERE chat_id = ? AND (topic_id IS NULL OR topic_id = 0) AND status = 'accepted'",
+                    (chat_id,)
+                ) as cursor:
+                    row = await cursor.fetchone()
+                    return row[0] if row else 0
+        except Exception as e:
+            logger.error(f"Error counting accepted drops in group: {e}")
+            return 0
     
     async def set_signout_topic(self, group_id: int, topic_id: int) -> None:
         """Set signout topic for a group."""

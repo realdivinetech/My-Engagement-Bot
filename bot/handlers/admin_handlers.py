@@ -478,6 +478,32 @@ class AdminHandlers:
             logger.error(f"Error in approve_topic_cmd: {e}")
             await update.message.reply_text("❌ Error approving topic.")
 
+    async def approve_group_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle /approvegroup - approve/register the current group for bot usage (admin-only)."""
+        try:
+            if not await admin_only(update, context):
+                return
+
+            chat = update.effective_chat
+            if chat.type not in ['group', 'supergroup']:
+                await update.message.reply_text("❌ Use this command in the target group.")
+                return
+
+            chat_id = chat.id
+            # Ensure group record exists
+            await self.db_manager.add_group(chat_id, chat.title or "Unknown")
+            # Approve and set default mode to session
+            await self.db_manager.set_group_approved(chat_id, True)
+
+            await update.message.reply_text(
+                "✅ Group approved for bot usage. Default mode set to Session.\n"
+                "Use /topics to manage topics, \n/setsignout <topic_id> to set signout topic, \n"
+                "/setlinkscount <topic_id> <count> for Links Mode requirements."
+            )
+        except Exception as e:
+            logger.error(f"Error in approve_group_cmd: {e}")
+            await update.message.reply_text("❌ Error approving group.")
+
     async def unapprove_topic_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /unapprove <topic_id> - revoke topic approval (admin only)."""
         try:

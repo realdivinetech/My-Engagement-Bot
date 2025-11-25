@@ -23,6 +23,7 @@ from bot.handlers.ban_handlers import BanHandlers
 from bot.handlers.callback_handlers import CallbackHandlers
 from bot.handlers.session_handlers import SessionHandlers
 from bot.handlers.topic_handlers import TopicHandlers
+from bot.handlers.group_lifecycle_handlers import GroupLifecycleHandlers
 from bot.handlers.payment_handlers import PaymentHandlers
 from bot.handlers.payment_config_handlers import PaymentConfigHandlers
 from bot.handlers.payment_config_handlers import (
@@ -85,6 +86,7 @@ class EngagementBot:
                 'callback': CallbackHandlers(self.db_manager, self.payment_service, self.db_path),
                 'session': SessionHandlers(self.db_manager, self.session_service, self.topic_service, ADMIN_IDS),
                 'topic': TopicHandlers(self.db_manager),
+                'group_lifecycle': GroupLifecycleHandlers(self.db_manager),
                 'payment': PaymentHandlers(self.payment_service),
                 'payment_config': PaymentConfigHandlers(self.db_path)
             }
@@ -127,6 +129,7 @@ class EngagementBot:
             self.application.add_handler(CommandHandler("admin", self.handlers['admin'].admin_menu))
             # Backwards-compatible alias from monolith: adminmenu
             self.application.add_handler(CommandHandler("adminmenu", self.handlers['admin'].admin_menu))
+            self.application.add_handler(CommandHandler("approvegroup", self.handlers['admin'].approve_group_cmd))
             self.application.add_handler(CommandHandler("topics", self.handlers['admin'].handle_topics_command))
             self.application.add_handler(CommandHandler("settopicmode", self.handlers['admin'].set_topic_mode))
             # Admin summary/export/droplist commands (monolith compatibility)
@@ -204,6 +207,10 @@ class EngagementBot:
             self.application.add_handler(CallbackQueryHandler(self.handlers['callback'].handle_callback))
             # Text message handler
             self.application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, self.handlers['message'].handle_message))
+
+            # Bot lifecycle: added to group
+            from telegram.ext import ChatMemberHandler
+            self.application.add_handler(ChatMemberHandler(self.handlers['group_lifecycle'].on_my_chat_member, ChatMemberHandler.MY_CHAT_MEMBER))
             
             logger.info("All handlers registered successfully")
             

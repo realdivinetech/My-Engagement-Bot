@@ -15,8 +15,9 @@ from ..services.topic_service import TopicService
 from ..services.reaction_service import ReactionService
 from ..utils.constants import (
     SESSION_MODE, REACTION_20_MODE, REACTION_30_MODE, PAID_MODE,
-    TWITTER_URL_PATTERNS, SIGNOUT_PATTERNS
+    TWITTER_URL_PATTERNS, SIGNOUT_PATTERNS, DEFAULT_LINKS_COUNT
 )
+from math import ceil
 from ..utils.validators import validate_twitter_link, extract_twitter_handle
 from ..utils.formatters import format_drop_message
 
@@ -74,7 +75,7 @@ class MessageHandlers:
             # Handle based on topic mode
             if topic_mode == SESSION_MODE:
                 await self._handle_session_topic_message(update, context, topic_id, topic_info)
-            elif topic_mode in [REACTION_20_MODE, REACTION_30_MODE]:
+            elif (isinstance(topic_mode, str) and (topic_mode.startswith('links') or topic_mode in [REACTION_20_MODE, REACTION_30_MODE])):
                 await self._handle_reaction_topic_message(update, context, topic_id, topic_info)
             elif topic_mode == PAID_MODE:
                 await self._handle_paid_topic_message(update, context, topic_id, topic_info)
@@ -97,7 +98,7 @@ class MessageHandlers:
             # Handle based on group mode
             if group_mode == SESSION_MODE:
                 await self._handle_session_group_message(update, context)
-            elif group_mode in [REACTION_20_MODE, REACTION_30_MODE]:
+            elif (isinstance(group_mode, str) and (str(group_mode).startswith('links') or group_mode in [REACTION_20_MODE, REACTION_30_MODE])):
                 await self._handle_reaction_group_message(update, context)
             elif group_mode == PAID_MODE:
                 await self._handle_paid_group_message(update, context)
@@ -140,8 +141,28 @@ class MessageHandlers:
             # Check for Twitter links
             if validate_twitter_link(text):
                 topic_mode = topic_info.get('mode')
-                required_reactions = 20 if topic_mode == REACTION_20_MODE else 30
-                
+                required_reactions = DEFAULT_LINKS_COUNT
+                try:
+                    if isinstance(topic_mode, str):
+                        if topic_mode.startswith('links:'):
+                            required_reactions = int(topic_mode.split(':')[1])
+                        elif topic_mode == 'links':
+                            required_reactions = DEFAULT_LINKS_COUNT
+                        elif topic_mode == REACTION_20_MODE:
+                            required_reactions = 20
+                        elif topic_mode == REACTION_30_MODE:
+                            required_reactions = 30
+                except Exception:
+                    required_reactions = DEFAULT_LINKS_COUNT
+                # Bootstrap grace: allow first ceil(1.2 * required) accepted drops without reaction requirement
+                bootstrap_count = ceil(required_reactions * 1.2)
+                accepted_so_far = await self.db_manager.get_accepted_drops_in_topic(chat_id, topic_id)
+
+                if accepted_so_far < bootstrap_count:
+                    await self._process_drop(update, context, text, topic_id)
+                    await self.reaction_service.reset_user_reactions(chat_id, user_id, topic_id)
+                    return
+
                 # Check if user has enough reactions
                 user_reactions = await self.reaction_service.get_user_reaction_count(chat_id, user_id, topic_id)
                 
@@ -226,8 +247,28 @@ class MessageHandlers:
             if validate_twitter_link(text):
                 group_info = await self.db_manager.get_group(chat_id)
                 group_mode = group_info.get('mode')
-                required_reactions = 20 if group_mode == REACTION_20_MODE else 30
-                
+                required_reactions = DEFAULT_LINKS_COUNT
+                try:
+                    if isinstance(group_mode, str):
+                        if str(group_mode).startswith('links:'):
+                            required_reactions = int(str(group_mode).split(':')[1])
+                        elif group_mode == 'links':
+                            required_reactions = DEFAULT_LINKS_COUNT
+                        elif group_mode == REACTION_20_MODE:
+                            required_reactions = 20
+                        elif group_mode == REACTION_30_MODE:
+                            required_reactions = 30
+                except Exception:
+                    required_reactions = DEFAULT_LINKS_COUNT
+
+                # Bootstrap grace: first ceil(1.2 * required) accepted drops in group without reactions
+                bootstrap_count = ceil(required_reactions * 1.2)
+                accepted_so_far = await self.db_manager.get_accepted_drops_in_group(chat_id)
+                if accepted_so_far < bootstrap_count:
+                    await self._process_drop(update, context, text)
+                    await self.reaction_service.reset_user_reactions(chat_id, user_id)
+                    return
+
                 # Check if user has enough reactions
                 user_reactions = await self.reaction_service.get_user_reaction_count(chat_id, user_id)
                 
