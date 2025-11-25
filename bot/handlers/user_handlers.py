@@ -86,7 +86,7 @@ class UserHandlers:
             chat_id = update.effective_chat.id
             
             # Get user's recent drops
-            drops = await self.db_manager.get_user_drops(chat_id, user_id, limit=10)
+            drops = await self.db_manager.get_user_drops_scoped(chat_id, user_id, limit=10)
             
             if not drops:
                 await update.message.reply_text(
@@ -330,6 +330,27 @@ Need help? Contact group admins.
         except Exception as e:
             logger.error(f"Error in handle_manual: {e}")
             await update.message.reply_text("❌ Error loading manual.")
+
+    async def handle_commands(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle /commands - list all user commands and descriptions."""
+        try:
+            commands_text = (
+                "📜 **Available User Commands**\n\n"
+                "• `/start` — Welcome and quick manual\n"
+                "• `/help` — Same as manual\n"
+                "• `/manual` — Detailed usage guide\n"
+                "• `/rules` — Engagement rules\n"
+                "• `/points` — View your reputation points\n"
+                "• `/drops` — View your recent drops\n"
+                "• `/xid @handle` — Set your Twitter handle\n"
+                "• `/leaderboard` — View top users\n"
+                "• `/getgroupid` — Show current chat id\n"
+            )
+            keyboard = [[InlineKeyboardButton("📖 Manual", callback_data="show_manual"), InlineKeyboardButton("📋 Rules", callback_data="show_rules")]]
+            await update.message.reply_text(commands_text, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode='Markdown')
+        except Exception as e:
+            logger.error(f"Error in handle_commands: {e}")
+            await update.message.reply_text("❌ Error loading commands.")
 
     async def handle_getgroupid(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /getgroupid - reply with group title and chat id."""

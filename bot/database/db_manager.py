@@ -357,6 +357,62 @@ class DatabaseManager:
             logger.error(f"Error getting user drops: {e}")
             return []
 
+    async def get_user_drops_scoped(self, chat_id: int, tg_id: int, limit: int = 10) -> List[Dict[str, Any]]:
+        """Get user's drops scoped to a chat with a limit."""
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                db.row_factory = aiosqlite.Row
+                async with db.execute(
+                    "SELECT id, chat_id, topic_id, link, status, reaction_count, timestamp, tg_username, x_username "
+                    "FROM drops WHERE chat_id = ? AND tg_id = ? ORDER BY timestamp DESC LIMIT ?",
+                    (chat_id, tg_id, limit)
+                ) as cursor:
+                    rows = await cursor.fetchall()
+                    return [dict(row) for row in rows]
+        except Exception as e:
+            logger.error(f"Error getting scoped user drops: {e}")
+            return []
+
+    async def get_user_data(self, chat_id: int, tg_id: int) -> Optional[Dict[str, Any]]:
+        """Get user data including tg_username and x_username from xid_map; returns None if not found."""
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                db.row_factory = aiosqlite.Row
+                async with db.execute(
+                    "SELECT xm.tg_id, xm.tg_username, xm.x_username FROM xid_map xm WHERE xm.tg_id = ?",
+                    (tg_id,)
+                ) as cursor:
+                    row = await cursor.fetchone()
+                    return dict(row) if row else None
+        except Exception as e:
+            logger.error(f"Error getting user data: {e}")
+            return None
+
+    async def update_user_data(self, chat_id: int, tg_id: int, data: Dict[str, Any]) -> None:
+        """Update user data (supports tg_username and x_username) in xid_map."""
+        try:
+            tg_username = data.get('tg_username')
+            x_username = data.get('twitter_handle') or data.get('x_username')
+            async with aiosqlite.connect(self.db_path) as db:
+                # Ensure record exists
+                await db.execute("INSERT OR IGNORE INTO xid_map (tg_id, tg_username, x_username) VALUES (?, ?, ?)", (tg_id, tg_username, x_username))
+                # Build updates
+                sets = []
+                vals = []
+                if tg_username is not None:
+                    sets.append("tg_username = ?")
+                    vals.append(tg_username)
+                if x_username is not None:
+                    sets.append("x_username = ?")
+                    vals.append(x_username)
+                if sets:
+                    vals.append(tg_id)
+                    await db.execute(f"UPDATE xid_map SET {', '.join(sets)} WHERE tg_id = ?", vals)
+                await db.commit()
+        except Exception as e:
+            logger.error(f"Error updating user data: {e}")
+            raise
+
         async def get_user_by_username(self, username: str) -> Optional[Dict[str, Any]]:
             """Get user record by Telegram username (case-insensitive). Returns dict or None."""
             try:
@@ -737,4 +793,38 @@ class DatabaseManager:
                 return drop_id
         except Exception as e:
             logger.error(f"Error adding drop: {e}")
+            raise
+
+    async def add_drop_simple(self, chat_id: int, tg_id: int, tg_username: str, x_username: Optional[str], link: str, topic_id: Optional[int]) -> int:
+        """Add a drop without requiring a session_id; sets timestamp and status accepted by default."""
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                cursor = await db.execute(
+                    """INSERT INTO drops (session_id, chat_id, tg_id, tg_username, x_username, link, topic_id, timestamp, accepted)
+                        VALUES (NULL, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, 1)""",
+                    (chat_id, tg_id, tg_username, x_username, link, topic_id)
+                )
+                drop_id = cursor.lastrowid
+                await db.commit()
+                return drop_id
+        except Exception as e:
+            logger.error(f"Error adding simple drop: {e}")
+            raise
+
+    async def update_drop(self, drop_id: int, fields: Dict[str, Any]) -> None:
+        """Update drop record fields by id."""
+        try:
+            if not fields:
+                return
+            sets = []
+            vals = []
+            for k, v in fields.items():
+                sets.append(f"{k} = ?")
+                vals.append(v)
+            vals.append(drop_id)
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute(f"UPDATE drops SET {', '.join(sets)} WHERE id = ?", vals)
+                await db.commit()
+        except Exception as e:
+            logger.error(f"Error updating drop {drop_id}: {e}")
             raise

@@ -349,18 +349,11 @@ class MessageHandlers:
                 pass
             
             # Create structured drop message
-            drop_data = {
-                'user_id': user_id,
-                'username': message.from_user.username or message.from_user.first_name,
-                'twitter_handle': twitter_handle or user_handle,
-                'link': link,
-                'chat_id': chat_id,
-                'topic_id': topic_id,
-                'created_at': datetime.now().isoformat()
-            }
+            tg_username = message.from_user.username or message.from_user.first_name
+            x_username = twitter_handle or user_handle
             
-            # Save drop to database
-            drop_id = await self.db_manager.add_drop(**drop_data)
+            # Save drop to database (simple insert, accepted by default)
+            drop_id = await self.db_manager.add_drop_simple(chat_id, user_id, tg_username, x_username, link, topic_id)
             
             # Format and send structured message
             formatted_message = format_drop_message(drop_data)
@@ -384,8 +377,7 @@ class MessageHandlers:
             
             # Update drop with message ID for reaction tracking
             await self.db_manager.update_drop(drop_id, {
-                'message_id': sent_message.message_id,
-                'status': 'accepted'
+                'message_id': sent_message.message_id
             })
             
             logger.info(f"Processed drop from user {user_id} in chat {chat_id}, topic {topic_id}")

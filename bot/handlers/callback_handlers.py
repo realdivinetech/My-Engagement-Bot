@@ -294,7 +294,7 @@ Select an option to manage bans:
                 session_id = session.id if session and hasattr(session, 'id') else locals().get('sid')
                 drops = await self.db_manager.get_drops_by_session(session_id, chat_id)
                 if not drops:
-                    await query.edit_message_text("No drops found.")
+                    await query.edit_message_text("No drops found.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="admin_sessions")]]))
                     return
                 text = "📋 Droplist:\n\n" + "\n".join([f"- @{d.get('tg_username') or d.get('tg_id')}" for d in drops])
                 await query.edit_message_text(text[:4000], reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="admin_sessions")]]))

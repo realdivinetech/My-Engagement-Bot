@@ -129,6 +129,8 @@ class EngagementBot:
             self.application.add_handler(CommandHandler("admin", self.handlers['admin'].admin_menu))
             # Backwards-compatible alias from monolith: adminmenu
             self.application.add_handler(CommandHandler("adminmenu", self.handlers['admin'].admin_menu))
+            # Admin commands overview
+            self.application.add_handler(CommandHandler("admincommands", self.handlers['admin'].handle_admin_commands))
             self.application.add_handler(CommandHandler("approvegroup", self.handlers['admin'].approve_group_cmd))
             self.application.add_handler(CommandHandler("topics", self.handlers['admin'].handle_topics_command))
             self.application.add_handler(CommandHandler("settopicmode", self.handlers['admin'].set_topic_mode))
@@ -162,6 +164,8 @@ class EngagementBot:
             self.application.add_handler(CommandHandler("leaderboard", self.handlers['user'].handle_leaderboard))
             self.application.add_handler(CommandHandler("manual", self.handlers['user'].handle_manual))
             self.application.add_handler(CommandHandler("rules", self.handlers['user'].handle_rules))
+            # User commands overview
+            self.application.add_handler(CommandHandler("commands", self.handlers['user'].handle_commands))
             
             # Session commands
             self.application.add_handler(CommandHandler("startsession", self.handlers['session'].start_session))
@@ -181,7 +185,6 @@ class EngagementBot:
             # Defaulter commands implemented in BanHandlers (admin-only)
             self.application.add_handler(CommandHandler("mutedefaulters", self.handlers['ban'].mutedefaulters_cmd))
             self.application.add_handler(CommandHandler("bandefaulters", self.handlers['ban'].bandefaulters_cmd))
-            self.application.add_handler(CommandHandler("confirmkick", self.handlers['admin'].confirm_kick_cmd))
             # Warning system
             self.application.add_handler(CommandHandler("warn", self.handlers['admin'].warn_cmd))
             self.application.add_handler(CommandHandler("removewarn", self.handlers['admin'].removewarn_cmd))

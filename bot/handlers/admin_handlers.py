@@ -971,3 +971,34 @@ Use `/setupgateway` to configure Cryptomus or Heleket payment gateways.
         except Exception as e:
             logger.error(f"Error in payment_settings: {e}")
             await update.message.reply_text("❌ Error loading payment settings.")
+
+    async def handle_admin_commands(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle /admincommands - list admin-only commands and guidance."""
+        try:
+            if not await admin_only(update, context):
+                return
+
+            text = (
+                "🛠️ **Admin Commands**\n\n"
+                "• `/admin` — DM admin panel (select group, manage sessions/topics/payments/bans)\n"
+                "• `/approvegroup` — Approve/register this group (run in group)\n"
+                "• `/topics` — Manage topics and modes\n"
+                "• `/settopicmode` — Set topic mode (`session` or `links:N`)\n"
+                "• `/setsignout` — Set signout topic\n"
+                "• `/setlinkscount` — Set reaction requirement for Links Mode\n"
+                "• `/startsession` — Start session (group or topic)\n"
+                "• `/endsession` — End session and start signout\n"
+                "• `/signout` — Start signout period manually\n"
+                "• `/stopsignout` — Stop signout period\n"
+                "• `/summary` `/audit` `/getdroplist` — Session tools\n"
+                "• `/export` `/clearsession` — Export or clear session data\n"
+                "• `/warn` `/removewarn` — Warning system\n"
+                "• `/warndefaulters` `/bandefaulters` `/mutedefaulters` — Defaulter management\n"
+                "• `/ban` `/unban` `/mute` `/unmute` `/appeal` — Ban/mute workflows\n"
+                "• `/paymentsettings` `/setupgateway` `/viewgateways` `/togglegateway` `/deletegateway` — Payments config\n"
+                "• `/pendingpayments` `/checkpayment` — Payment operations\n"
+            )
+            await update.message.reply_text(text, parse_mode='Markdown')
+        except Exception as e:
+            logger.error(f"Error in handle_admin_commands: {e}")
+            await update.message.reply_text("❌ Error loading admin commands.")
