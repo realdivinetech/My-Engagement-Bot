@@ -330,6 +330,16 @@ Need help? Contact group admins.
         except Exception as e:
             logger.error(f"Error in handle_manual: {e}")
             await update.message.reply_text("❌ Error loading manual.")
+
+    async def handle_getgroupid(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle /getgroupid - reply with group title and chat id."""
+        try:
+            chat = update.effective_chat
+            title = getattr(chat, 'title', None) or 'Private Chat'
+            await update.message.reply_text(f"Group: {title}\nID: {chat.id}")
+        except Exception as e:
+            logger.error(f"Error in handle_getgroupid: {e}")
+            await update.message.reply_text("❌ Error fetching group id.")
     
     async def handle_rules(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /rules command - show engagement rules."""

@@ -6,6 +6,7 @@ Handles all database operations using aiosqlite.
 import aiosqlite
 import logging
 from typing import Dict, List, Optional, Any
+from .models import Session as SessionModel
 from datetime import datetime
 import json
 from .db import migrate_db
@@ -14,6 +15,73 @@ logger = logging.getLogger(__name__)
 
 class DatabaseManager:
     """Manages all database operations for the engagement bot."""
+    # Warning system helpers
+    async def add_warning(self, chat_id: int, tg_id: int, reason: str = "") -> int:
+        """Add a warning for a user. Returns new warning count."""
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute(
+                    "CREATE TABLE IF NOT EXISTS warnings (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER, tg_id INTEGER, reason TEXT, timestamp TEXT DEFAULT CURRENT_TIMESTAMP)"
+                )
+                await db.execute(
+                    "INSERT INTO warnings (chat_id, tg_id, reason) VALUES (?, ?, ?)",
+                    (chat_id, tg_id, reason)
+                )
+                await db.commit()
+                async with db.execute(
+                    "SELECT COUNT(*) FROM warnings WHERE chat_id = ? AND tg_id = ?",
+                    (chat_id, tg_id)
+                ) as cursor:
+                    row = await cursor.fetchone()
+                    return row[0] if row else 0
+        except Exception as e:
+            logger.error(f"Error adding warning: {e}")
+            return 0
+
+    async def get_warnings(self, chat_id: int, tg_id: int) -> int:
+        """Get warning count for a user."""
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                async with db.execute(
+                    "SELECT COUNT(*) FROM warnings WHERE chat_id = ? AND tg_id = ?",
+                    (chat_id, tg_id)
+                ) as cursor:
+                    row = await cursor.fetchone()
+                    return row[0] if row else 0
+        except Exception as e:
+            logger.error(f"Error getting warnings: {e}")
+            return 0
+
+    async def remove_warning(self, chat_id: int, tg_id: int) -> int:
+        """Remove one warning for a user. Returns new warning count."""
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                async with db.execute(
+                    "SELECT id FROM warnings WHERE chat_id = ? AND tg_id = ? ORDER BY timestamp ASC LIMIT 1",
+                    (chat_id, tg_id)
+                ) as cursor:
+                    row = await cursor.fetchone()
+                    if row:
+                        await db.execute("DELETE FROM warnings WHERE id = ?", (row[0],))
+                        await db.commit()
+                async with db.execute(
+                    "SELECT COUNT(*) FROM warnings WHERE chat_id = ? AND tg_id = ?",
+                    (chat_id, tg_id)
+                ) as cursor:
+                    row = await cursor.fetchone()
+                    return row[0] if row else 0
+        except Exception as e:
+            logger.error(f"Error removing warning: {e}")
+            return 0
+
+    async def clear_warnings(self, chat_id: int, tg_id: int) -> None:
+        """Remove all warnings for a user."""
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute("DELETE FROM warnings WHERE chat_id = ? AND tg_id = ?", (chat_id, tg_id))
+                await db.commit()
+        except Exception as e:
+            logger.error(f"Error clearing warnings: {e}")
     
     def __init__(self, db_path: str = "./data/bot.db"):
         self.db_path = db_path
@@ -219,6 +287,21 @@ class DatabaseManager:
         except Exception as e:
             logger.error(f"Error getting user drops: {e}")
             return []
+
+        async def get_user_by_username(self, username: str) -> Optional[Dict[str, Any]]:
+            """Get user record by Telegram username (case-insensitive). Returns dict or None."""
+            try:
+                async with aiosqlite.connect(self.db_path) as db:
+                    db.row_factory = aiosqlite.Row
+                    async with db.execute(
+                        "SELECT tg_id, tg_username, x_username FROM xid_map WHERE LOWER(tg_username) = ?",
+                        (username.lower(),)
+                    ) as cursor:
+                        row = await cursor.fetchone()
+                        return dict(row) if row else None
+            except Exception as e:
+                logger.error(f"Error getting user by username: {e}")
+                return None
     
     async def get_leaderboard(self, chat_id: int, limit: int = 10) -> List[Dict[str, Any]]:
         """Get leaderboard for a chat."""
@@ -240,6 +323,79 @@ class DatabaseManager:
         except Exception as e:
             logger.error(f"Error getting leaderboard: {e}")
             return []
+
+        # Session/query helpers used by admin summary/export
+        async def get_last_concluded_session(self, chat_id: int) -> Optional[int]:
+            """Return the most recent concluded (inactive) session id for the chat, or None."""
+            try:
+                async with aiosqlite.connect(self.db_path) as db:
+                    async with db.execute(
+                        "SELECT id FROM sessions WHERE chat_id = ? AND active = 0 ORDER BY end_time DESC LIMIT 1",
+                        (chat_id,)
+                    ) as cursor:
+                        row = await cursor.fetchone()
+                        return row[0] if row else None
+            except Exception as e:
+                logger.error(f"Error getting last concluded session: {e}")
+                return None
+
+        async def get_last_concluded_session_obj(self, chat_id: int) -> Optional[SessionModel]:
+            """Return the most recent concluded (inactive) session as a `Session` dataclass, or None."""
+            try:
+                async with aiosqlite.connect(self.db_path) as db:
+                    db.row_factory = aiosqlite.Row
+                    async with db.execute(
+                        "SELECT * FROM sessions WHERE chat_id = ? AND active = 0 ORDER BY end_time DESC LIMIT 1",
+                        (chat_id,)
+                    ) as cursor:
+                        row = await cursor.fetchone()
+                        return self._row_to_session(row) if row else None
+            except Exception as e:
+                logger.error(f"Error getting last concluded session object: {e}")
+                return None
+
+        async def get_drops_by_session(self, session_id: int, chat_id: int) -> List[Dict[str, Any]]:
+            """Return all drops for a given session and chat."""
+            try:
+                async with aiosqlite.connect(self.db_path) as db:
+                    db.row_factory = aiosqlite.Row
+                    async with db.execute(
+                        "SELECT id, session_id, chat_id, tg_id, tg_username, x_username, link, timestamp, accepted, accepted_at FROM drops WHERE session_id = ? AND chat_id = ? ORDER BY timestamp",
+                        (session_id, chat_id)
+                    ) as cursor:
+                        rows = await cursor.fetchall()
+                        return [dict(row) for row in rows]
+            except Exception as e:
+                logger.error(f"Error getting drops by session: {e}")
+                return []
+
+        async def get_all_droppers(self, session_id: int, chat_id: int) -> List[int]:
+            """Return distinct user ids who dropped in the session."""
+            try:
+                async with aiosqlite.connect(self.db_path) as db:
+                    async with db.execute(
+                        "SELECT DISTINCT tg_id FROM drops WHERE session_id = ? AND chat_id = ?",
+                        (session_id, chat_id)
+                    ) as cursor:
+                        rows = await cursor.fetchall()
+                        return [r[0] for r in rows]
+            except Exception as e:
+                logger.error(f"Error getting droppers for session: {e}")
+                return []
+
+        async def get_accepted_count_by_session(self, session_id: int, chat_id: int) -> int:
+            """Return count of accepted drops for a session."""
+            try:
+                async with aiosqlite.connect(self.db_path) as db:
+                    async with db.execute(
+                        "SELECT COUNT(*) FROM drops WHERE session_id = ? AND chat_id = ? AND accepted = 1",
+                        (session_id, chat_id)
+                    ) as cursor:
+                        row = await cursor.fetchone()
+                        return row[0] if row else 0
+            except Exception as e:
+                logger.error(f"Error getting accepted count: {e}")
+                return 0
     
     # Statistics methods
     async def get_user_count(self, chat_id: int) -> int:
@@ -254,6 +410,162 @@ class DatabaseManager:
         except Exception as e:
             logger.error(f"Error getting user count: {e}")
             return 0
+
+    # Signout / done table helpers
+    async def ensure_done_table(self) -> None:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS done (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        session_id INTEGER,
+                        chat_id INTEGER,
+                        tg_id INTEGER,
+                        tg_username TEXT,
+                        timestamp TEXT,
+                        UNIQUE(session_id, chat_id, tg_id)
+                    )
+                    """
+                )
+                await db.commit()
+        except Exception as e:
+            logger.error(f"Error ensuring done table: {e}")
+
+    async def get_user_signout(self, session_id: int, chat_id: int, tg_id: int) -> Optional[Dict[str, Any]]:
+        try:
+            await self.ensure_done_table()
+            async with aiosqlite.connect(self.db_path) as db:
+                db.row_factory = aiosqlite.Row
+                async with db.execute(
+                    "SELECT * FROM done WHERE session_id = ? AND chat_id = ? AND tg_id = ?",
+                    (session_id, chat_id, tg_id)
+                ) as cursor:
+                    row = await cursor.fetchone()
+                    return dict(row) if row else None
+        except Exception as e:
+            logger.error(f"Error getting user signout: {e}")
+            return None
+
+    async def add_signout(self, session_id: int, chat_id: int, tg_id: int, tg_username: str = None) -> bool:
+        try:
+            await self.ensure_done_table()
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute(
+                    "INSERT OR IGNORE INTO done (session_id, chat_id, tg_id, tg_username, timestamp) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)",
+                    (session_id, chat_id, tg_id, tg_username or "")
+                )
+                await db.commit()
+                return True
+        except Exception as e:
+            logger.error(f"Error adding signout: {e}")
+            return False
+
+    async def get_session_signouts(self, session_id: int, chat_id: int) -> List[Dict[str, Any]]:
+        try:
+            await self.ensure_done_table()
+            async with aiosqlite.connect(self.db_path) as db:
+                db.row_factory = aiosqlite.Row
+                async with db.execute(
+                    "SELECT tg_id, tg_username, timestamp FROM done WHERE session_id = ? AND chat_id = ?",
+                    (session_id, chat_id)
+                ) as cursor:
+                    rows = await cursor.fetchall()
+                    return [dict(row) for row in rows]
+        except Exception as e:
+            logger.error(f"Error getting session signouts: {e}")
+            return []
+
+    async def delete_drops_by_session(self, session_id: int, chat_id: int) -> None:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute("DELETE FROM drops WHERE session_id = ? AND chat_id = ?", (session_id, chat_id))
+                await db.commit()
+        except Exception as e:
+            logger.error(f"Error deleting drops by session: {e}")
+
+    async def delete_signouts_by_session(self, session_id: int, chat_id: int) -> None:
+        try:
+            await self.ensure_done_table()
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute("DELETE FROM done WHERE session_id = ? AND chat_id = ?", (session_id, chat_id))
+                await db.commit()
+        except Exception as e:
+            logger.error(f"Error deleting signouts by session: {e}")
+
+    # Session lookup helpers
+    async def get_active_session(self, chat_id: int, topic_id: int = None) -> Optional[Dict[str, Any]]:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                db.row_factory = aiosqlite.Row
+                if topic_id:
+                    async with db.execute(
+                        "SELECT * FROM sessions WHERE chat_id = ? AND active = 1 AND topic_id = ? LIMIT 1",
+                        (chat_id, topic_id)
+                    ) as cursor:
+                        row = await cursor.fetchone()
+                else:
+                    async with db.execute(
+                        "SELECT * FROM sessions WHERE chat_id = ? AND active = 1 ORDER BY start_time DESC LIMIT 1",
+                        (chat_id,)
+                    ) as cursor:
+                        row = await cursor.fetchone()
+                return dict(row) if row else None
+        except Exception as e:
+            logger.error(f"Error getting active session: {e}")
+            return None
+
+    def _row_to_session(self, row: aiosqlite.Row) -> SessionModel:
+        """Convert a DB row to a `Session` dataclass instance."""
+        if not row:
+            return None
+        data = dict(row)
+        return SessionModel(
+            id=data.get('id'),
+            chat_id=data.get('chat_id'),
+            chat_title=data.get('chat_title') or data.get('title') or "",
+            start_time=data.get('start_time'),
+            end_time=data.get('end_time'),
+            active=bool(data.get('active')),
+            signout_active=bool(data.get('signout_active')),
+            signout_start=data.get('signout_start'),
+            signout_end=data.get('signout_end'),
+            start_message_id=data.get('start_message_id'),
+            topic_id=data.get('topic_id')
+        )
+
+    async def get_active_session_obj(self, chat_id: int, topic_id: int = None) -> Optional[SessionModel]:
+        """Return an active session as a `Session` dataclass (or None)."""
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                db.row_factory = aiosqlite.Row
+                if topic_id:
+                    async with db.execute(
+                        "SELECT * FROM sessions WHERE chat_id = ? AND active = 1 AND topic_id = ? LIMIT 1",
+                        (chat_id, topic_id)
+                    ) as cursor:
+                        row = await cursor.fetchone()
+                else:
+                    async with db.execute(
+                        "SELECT * FROM sessions WHERE chat_id = ? AND active = 1 ORDER BY start_time DESC LIMIT 1",
+                        (chat_id,)
+                    ) as cursor:
+                        row = await cursor.fetchone()
+                return self._row_to_session(row) if row else None
+        except Exception as e:
+            logger.error(f"Error getting active session object: {e}")
+            return None
+
+    async def set_session_signout_active(self, session_id: int, chat_id: int, active: bool) -> None:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                if active:
+                    await db.execute("UPDATE sessions SET signout_active = 1, signout_start = CURRENT_TIMESTAMP WHERE id = ? AND chat_id = ?", (session_id, chat_id))
+                else:
+                    await db.execute("UPDATE sessions SET signout_active = 0, signout_end = CURRENT_TIMESTAMP WHERE id = ? AND chat_id = ?", (session_id, chat_id))
+                await db.commit()
+        except Exception as e:
+            logger.error(f"Error setting signout active: {e}")
     
     async def get_active_sessions_count(self, chat_id: int) -> int:
         """Get active sessions count for a chat."""

@@ -81,7 +81,7 @@ REPUTATION_VALUES = {
 # Ban reasons
 BAN_REASONS = {
     "spam": "Spamming messages",
-    "fake_engagement": "Fake or artificial engagement",
+    "fake_engagement": "Fake or scam engagement",
     "multiple_accounts": "Using multiple accounts",
     "harassment": "Harassing other users",
     "inappropriate_content": "Sharing inappropriate content",

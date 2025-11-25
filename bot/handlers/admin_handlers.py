@@ -33,6 +33,97 @@ class AdminHandlers:
         self.payment_service = PaymentService(db_manager)
     
     async def admin_menu(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        async def warn_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+            """Admin command /warn <@username> [reason] - add a warning, auto-ban at 3."""
+            try:
+                if not await admin_only(update, context):
+                    return
+
+                if not context.args:
+                    await update.message.reply_text("Usage: /warn <@username> [reason]")
+                    return
+
+                username = context.args[0].lstrip('@')
+                reason = ' '.join(context.args[1:]) if len(context.args) > 1 else ''
+                chat_id = update.effective_chat.id
+                user_record = await self.db_manager.get_user_by_username(username)
+                if not user_record:
+                    await update.message.reply_text(f"User @{username} not found.")
+                    return
+                tg_id = user_record.get('tg_id')
+                count = await self.db_manager.add_warning(chat_id, tg_id, reason)
+                # Auto-ban at 3 warnings
+                if count >= 3:
+                    await update.message.reply_text(f"🚫 User @{username} has reached 3 warnings and will be banned.")
+                    # Ban logic (reuse ban handler if available)
+                    try:
+                        from ..handlers.ban_handlers import BanHandlers
+                        ban_handler = BanHandlers(self.db_manager, self.db_manager.db_path)
+                        await ban_handler.ban_user_by_id(chat_id, tg_id, context)
+                    except Exception as e:
+                        logger.error(f"Error auto-banning: {e}")
+                # Inline button for admin-only removal
+                keyboard = [
+                    [InlineKeyboardButton("Remove Warning", callback_data=f"removewarn:{tg_id}")]
+                ]
+                reply_markup = InlineKeyboardMarkup(keyboard)
+                await update.message.reply_text(
+                    f"⚠️ Warning added for @{username} (now {count}).\nReason: {reason if reason else 'No reason provided.'}",
+                    reply_markup=reply_markup
+                )
+            except Exception as e:
+                logger.error(f"Error in warn_cmd: {e}")
+                await update.message.reply_text("❌ Error adding warning.")
+
+        async def removewarn_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+            """Admin command /removewarn <@username> - remove one warning."""
+            try:
+                if not await admin_only(update, context):
+                    return
+                if not context.args:
+                    await update.message.reply_text("Usage: /removewarn <@username>")
+                    return
+                username = context.args[0].lstrip('@')
+                chat_id = update.effective_chat.id
+                user_record = await self.db_manager.get_user_by_username(username)
+                if not user_record:
+                    await update.message.reply_text(f"User @{username} not found.")
+                    return
+                tg_id = user_record.get('tg_id')
+                count = await self.db_manager.remove_warning(chat_id, tg_id)
+                await update.message.reply_text(f"✅ Removed one warning for @{username}. Now at {count}.")
+            except Exception as e:
+                logger.error(f"Error in removewarn_cmd: {e}")
+                await update.message.reply_text("❌ Error removing warning.")
+
+        async def removewarn_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+            """Callback handler for inline 'Remove Warning' button (admin-only)."""
+            try:
+                query = update.callback_query
+                chat_id = update.effective_chat.id
+                user_id = update.effective_user.id
+                # Only admins can remove warnings
+                from ..utils.admin_check import is_admin
+                if not await is_admin(user_id, chat_id, context):
+                    await query.answer("Only admins can remove warnings.", show_alert=True)
+                    return
+                # Parse tg_id from callback_data
+                data = query.data
+                if not data.startswith("removewarn:"):
+                    await query.answer("Invalid callback.")
+                    return
+                tg_id = int(data.split(":")[1])
+                count = await self.db_manager.remove_warning(chat_id, tg_id)
+                # Get username for feedback
+                user_record = await self.db_manager.get_user_by_id(tg_id)
+                username = user_record.get('tg_username', str(tg_id)) if user_record else str(tg_id)
+                await query.edit_message_text(f"✅ Removed one warning for @{username}. Now at {count}.")
+            except Exception as e:
+                logger.error(f"Error in removewarn_callback: {e}")
+                try:
+                    await update.callback_query.answer("❌ Error removing warning.", show_alert=True)
+                except Exception:
+                    pass
         """Display main admin menu with current group/topic status."""
         try:
             # Admin menu must be opened in bot DM only
@@ -278,6 +369,191 @@ Select an option below:
         except Exception as e:
             logger.error(f"Error in set_fine_amount: {e}")
             await update.message.reply_text("❌ Error setting fine amount.")
+
+    async def handle_getid(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle /getid <username> - admin only: lookup a user's TG id by username."""
+        try:
+            if not await admin_only(update, context):
+                return
+
+            if not context.args:
+                await update.message.reply_text("Usage: /getid <username or @username>")
+                return
+
+            query = context.args[0].lstrip('@')
+            user_record = await self.db_manager.get_user_by_username(query)
+            if user_record:
+                tg_id = user_record.get('tg_id')
+                tg_username = user_record.get('tg_username')
+                await update.message.reply_text(
+                    f"👤 User: @{tg_username}\n🆔 TG ID: <code>{tg_id}</code>",
+                    parse_mode='HTML'
+                )
+            else:
+                await update.message.reply_text("User not found in database.")
+
+        except Exception as e:
+            logger.error(f"Error in handle_getid: {e}")
+            await update.message.reply_text("❌ Error running /getid.")
+
+    async def approve_topic_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle /approve <topic_id> - approve a topic for drops (admin only)."""
+        try:
+            if not await admin_only(update, context):
+                return
+
+            if not context.args:
+                await update.message.reply_text("Usage: /approve <topic_id>")
+                return
+
+            try:
+                topic_id = int(context.args[0])
+            except ValueError:
+                await update.message.reply_text("❌ Invalid topic id. Must be a number.")
+                return
+
+            await self.topic_service.approve_topic(topic_id, True)
+            await update.message.reply_text(f"✅ Topic {topic_id} approved.")
+        except Exception as e:
+            logger.error(f"Error in approve_topic_cmd: {e}")
+            await update.message.reply_text("❌ Error approving topic.")
+
+    async def unapprove_topic_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle /unapprove <topic_id> - revoke topic approval (admin only)."""
+        try:
+            if not await admin_only(update, context):
+                return
+
+            if not context.args:
+                await update.message.reply_text("Usage: /unapprove <topic_id>")
+                return
+
+            try:
+                topic_id = int(context.args[0])
+            except ValueError:
+                await update.message.reply_text("❌ Invalid topic id. Must be a number.")
+                return
+
+            await self.topic_service.approve_topic(topic_id, False)
+            await update.message.reply_text(f"✅ Topic {topic_id} unapproved.")
+        except Exception as e:
+            logger.error(f"Error in unapprove_topic_cmd: {e}")
+            await update.message.reply_text("❌ Error unapproving topic.")
+    
+    async def audit_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle /audit - show signed-out users and defaulters for relevant session."""
+        try:
+            if not await admin_only(update, context):
+                return
+
+            chat = update.effective_chat
+            user = update.effective_user
+            if chat.type not in ['group', 'supergroup']:
+                return await update.message.reply_text("❌ This command must be used in a group.")
+
+            chat_id = chat.id
+            # Prefer active session, then last concluded
+            session = await self.session_service.get_active_session(chat_id)
+            if not session:
+                if hasattr(self.db_manager, 'get_last_concluded_session_obj'):
+                    session = await self.db_manager.get_last_concluded_session_obj(chat_id)
+                else:
+                    sid = await self.db_manager.get_last_concluded_session(chat_id)
+                    session = None
+
+            if not session and 'sid' not in locals():
+                return await update.message.reply_text("⚠️ No active or concluded session found for this group.")
+
+            session_id = session.id if session and hasattr(session, 'id') else locals().get('sid')
+
+            # Get droppers and signouts
+            drops = await self.db_manager.get_drops_by_session(session_id, chat_id)
+            droppers_ids = {d.get('tg_id') for d in drops}
+            signouts = await self.db_manager.get_session_signouts(session_id, chat_id)
+            signout_ids = {s.get('tg_id') for s in signouts}
+
+            defaulters = droppers_ids - signout_ids
+
+            lines = [f"🧾 Audit Report (session {session_id}):", "\nSigned-out users:"]
+            if signouts:
+                for s in signouts:
+                    tg_id = s.get('tg_id')
+                    tg_username = s.get('tg_username')
+                    if tg_username:
+                        lines.append(f"- @{tg_username} ({tg_id})")
+                    else:
+                        lines.append(f"- {tg_id}")
+            else:
+                lines.append("- None")
+
+            lines.append("\nDefaulters (dropped but didn't sign out):")
+            if defaulters:
+                for d in drops:
+                    tg_id = d.get('tg_id')
+                    if tg_id in defaulters:
+                        uname = d.get('tg_username') or str(tg_id)
+                        lines.append(f"- @{uname} ({tg_id})")
+            else:
+                lines.append("- None")
+
+            await update.message.reply_text("\n".join(lines)[:4000])
+
+        except Exception as e:
+            logger.error(f"Error in audit_cmd: {e}")
+            await update.message.reply_text("❌ Error generating audit report.")
+
+    async def session_history_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle /sessionhistory [limit] - list recent concluded sessions with basic stats."""
+        try:
+            if not await admin_only(update, context):
+                return
+
+            chat = update.effective_chat
+            if chat.type not in ['group', 'supergroup']:
+                return await update.message.reply_text("❌ This command must be used in a group.")
+
+            chat_id = chat.id
+            # parse optional limit
+            limit = 10
+            if context.args:
+                try:
+                    limit = int(context.args[0])
+                except Exception:
+                    limit = 10
+
+            # Fetch recent concluded sessions (direct aiosqlite query)
+            import aiosqlite
+            rows = []
+            try:
+                async with aiosqlite.connect(self.db_manager.db_path) as conn:
+                    conn.row_factory = aiosqlite.Row
+                    async with conn.execute(
+                        "SELECT id, chat_title, start_time, end_time FROM sessions WHERE chat_id = ? AND active = 0 ORDER BY end_time DESC LIMIT ?",
+                        (chat_id, limit)
+                    ) as cursor:
+                        rows = await cursor.fetchall()
+            except Exception as e:
+                logger.error(f"Error fetching session history: {e}")
+                return await update.message.reply_text("❌ Error fetching session history.")
+
+            if not rows:
+                return await update.message.reply_text("⚠️ No concluded sessions found for this group.")
+
+            lines = [f"📜 Last {len(rows)} concluded sessions:"]
+            for r in rows:
+                sid = r['id']
+                title = r.get('chat_title') or r.get('title') or 'Group'
+                started = r.get('start_time')
+                ended = r.get('end_time')
+                drops = await self.db_manager.get_drops_by_session(sid, chat_id)
+                accepted = await self.db_manager.get_accepted_count_by_session(sid, chat_id)
+                lines.append(f"- {sid} | {title} | {started or 'unknown'} → {ended or 'unknown'} | drops: {len(drops)} | accepted: {accepted}")
+
+            await update.message.reply_text("\n".join(lines)[:4000])
+
+        except Exception as e:
+            logger.error(f"Error in session_history_cmd: {e}")
+            await update.message.reply_text("❌ Error generating session history.")
     
     async def set_drop_payment(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /setdroppayment command."""
@@ -313,6 +589,167 @@ Select an option below:
         except Exception as e:
             logger.error(f"Error in set_drop_payment: {e}")
             await update.message.reply_text("❌ Error setting drop payment amount.")
+
+    async def handle_summary(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle /summary - show a summary of the relevant session (admin/group)."""
+        try:
+            if not await admin_only(update, context):
+                return
+
+            chat = update.effective_chat
+            if chat.type not in ['group', 'supergroup']:
+                return await update.message.reply_text("❌ This command must be used in a group to view that group's session summary.")
+
+            chat_id = chat.id
+            # Prefer active session object, else last concluded session object
+            session = await self.session_service.get_active_session(chat_id)
+            if not session:
+                # fallback to DB helper that returns session object if available
+                if hasattr(self.db_manager, 'get_last_concluded_session_obj'):
+                    session = await self.db_manager.get_last_concluded_session_obj(chat_id)
+                else:
+                    sid = await self.db_manager.get_last_concluded_session(chat_id)
+                    session = None
+
+            if not session and 'sid' not in locals():
+                return await update.message.reply_text("⚠️ No session found for this group.")
+
+            session_id = session.id if session and hasattr(session, 'id') else locals().get('sid')
+
+            drops = await self.db_manager.get_drops_by_session(session_id, chat_id)
+            total = len(drops)
+            accepted = await self.db_manager.get_accepted_count_by_session(session_id, chat_id)
+            defaulters = max(0, total - accepted)
+
+            message = (
+                f"📊 Session Summary\n"
+                f"Session ID: {session_id}\n"
+                f"Total Drops: {total}\n"
+                f"Accepted / Done: {accepted}\n"
+                f"Defaulters: {defaulters}\n"
+            )
+            await update.message.reply_text(message)
+
+        except Exception as e:
+            logger.error(f"Error in handle_summary: {e}")
+            await update.message.reply_text("❌ Error generating session summary.")
+
+    async def handle_getdroplist(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle /getdroplist - list droppers for the last or active session."""
+        try:
+            if not await admin_only(update, context):
+                return
+
+            chat = update.effective_chat
+            chat_id = chat.id
+            session = await self.session_service.get_active_session(chat_id)
+            if not session:
+                if hasattr(self.db_manager, 'get_last_concluded_session_obj'):
+                    session = await self.db_manager.get_last_concluded_session_obj(chat_id)
+                else:
+                    sid = await self.db_manager.get_last_concluded_session(chat_id)
+                    session = None
+
+            if not session and 'sid' not in locals():
+                return await update.message.reply_text("⚠️ No session found to list droppers.")
+
+            session_id = session.id if session and hasattr(session, 'id') else locals().get('sid')
+
+            drops = await self.db_manager.get_drops_by_session(session_id, chat_id)
+            if not drops:
+                return await update.message.reply_text("No drops found for this session.")
+
+            text = "📋 Droppers list:\n\n"
+            for i, d in enumerate(drops, 1):
+                uname = d.get('tg_username') or str(d.get('tg_id'))
+                link = d.get('link')
+                text += f"{i}. {uname} — {link}\n"
+
+            # If too long, send as file
+            if len(text) > 3500:
+                from io import StringIO
+                bio = StringIO(text)
+                bio.seek(0)
+                await update.effective_user.send_document(document=bio, filename=f"droplist_{session_id}.txt")
+                await update.message.reply_text("✅ Droplist sent to your DM.")
+            else:
+                await update.message.reply_text(text)
+
+        except Exception as e:
+            logger.error(f"Error in handle_getdroplist: {e}")
+            await update.message.reply_text("❌ Error fetching droplist.")
+
+    async def handle_export(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle /export - export concluded session drops as CSV to admin DM."""
+        try:
+            if not await admin_only(update, context):
+                return
+
+            chat = update.effective_chat
+            chat_id = chat.id
+            session = await self.db_manager.get_last_concluded_session_obj(chat_id) if hasattr(self.db_manager, 'get_last_concluded_session_obj') else None
+            if not session:
+                session_id = await self.db_manager.get_last_concluded_session(chat_id)
+            else:
+                session_id = session.id
+
+            if not session_id:
+                return await update.message.reply_text("⚠️ No concluded session to export in this group.")
+
+            drops = await self.db_manager.get_drops_by_session(session_id, chat_id)
+            if not drops:
+                return await update.message.reply_text("No drops to export for this session.")
+
+            import csv
+            from io import StringIO
+
+            output = StringIO()
+            writer = csv.writer(output)
+            writer.writerow(["tg_id", "tg_username", "x_username", "link", "timestamp", "accepted"])
+            for d in drops:
+                writer.writerow([
+                    d.get('tg_id'), d.get('tg_username'), d.get('x_username'), d.get('link'), d.get('timestamp'), int(d.get('accepted') or 0)
+                ])
+
+            output.seek(0)
+            await update.effective_user.send_document(document=output, filename=f"export_session_{session_id}.csv")
+            await update.message.reply_text("✅ Export sent to your DM.")
+
+        except Exception as e:
+            logger.error(f"Failed to export/send CSV: {e}")
+            await update.message.reply_text(f"❌ Failed to send export: {e}")
+
+    async def handle_clearsession(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Admin command /clearsession - delete drops and signouts for the active or last session."""
+        try:
+            if not await admin_only(update, context):
+                return
+
+            chat = update.effective_chat
+            chat_id = chat.id
+            # Prefer active session object then last concluded
+            session = await self.session_service.get_active_session(chat_id)
+            if session:
+                session_id = session.id if hasattr(session, 'id') else session.get('id') if isinstance(session, dict) else int(session)
+            else:
+                if hasattr(self.db_manager, 'get_last_concluded_session_obj'):
+                    last = await self.db_manager.get_last_concluded_session_obj(chat_id)
+                    session_id = last.id if last else None
+                else:
+                    session_id = await self.db_manager.get_last_concluded_session(chat_id)
+
+            if not session_id:
+                return await update.message.reply_text("⚠️ No session found to clear.")
+
+            # Delete drops and signouts for the session
+            await self.db_manager.delete_drops_by_session(session_id, chat_id)
+            await self.db_manager.delete_signouts_by_session(session_id, chat_id)
+
+            await update.message.reply_text(f"✅ Cleared session data for session {session_id}.")
+
+        except Exception as e:
+            logger.error(f"Error in handle_clearsession: {e}")
+            await update.message.reply_text("❌ Error clearing session data.")
     
     async def set_max_drops(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /setmaxdrops command."""
@@ -385,6 +822,32 @@ Select an option below:
         except Exception as e:
             logger.error(f"Error in pending_payments: {e}")
             await update.message.reply_text("❌ Error loading pending payments.")
+
+    async def set_reminder(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle /setreminder <seconds> - set reminder interval for signout reminders."""
+        try:
+            if not await admin_only(update, context):
+                return
+
+            if len(context.args) < 1:
+                await update.message.reply_text("Usage: /setreminder <seconds>")
+                return
+
+            try:
+                secs = int(context.args[0])
+                if secs < 5 or secs > 86400:
+                    raise ValueError()
+            except Exception:
+                await update.message.reply_text("❌ Invalid value. Provide seconds (5-86400).")
+                return
+
+            chat_id = update.effective_chat.id
+            await self.db_manager.update_group_settings(chat_id, {'reminder_interval': secs})
+            await update.message.reply_text(f"✅ Reminder interval set to {secs} seconds.")
+
+        except Exception as e:
+            logger.error(f"Error in set_reminder: {e}")
+            await update.message.reply_text("❌ Error setting reminder interval.")
     
     async def payment_settings(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /paymentsettings command."""

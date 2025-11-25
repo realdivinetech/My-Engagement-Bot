@@ -9,6 +9,7 @@ from ..services.session_service import SessionService
 from ..services.topic_service import TopicService
 from ..database.db_manager import DatabaseManager
 from ..utils.constants import MODE_SESSION
+import asyncio
 
 
 logger = logging.getLogger(__name__)
@@ -32,6 +33,8 @@ class SessionHandlers:
         self.session_service = session_service
         self.topic_service = topic_service
         self.admin_ids = admin_ids
+        # Reminder tasks keyed by chat_id
+        self._reminder_tasks = {}
     
     def is_admin(self, user_id: int) -> bool:
         """Check if user is admin."""
@@ -91,14 +94,24 @@ class SessionHandlers:
         
         thread_id = getattr(update.message, "message_thread_id", None)
         
-        # Get active session
-        session_id = await self.session_service.get_active_session(chat.id, thread_id)
-        
-        if not session_id:
+        # Get active session (may be SessionModel, dict, or id)
+        session = await self.session_service.get_active_session(chat.id, thread_id)
+
+        if not session:
             return await update.message.reply_text("⚠️ No active session to end.")
-        
+
+        if hasattr(session, 'id'):
+            sid = session.id
+        elif isinstance(session, dict):
+            sid = session.get('id') or session.get('session_id')
+        else:
+            try:
+                sid = int(session)
+            except Exception:
+                return await update.message.reply_text("❌ Unable to determine session id.")
+
         # End session
-        await self.session_service.end_session(session_id, chat.id)
+        await self.session_service.end_session(sid, chat.id)
         
         await update.message.reply_text(
             "📢 Session ended. Signout period started! Say 'done' to sign out and earn +10 rep."
@@ -130,3 +143,140 @@ class SessionHandlers:
         except Exception as e:
             logger.error(f"Error in get_session_stats: {e}")
             await update.message.reply_text("❌ Error retrieving session statistics.")
+
+    async def cmd_signout(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Admin command to start signout period for the active session (group or topic)."""
+        user = update.effective_user
+        chat = update.effective_chat
+
+        if not self.is_admin(user.id):
+            return await update.message.reply_text("❌ Only admins can start signout.")
+
+        if chat.type not in ['group', 'supergroup']:
+            return await update.message.reply_text("❌ This command must be used in a group.")
+
+        thread_id = getattr(update.message, "message_thread_id", None)
+        session = await self.session_service.get_active_session(chat.id, thread_id)
+        if not session:
+            return await update.message.reply_text("⚠️ No active session to start signout for.")
+
+        # Resolve session id from SessionModel, dict, or int
+        if hasattr(session, 'id'):
+            session_id = session.id
+        elif isinstance(session, dict):
+            session_id = session.get('id') or session.get('session_id')
+        else:
+            try:
+                session_id = int(session)
+            except Exception:
+                return await update.message.reply_text("❌ Unable to determine session id.")
+
+        await self.db.set_session_signout_active(session_id, chat.id, True)
+
+        # Start reminder background task for this chat/session if not already running
+        if chat.id not in self._reminder_tasks or self._reminder_tasks[chat.id].done():
+            task = asyncio.create_task(self._reminder_loop(chat.id, session_id, context.bot))
+            self._reminder_tasks[chat.id] = task
+
+        await update.message.reply_text("⏳ Signout period started. Users may now sign out in the designated signout topic.")
+
+    async def cmd_stopsignout(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        """Admin command to stop signout period for the active session."""
+        user = update.effective_user
+        chat = update.effective_chat
+
+        if not self.is_admin(user.id):
+            return await update.message.reply_text("❌ Only admins can stop signout.")
+
+        if chat.type not in ['group', 'supergroup']:
+            return await update.message.reply_text("❌ This command must be used in a group.")
+
+        thread_id = getattr(update.message, "message_thread_id", None)
+        session = await self.session_service.get_active_session(chat.id, thread_id)
+        if not session:
+            return await update.message.reply_text("⚠️ No active session to stop signout for.")
+
+        if hasattr(session, 'id'):
+            session_id = session.id
+        elif isinstance(session, dict):
+            session_id = session.get('id') or session.get('session_id')
+        else:
+            try:
+                session_id = int(session)
+            except Exception:
+                return await update.message.reply_text("❌ Unable to determine session id.")
+
+        await self.db.set_session_signout_active(session_id, chat.id, False)
+
+        # Cancel reminder loop if present
+        task = self._reminder_tasks.pop(chat.id, None)
+        if task and not task.done():
+            task.cancel()
+
+        await update.message.reply_text("✅ Signout period stopped.")
+
+    async def _reminder_loop(self, chat_id: int, session_id: int, bot) -> None:
+        """Background loop that sends reminder DMs to defaulters while signout is active.
+
+        Uses group `reminder_interval` (seconds) from group settings when available.
+        """
+        try:
+            while True:
+                # Check session still has signout active (resolve via SessionService)
+                session_obj = await self.session_service.get_active_session(chat_id)
+                if not session_obj:
+                    break
+                # Resolve id and signout flag
+                if hasattr(session_obj, 'id'):
+                    active_id = session_obj.id
+                    signout_active = getattr(session_obj, 'signout_active', False)
+                elif isinstance(session_obj, dict):
+                    active_id = session_obj.get('id') or session_obj.get('session_id')
+                    signout_active = session_obj.get('signout_active')
+                else:
+                    try:
+                        active_id = int(session_obj)
+                    except Exception:
+                        break
+                    signout_active = False
+
+                if int(active_id) != int(session_id):
+                    break
+                if not signout_active:
+                    break
+
+                # Get reminder interval from group settings (seconds) or default 600s
+                group = await self.db.get_group(chat_id)
+                interval = None
+                if group:
+                    interval = group.get('reminder_interval')
+                try:
+                    interval = int(interval) if interval is not None else 600
+                except Exception:
+                    interval = 600
+
+                # Compute defaulters
+                defaulters = await self.session_service.get_session_defaulters(chat_id, session_id)
+                for d in defaulters:
+                    tg_id = d.get('user_id')
+                    try:
+                        await bot.send_message(tg_id, "⏰ Reminder: Signout period is active — reply 'Done' in the signout topic to sign out and earn points.")
+                        await asyncio.sleep(0.3)
+                    except Exception:
+                        # Ignore DM failures
+                        pass
+
+                # Sleep for the configured interval
+                await asyncio.sleep(interval)
+        except asyncio.CancelledError:
+            return
+        except Exception as e:
+            logger.error(f"Error in reminder loop for chat {chat_id}, session {session_id}: {e}")
+        finally:
+            # Cleanup task entry if exists
+            try:
+                t = self._reminder_tasks.get(chat_id)
+                if t and t.done():
+                    self._reminder_tasks.pop(chat_id, None)
+            except Exception:
+                pass

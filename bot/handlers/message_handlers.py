@@ -360,15 +360,27 @@ class MessageHandlers:
             chat_id = message.chat_id
             user_id = message.from_user.id
             
-            # Check if user has active session
+            # Check if user has active session (may be SessionModel, dict, or int)
             active_session = await self.session_service.get_active_session(chat_id, topic_id)
             if not active_session:
                 await message.reply_text("❌ No active session to sign out from.", quote=True)
                 return
-            
+
+            # Resolve session id from possible types
+            if hasattr(active_session, 'id'):
+                sid = active_session.id
+            elif isinstance(active_session, dict):
+                sid = active_session.get('id') or active_session.get('session_id')
+            else:
+                try:
+                    sid = int(active_session)
+                except Exception:
+                    await message.reply_text("❌ Unable to determine session id.", quote=True)
+                    return
+
             # Record signout
             success = await self.session_service.record_signout(
-                chat_id, user_id, active_session['session_id'], topic_id
+                chat_id, user_id, sid, topic_id
             )
             
             if success:

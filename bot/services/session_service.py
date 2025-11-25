@@ -4,9 +4,10 @@ Session management service.
 
 import random
 import logging
-from typing import Optional, Tuple, List
+from typing import Optional, Tuple, List, Dict, Any, Union
 from datetime import datetime, timezone
 from ..database.db_manager import DatabaseManager
+from ..database.models import Session as SessionModel
 from ..utils.constants import MODE_SESSION
 
 
@@ -38,15 +39,12 @@ class SessionService:
         Returns:
             Session ID
         """
-        # Generate unique session ID
-        session_id = random.randint(10000000, 99999999)
-        
-        await self.db.create_session(session_id, chat_id, chat_title, topic_id)
+        # Create a new session row and return its DB id
+        session_id = await self.db.create_session(chat_id, chat_title, topic_id)
         logger.info(f"Started session {session_id} in chat {chat_id}, topic {topic_id}")
-        
         return session_id
     
-    async def end_session(self, session_id: int, chat_id: int) -> None:
+    async def end_session(self, session_id: Union[int, SessionModel], chat_id: Optional[int] = None) -> None:
         """
         End an active session.
         
@@ -54,11 +52,12 @@ class SessionService:
             session_id: Session ID to end
             chat_id: Group chat ID
         """
-        await self.db.end_session(session_id, chat_id)
-        logger.info(f"Ended session {session_id} in chat {chat_id}")
+        sid = session_id.id if hasattr(session_id, 'id') else session_id
+        await self.db.end_session(sid)
+        logger.info(f"Ended session {sid} in chat {chat_id}")
     
     async def get_active_session(self, chat_id: int, 
-                                topic_id: Optional[int] = None) -> Optional[int]:
+                                topic_id: Optional[int] = None) -> Optional[SessionModel]:
         """
         Get active session ID for a chat/topic.
         
@@ -69,7 +68,13 @@ class SessionService:
         Returns:
             Session ID or None
         """
-        return await self.db.get_active_session(chat_id, topic_id)
+        # Prefer the object-returning helper; keep compatibility if not present
+        try:
+            if hasattr(self.db, 'get_active_session_obj'):
+                return await self.db.get_active_session_obj(chat_id, topic_id)
+            return await self.db.get_active_session(chat_id, topic_id)
+        except Exception:
+            return None
     
     async def is_session_active(self, chat_id: int, 
                                topic_id: Optional[int] = None) -> bool:
@@ -83,5 +88,65 @@ class SessionService:
         Returns:
             True if session is active
         """
-        session_id = await self.get_active_session(chat_id, topic_id)
-        return session_id is not None
+        session = await self.get_active_session(chat_id, topic_id)
+        return session is not None
+
+    async def record_signout(self, chat_id: int, user_id: int, session_id: Union[int, SessionModel], topic_id: Optional[int] = None) -> bool:
+        """Record that a user has signed out (done) for a session.
+
+        Returns True if recorded, False if already signed out or error.
+        """
+        try:
+            # Check existing signout
+            # allow passing Session dataclass or session id
+            sid = session_id.id if hasattr(session_id, 'id') else session_id
+            existing = await self.db.get_user_signout(sid, chat_id, user_id)
+            if existing:
+                return False
+
+            # Look up username if available
+            # db may have users table; fall back to empty
+            tg_username = None
+            try:
+                user_row = await self.db.get_user_by_username(str(user_id))
+                tg_username = user_row.get('tg_username') if user_row else None
+            except Exception:
+                tg_username = None
+
+            ok = await self.db.add_signout(sid, chat_id, user_id, tg_username or "")
+            return ok
+        except Exception as e:
+            logger.error(f"Error recording signout: {e}")
+            return False
+
+    async def get_session_defaulters(self, chat_id: int, session_id: Union[int, SessionModel]) -> List[Dict[str, Any]]:
+        """Return list of defaulters (users who dropped but didn't sign out)."""
+        try:
+            sid = session_id.id if hasattr(session_id, 'id') else session_id
+            drops = await self.db.get_drops_by_session(sid, chat_id)
+            droppers = {d['tg_id']: d for d in drops}
+            signouts = await self.db.get_session_signouts(sid, chat_id)
+            signed_out_ids = {s['tg_id'] for s in signouts}
+            defaulters = [ {'user_id': uid, 'username': droppers[uid].get('tg_username')} for uid in droppers if uid not in signed_out_ids ]
+            return defaulters
+        except Exception as e:
+            logger.error(f"Error getting session defaulters: {e}")
+            return []
+
+    async def get_session_stats(self, chat_id: int, session_id: Union[int, SessionModel]) -> Dict[str, int]:
+        """Return basic stats for a session: total_drops, total_signouts, defaulters_count."""
+        try:
+            sid = session_id.id if hasattr(session_id, 'id') else session_id
+            drops = await self.db.get_drops_by_session(sid, chat_id)
+            signouts = await self.db.get_session_signouts(sid, chat_id)
+            total_drops = len(drops)
+            total_signouts = len(signouts)
+            defaulters_count = max(0, total_drops - total_signouts)
+            return {
+                'total_drops': total_drops,
+                'total_signouts': total_signouts,
+                'defaulters_count': defaulters_count
+            }
+        except Exception as e:
+            logger.error(f"Error getting session stats: {e}")
+            return {'total_drops': 0, 'total_signouts': 0, 'defaulters_count': 0}

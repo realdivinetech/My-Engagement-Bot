@@ -3,7 +3,8 @@ Formatting utilities for the engagement bot.
 """
 
 import logging
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Union
+from ..database.models import Session as SessionModel
 from datetime import datetime, timedelta
 
 logger = logging.getLogger(__name__)
@@ -104,7 +105,7 @@ def format_user_stats(user_data: Dict[str, Any]) -> str:
         logger.error(f"Error formatting user stats: {e}")
         return "Error formatting user statistics."
 
-def format_session_info(session_data: Dict[str, Any]) -> str:
+def format_session_info(session_data: Union[Dict[str, Any], SessionModel]) -> str:
     """
     Format session information for display.
     
@@ -115,10 +116,17 @@ def format_session_info(session_data: Dict[str, Any]) -> str:
         Formatted session info string
     """
     try:
-        session_id = session_data.get('id')
-        chat_title = session_data.get('chat_title', 'Unknown')
-        start_time = session_data.get('start_time')
-        active = session_data.get('active', False)
+        # Support SessionModel or dict
+        if hasattr(session_data, 'id'):
+            session_id = getattr(session_data, 'id')
+            chat_title = getattr(session_data, 'chat_title', 'Unknown')
+            start_time = getattr(session_data, 'start_time', None)
+            active = getattr(session_data, 'active', False)
+        else:
+            session_id = session_data.get('id')
+            chat_title = session_data.get('chat_title', 'Unknown')
+            start_time = session_data.get('start_time')
+            active = session_data.get('active', False)
         
         status = "🟢 Active" if active else "🔴 Inactive"
         

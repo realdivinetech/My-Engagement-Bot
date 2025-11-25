@@ -124,9 +124,21 @@ class EngagementBot:
             
             # Admin commands
             self.application.add_handler(CommandHandler("admin", self.handlers['admin'].admin_menu))
+            # Backwards-compatible alias from monolith: adminmenu
+            self.application.add_handler(CommandHandler("adminmenu", self.handlers['admin'].admin_menu))
             self.application.add_handler(CommandHandler("topics", self.handlers['admin'].handle_topics_command))
             self.application.add_handler(CommandHandler("settopicmode", self.handlers['admin'].set_topic_mode))
+            # Admin summary/export/droplist commands (monolith compatibility)
+            self.application.add_handler(CommandHandler("summary", self.handlers['admin'].handle_summary))
+            self.application.add_handler(CommandHandler("getdroplist", self.handlers['admin'].handle_getdroplist))
+            self.application.add_handler(CommandHandler("export", self.handlers['admin'].handle_export))
+            self.application.add_handler(CommandHandler("clearsession", self.handlers['admin'].handle_clearsession))
+            self.application.add_handler(CommandHandler("setreminder", self.handlers['admin'].set_reminder))
             self.application.add_handler(CommandHandler("setlinkscount", self.handlers['topic'].set_links_count))
+            self.application.add_handler(CommandHandler("approve", self.handlers['admin'].approve_topic_cmd))
+            self.application.add_handler(CommandHandler("unapprove", self.handlers['admin'].unapprove_topic_cmd))
+            self.application.add_handler(CommandHandler("audit", self.handlers['admin'].audit_cmd))
+            self.application.add_handler(CommandHandler("sessionhistory", self.handlers['admin'].session_history_cmd))
             self.application.add_handler(CommandHandler("setfine", self.handlers['admin'].set_fine_amount))
             self.application.add_handler(CommandHandler("setdroppayment", self.handlers['admin'].set_drop_payment))
             self.application.add_handler(CommandHandler("setmaxdrops", self.handlers['admin'].set_max_drops))
@@ -136,6 +148,10 @@ class EngagementBot:
             # User commands
             self.application.add_handler(CommandHandler("start", self.handlers['user'].handle_start))
             self.application.add_handler(CommandHandler("help", self.handlers['user'].handle_help))
+            # Monolith alias: /getgroupid
+            self.application.add_handler(CommandHandler("getgroupid", self.handlers['user'].handle_getgroupid))
+            # Admin user lookup (monolith had /getid)
+            self.application.add_handler(CommandHandler("getid", self.handlers['admin'].handle_getid))
             self.application.add_handler(CommandHandler("points", self.handlers['user'].handle_points))
             self.application.add_handler(CommandHandler("drops", self.handlers['user'].handle_drops))
             self.application.add_handler(CommandHandler("xid", self.handlers['user'].handle_xid))
@@ -152,6 +168,16 @@ class EngagementBot:
             # Topic commands
             self.application.add_handler(CommandHandler("setsignout", self.handlers['topic'].set_signout_topic))
             self.application.add_handler(CommandHandler("removetopicmode", self.handlers['topic'].remove_topic_mode))
+            # Signout controls (start/stop signout period)
+            self.application.add_handler(CommandHandler("signout", self.handlers['session'].cmd_signout))
+            self.application.add_handler(CommandHandler("stopsignout", self.handlers['session'].cmd_stopsignout))
+            # Defaulter management
+            self.application.add_handler(CommandHandler("warndefaulters", self.handlers['admin'].warndefaulters_cmd))
+            self.application.add_handler(CommandHandler("kickdefaulters", self.handlers['admin'].kickdefaulters_cmd))
+            self.application.add_handler(CommandHandler("confirmkick", self.handlers['admin'].confirm_kick_cmd))
+            # Warning system
+            self.application.add_handler(CommandHandler("warn", self.handlers['admin'].warn_cmd))
+            self.application.add_handler(CommandHandler("removewarn", self.handlers['admin'].removewarn_cmd))
             
             # Ban commands
             self.application.add_handler(CommandHandler("ban", self.handlers['ban'].ban_user))
@@ -163,7 +189,10 @@ class EngagementBot:
             self.application.add_handler(CommandHandler("checkpayment", self.handlers['payment'].check_payment_status))
             
             # Message handlers
-            self.application.add_handler(
+                # Inline warning removal callback (admin-only)
+                self.application.add_handler(CallbackQueryHandler(self.handlers['admin'].removewarn_callback, pattern=r"^removewarn:\d+$"))
+                # General callback handler (fallback)
+                self.application.add_handler(CallbackQueryHandler(self.handlers['callback'].handle_callback))
                 MessageHandler(filters.TEXT & ~filters.COMMAND, self.handlers['message'].handle_message)
             )
             
