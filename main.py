@@ -182,7 +182,7 @@ class EngagementBot:
             self.application.add_handler(CommandHandler("signout", self.handlers['session'].cmd_signout))
             self.application.add_handler(CommandHandler("stopsignout", self.handlers['session'].cmd_stopsignout))
             # Defaulter management
-            self.application.add_handler(CommandHandler("warndefaulters", self.handlers['admin'].warndefaulters_cmd))
+            self.application.add_handler(CommandHandler("warndefaulters", self.handlers['ban'].warndefaulters_cmd))
 
             # Defaulter commands implemented in BanHandlers (admin-only)
             self.application.add_handler(CommandHandler("mutedefaulters", self.handlers['ban'].mutedefaulters_cmd))

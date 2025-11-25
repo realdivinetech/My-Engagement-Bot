@@ -3419,8 +3419,8 @@ Sessions are <b>group-isolated</b> — drops, signouts, and data are per group.
 • /bandefaulters 7d — Temp ban defaulters  
 • /kickdefaulters — Permanent kick  
 • /export — CSV to your DM  
-• /leaderboard — Get the list of the firsf 10 members with highest point  
-• /getgroupid — Copy chat ID
+• /leaderboard — (admin-only) Get the list of the first 10 members with highest points  
+• /getgroupid — (admin-only) Copy chat ID
 """.strip(),
 
     """

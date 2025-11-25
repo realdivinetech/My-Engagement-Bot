@@ -621,12 +621,144 @@ Select an option to manage bans:
                 )
                 
             elif callback_data == 'show_manual':
-                # This would redirect to the manual handler
-                await query.answer("Opening manual...")
+                chat_id = update.effective_chat.id
+                group_info = await self.db_manager.get_group(chat_id)
+                group_mode = group_info.get('mode', 'session') if group_info else 'session'
+
+                manual_text = f"""
+📖 **User Manual**
+
+**Current Mode:** {group_mode.title()}
+
+**Basic Commands:**
+• `/points` - View your reputation points
+• `/drops` - See your recent drops
+• `/xid @handle` - Set your Twitter handle
+• `/rules` - View engagement rules
+
+**How to Engage:**
+"""
+
+                if group_mode == 'session':
+                    manual_text += """
+**Session Mode:**
+1. Wait for admin to start a session
+2. Drop your X/Twitter link when session is active
+3. Engage with others' content (like, retweet, comment)
+4. Sign out in the designated signout topic when done
+5. Earn points based on your engagement quality
+
+**Session Commands:**
+• Drop format: Just paste your X/Twitter link
+• Signout: Type "Done" in signout topic
+"""
+                elif group_mode in ['20links', '30links']:
+                    reactions_needed = 20 if group_mode == '20links' else 30
+                    manual_text += f"""
+**Reaction Mode ({reactions_needed} reactions):**
+1. Engage with {reactions_needed} posts since your last drop
+2. React with emojis to show engagement
+3. Once you have enough reactions, you can drop your link
+4. Bot will automatically track your engagement
+
+**Engagement Rules:**
+• React to posts with genuine engagement
+• No spam reactions or fake engagement
+• Quality over quantity - meaningful interactions count more
+"""
+                elif group_mode == 'paid':
+                    manual_text += """
+**Paid Mode:**
+1. Purchase a drop slot using `/buydrop`
+2. Choose payment method (Cryptomus or Heleket)
+3. Complete payment to unlock drop permission
+4. Drop your link once payment is confirmed
+5. Each payment allows one drop per session
+
+**Payment Commands:**
+• `/buydrop` - Purchase drop permission
+• `/pendingpayments` - Check payment status
+"""
+
+                manual_text += """
+
+**Payment & Bans:**
+• If banned, you can pay a fine to get unbanned
+• Use payment buttons in DM to complete transactions
+• Automatic unban and group invite after payment
+
+**Tips for Success:**
+• Set your Twitter handle with `/xid @yourhandle`
+• Engage genuinely with others' content
+• Follow group rules and be respectful
+• Check leaderboard to track your progress
+
+Need help? Contact group admins.
+"""
+
+                keyboard = [
+                    [
+                        InlineKeyboardButton("📋 Rules", callback_data="show_rules"),
+                        InlineKeyboardButton("📊 My Stats", callback_data="user_stats")
+                    ]
+                ]
+                await query.edit_message_text(manual_text, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode='Markdown')
                 
             elif callback_data == 'show_rules':
-                # This would redirect to the rules handler
-                await query.answer("Opening rules...")
+                rules_text = """
+📋 **Engagement Rules**
+
+**General Rules:**
+1. **Genuine Engagement Only** - Real likes, retweets, and comments
+2. **No Spam** - Quality interactions, not quantity spam
+3. **Respect Others** - Be courteous and professional
+4. **One Account** - Use only your main Twitter account
+5. **Follow Instructions** - Listen to admin commands and bot messages
+
+**Drop Guidelines:**
+• Only share your own X/Twitter content
+• Links must be active and accessible
+• No NSFW, offensive, or inappropriate content
+• No duplicate drops in the same session
+
+**Engagement Requirements:**
+• Like the post genuinely
+• Retweet with or without comment
+• Leave meaningful comments when possible
+• Engage within reasonable time frames
+
+**Violations & Consequences:**
+• Fake engagement → Warning or ban
+• Spam behavior → Temporary ban
+• Repeated violations → Permanent ban
+• Bans can be lifted by paying fines (if enabled)
+
+**Reputation System:**
+• Earn points for quality engagement
+• Lose points for violations
+• Higher reputation = better standing in community
+• Check `/points` to see your current status
+
+**Payment Rules (if applicable):**
+• All payments are final
+• Pay only through official bot payment methods
+• Contact admins if payment issues occur
+• Refunds only in case of technical errors
+
+**Getting Help:**
+• Use `/manual` for detailed instructions
+• Contact group admins for support
+• Report issues or bugs to administrators
+
+Remember: This is about building a genuine engagement community. Play fair and help others succeed!
+"""
+                keyboard = [
+                    [
+                        InlineKeyboardButton("📖 Manual", callback_data="show_manual"),
+                        InlineKeyboardButton("📊 My Stats", callback_data="user_stats")
+                    ]
+                ]
+                await query.edit_message_text(rules_text, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode='Markdown')
                 
         except Exception as e:
             logger.error(f"Error in _handle_general_callback: {e}")

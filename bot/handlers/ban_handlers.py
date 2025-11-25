@@ -489,6 +489,50 @@ After payment, you'll be automatically unbanned and receive a group invite link.
             logger.error(f"Error in mute_user: {e}")
             await update.message.reply_text("❌ Error processing mute command.")
 
+    async def warndefaulters_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Admin command: add a warning for each defaulter from last concluded session."""
+        try:
+            if not await self._is_admin(update, context):
+                await update.message.reply_text("❌ Admin access required.")
+                return
+
+            chat_id = update.effective_chat.id
+            session_obj = await self.db_manager.get_last_concluded_session_obj(chat_id)
+            if not session_obj:
+                await update.message.reply_text("⚠️ No concluded session to identify defaulters.")
+                return
+
+            session_id = session_obj.id
+            droppers = await self.db_manager.get_all_droppers(session_id, chat_id)
+            done = await self.db_manager.get_session_signouts(session_id, chat_id)
+            done_ids = {row['tg_id'] if isinstance(row, dict) else row[0] for row in done}
+            defaulters = set(droppers) - done_ids
+
+            if not defaulters:
+                await update.message.reply_text("✅ No defaulters found in the last concluded session.")
+                return
+
+            warned = 0
+            for tg_id in defaulters:
+                try:
+                    count = await self.db_manager.add_warning(chat_id, tg_id, "defaulter")
+                    warned += 1
+                    # try DM
+                    try:
+                        await context.bot.send_message(
+                            chat_id=tg_id,
+                            text="⚠️ You have been warned for not completing the session signout. Continued violations may lead to restrictions or bans.",
+                        )
+                    except Exception:
+                        pass
+                except Exception:
+                    continue
+
+            await update.message.reply_text(f"✅ Warned {warned} defaulter(s).")
+        except Exception as e:
+            logger.error(f"Error in warndefaulters_cmd: {e}")
+            await update.message.reply_text("❌ Error processing warndefaulters command.")
+
     async def unmute_user(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /unmute command to lift restrictions immediately."""
         try:

@@ -168,7 +168,6 @@ The engagement bot helps manage X/Twitter engagement sessions in Telegram groups
 ```
 /points                  # View your reputation points
 /drops                   # See your recent drops
-/leaderboard             # Compare with other users
 ```
 
 ## Commands Reference
@@ -180,7 +179,6 @@ The engagement bot helps manage X/Twitter engagement sessions in Telegram groups
 /drops                  # View recent drops
 /manual                 # Read user manual
 /rules                  # View group rules
-/leaderboard           # See top users
 ```
 
 ### Payment Commands

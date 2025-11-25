@@ -176,7 +176,6 @@ Drop your X/Twitter links now!
 Thank you for participating!
 
 • Check your points with /points
-• View leaderboard with /leaderboard
 • Wait for the next session announcement
                 """
             

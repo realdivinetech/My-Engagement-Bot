@@ -136,7 +136,6 @@ python main.py
 /xid @yourhandle         # Set Twitter handle
 /points                  # View reputation points
 /drops                   # View recent drops
-/leaderboard            # See top users
 /manual                 # User guide
 /rules                  # Group rules
 ```

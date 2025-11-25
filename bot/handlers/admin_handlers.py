@@ -1026,3 +1026,90 @@ Use `/setupgateway` to configure Cryptomus or Heleket payment gateways.
         except Exception as e:
             logger.error(f"Error in stats_cmd: {e}")
             await update.message.reply_text("❌ Error loading stats.")
+    async def warn_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle /warn <@username> [reason] - add a warning, auto-ban at 3."""
+        try:
+            if not await admin_only(update, context):
+                return
+
+            if not context.args:
+                await update.message.reply_text("Usage: /warn <@username> [reason]")
+                return
+
+            username = context.args[0].lstrip('@')
+            reason = ' '.join(context.args[1:]) if len(context.args) > 1 else ''
+            chat_id = update.effective_chat.id
+
+            user_record = await self.db_manager.get_user_by_username(username)
+            if not user_record:
+                await update.message.reply_text(f"User @{username} not found.")
+                return
+
+            tg_id = user_record.get('tg_id')
+            count = await self.db_manager.add_warning(chat_id, tg_id, reason)
+
+            if count >= 3:
+                await update.message.reply_text(f"🚫 User @{username} has reached 3 warnings and will be banned.")
+                try:
+                    from ..handlers.ban_handlers import BanHandlers
+                    ban_handler = BanHandlers(self.db_manager, self.db_manager.db_path)
+                    await ban_handler._execute_ban(chat_id, tg_id, update.effective_user.id, 'warnings', None, context)
+                except Exception as e:
+                    logger.error(f"Error auto-banning: {e}")
+
+            keyboard = [[InlineKeyboardButton("Remove Warning", callback_data=f"removewarn:{tg_id}")]]
+            reply_markup = InlineKeyboardMarkup(keyboard)
+            await update.message.reply_text(
+                f"⚠️ Warning added for @{username} (now {count}).\nReason: {reason if reason else 'No reason provided.'}",
+                reply_markup=reply_markup
+            )
+        except Exception as e:
+            logger.error(f"Error in warn_cmd: {e}")
+            await update.message.reply_text("❌ Error adding warning.")
+
+    async def removewarn_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle /removewarn <@username> - remove one warning (admin-only)."""
+        try:
+            if not await admin_only(update, context):
+                return
+            if not context.args:
+                await update.message.reply_text("Usage: /removewarn <@username>")
+                return
+            username = context.args[0].lstrip('@')
+            chat_id = update.effective_chat.id
+            user_record = await self.db_manager.get_user_by_username(username)
+            if not user_record:
+                await update.message.reply_text(f"User @{username} not found.")
+                return
+            tg_id = user_record.get('tg_id')
+            count = await self.db_manager.remove_warning(chat_id, tg_id)
+            await update.message.reply_text(f"✅ Removed one warning for @{username}. Now at {count}.")
+        except Exception as e:
+            logger.error(f"Error in removewarn_cmd: {e}")
+            await update.message.reply_text("❌ Error removing warning.")
+
+    async def removewarn_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Callback handler for inline 'Remove Warning' button (admin-only)."""
+        try:
+            query = update.callback_query
+            chat_id = update.effective_chat.id
+            user_id = update.effective_user.id
+            from ..utils.admin_check import is_admin
+            if not await is_admin(user_id, chat_id, context):
+                await query.answer("Only admins can remove warnings.", show_alert=True)
+                return
+            data = query.data
+            if not data.startswith("removewarn:"):
+                await query.answer("Invalid callback.")
+                return
+            tg_id = int(data.split(":")[1])
+            count = await self.db_manager.remove_warning(chat_id, tg_id)
+            user_record = await self.db_manager.get_user_by_id(tg_id)
+            username = user_record.get('tg_username', str(tg_id)) if user_record else str(tg_id)
+            await query.edit_message_text(f"✅ Removed one warning for @{username}. Now at {count}.")
+        except Exception as e:
+            logger.error(f"Error in removewarn_callback: {e}")
+            try:
+                await update.callback_query.answer("❌ Error removing warning.", show_alert=True)
+            except Exception:
+                pass

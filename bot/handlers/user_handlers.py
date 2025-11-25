@@ -11,6 +11,7 @@ from ..database.db_manager import DatabaseManager
 from ..services.reputation_service import ReputationService
 from ..utils.constants import REPUTATION_VALUES
 from ..utils.formatters import format_user_stats, format_leaderboard
+from ..utils.admin_check import admin_only
 from ..utils.validators import validate_twitter_handle
 
 logger = logging.getLogger(__name__)
@@ -191,6 +192,9 @@ class UserHandlers:
     async def handle_leaderboard(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /leaderboard command - show top users."""
         try:
+            # Only admins may run the full leaderboard command
+            if not await admin_only(update, context):
+                return
             chat_id = update.effective_chat.id
             topic_id = getattr(update.effective_message, 'message_thread_id', None)
             
@@ -248,7 +252,6 @@ class UserHandlers:
 • `/points` - View your reputation points
 • `/drops` - See your recent drops
 • `/xid @handle` - Set your Twitter handle
-• `/leaderboard` - View top users
 • `/rules` - View engagement rules
 
 **How to Engage:**
@@ -343,8 +346,6 @@ Need help? Contact group admins.
                 "• `/points` — View your reputation points\n"
                 "• `/drops` — View your recent drops\n"
                 "• `/xid @handle` — Set your Twitter handle\n"
-                "• `/leaderboard` — View top users\n"
-                "• `/getgroupid` — Show current chat id\n"
             )
             keyboard = [[InlineKeyboardButton("📖 Manual", callback_data="show_manual"), InlineKeyboardButton("📋 Rules", callback_data="show_rules")]]
             await update.message.reply_text(commands_text, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode='Markdown')
@@ -355,6 +356,10 @@ Need help? Contact group admins.
     async def handle_getgroupid(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /getgroupid - reply with group title and chat id."""
         try:
+            # Only admins may run this command
+            if not await admin_only(update, context):
+                return
+
             chat = update.effective_chat
             title = getattr(chat, 'title', None) or 'Private Chat'
             await update.message.reply_text(f"Group: {title}\nID: {chat.id}")
