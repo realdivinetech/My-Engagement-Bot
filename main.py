@@ -150,6 +150,8 @@ class EngagementBot:
             self.application.add_handler(CommandHandler("setmaxdrops", self.handlers['admin'].set_max_drops))
             self.application.add_handler(CommandHandler("pendingpayments", self.handlers['admin'].pending_payments))
             self.application.add_handler(CommandHandler("paymentsettings", self.handlers['admin'].payment_settings))
+            # Admin stats
+            self.application.add_handler(CommandHandler("stats", self.handlers['admin'].stats_cmd))
             
             # User commands
             self.application.add_handler(CommandHandler("start", self.handlers['user'].handle_start))

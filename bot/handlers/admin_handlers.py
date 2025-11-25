@@ -1002,3 +1002,27 @@ Use `/setupgateway` to configure Cryptomus or Heleket payment gateways.
         except Exception as e:
             logger.error(f"Error in handle_admin_commands: {e}")
             await update.message.reply_text("❌ Error loading admin commands.")
+
+    async def stats_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle /stats - show bot statistics (admin only)."""
+        try:
+            if not await admin_only(update, context):
+                return
+
+            chat_id = update.effective_chat.id
+            total_sessions = await self.db_manager.get_active_sessions_count(chat_id)
+            total_drops = await self.db_manager.get_total_drops_count(chat_id)
+            total_users = await self.db_manager.get_user_count(chat_id)
+            pending_payments = await self.db_manager.get_pending_payments_count()
+
+            msg = (
+                "📊 **Bot Stats**\n\n"
+                f"Active Sessions: {total_sessions}\n"
+                f"Total Drops: {total_drops}\n"
+                f"Registered Users: {total_users}\n"
+                f"Pending Payments: {pending_payments}"
+            )
+            await update.message.reply_text(msg, parse_mode='Markdown')
+        except Exception as e:
+            logger.error(f"Error in stats_cmd: {e}")
+            await update.message.reply_text("❌ Error loading stats.")

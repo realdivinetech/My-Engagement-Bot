@@ -59,10 +59,11 @@ The bot supports different operational modes:
 ### Switching Modes
 Use the admin panel buttons or commands:
 ```
-/setmode session         # Switch to session mode
-/setmode 20links         # Switch to 20-reaction mode
-/setmode 30links         # Switch to 30-reaction mode
-/setmode paid            # Switch to paid mode
+/settopicmode <topic_id> session    # Set topic to session mode
+/settopicmode <topic_id> links      # Set topic to links mode
+/setlinkscount <topic_id> <count>   # Set reaction requirement (5-100)
+/setsignout <topic_id>              # Set signout topic
+/removetopicmode <topic_id>         # Remove topic configuration
 ```
 
 ## Topic Management
@@ -78,6 +79,7 @@ Topics are separate discussion threads within your group. Each topic can have it
 ```
 /topics                           # View all topics
 /settopicmode <topic_id> <mode>   # Set topic mode
+/setlinkscount <topic_id> <count> # Set reaction requirement (links mode)
 /setsignout <topic_id> <signout_topic_id>  # Set signout topic
 /removetopicmode <topic_id>       # Remove topic configuration
 ```
@@ -169,10 +171,8 @@ Topics are separate discussion threads within your group. Each topic can have it
 
 ### Ban Commands
 ```
-/ban @username reason [hours]     # Ban user
+/ban @username reason [days]      # Ban user (temp or permanent)
 /unban @username                  # Unban user
-/banlist                         # View active bans
-/banhistory                      # View ban history
 ```
 
 ### Ban Types
@@ -320,3 +320,14 @@ Configure custom responses and automation rules through the admin panel.
 - Prepare for user growth
 
 This guide covers the essential aspects of bot administration. For specific technical issues or feature requests, consult the technical documentation or contact support.
+### Defaulter Management
+```
+/warndefaulters                   # Warn all defaulters
+/mutedefaulters [days]            # Temporarily restrict defaulters
+/bandefaulters [days]             # Ban/kick defaulters (optional temp)
+```
+### Meta Commands
+```
+/admincommands                    # List all admin-only commands
+/stats                            # Show bot stats for the current group
+```

@@ -84,10 +84,18 @@ python main.py
 ### Basic Admin Commands
 ```
 /admin                    # Admin control panel
+/admincommands           # List all admin commands
+/stats                   # Show bot stats (group scope)
 /setfine 5.00            # Set ban appeal fine
 /setdroppayment 6.00     # Set paid drop price
 /setmaxdrops 2           # Set max drops per session
-/setsessiontimeout 90    # Set 90-minute session timeout
+```
+
+### User Command Index
+```
+/commands                # List all user commands and rules
+/manual                  # User guide
+/rules                   # Group rules
 ```
 
 ### Session Management
@@ -103,19 +111,28 @@ python main.py
 /topics                           # View all topics
 /settopicmode <topic_id> <mode>   # Configure topic
 /setsignout <topic_id> <signout_topic_id>  # Set signout topic
+/setlinkscount <topic_id> <count> # Set reaction requirement (links mode)
+/removetopicmode <topic_id>       # Remove topic configuration
 ```
 
 ### Ban Management
 ```
-/ban @username reason [hours]     # Ban user (temp or permanent)
+/ban @username reason [days]      # Ban user (temp or permanent)
 /unban @username                  # Unban user
-/banlist                         # View active bans
+```
+
+### Defaulter Management
+```
+/warndefaulters                  # Warn all defaulters
+/mutedefaulters [days]          # Temporarily restrict defaulters
+/bandefaulters [days]           # Ban/kick defaulters (optional temp)
 ```
 
 ## 👤 User Commands
 
 ### Basic Commands
 ```
+/commands               # List all user commands
 /xid @yourhandle         # Set Twitter handle
 /points                  # View reputation points
 /drops                   # View recent drops
@@ -127,7 +144,7 @@ python main.py
 ### Payment Commands
 ```
 /buydrop                # Buy drop permission
-/pendingpayments        # Check payment status
+/pendingpayments        # View pending payments (admin)
 /appeal                 # Appeal ban (if banned)
 ```
 
@@ -193,7 +210,7 @@ python -m pytest bot/tests/test_sessions.py -v
 - **Admin Guide**: `bot/docs/ADMIN_GUIDE.md` - Complete admin manual
 - **User Guide**: `bot/docs/USER_GUIDE.md` - User instructions
 - **API Documentation**: `bot/docs/API.md` - Payment API details
-- **Architecture**: `bot/docs/ARCHITECTURE.md` - System design
+- **Architecture**: `bot/docs/ARCHITECHTURE.md` - System design
 
 ## 🔧 Setup.py Purpose
 
