@@ -27,7 +27,7 @@ from bot.handlers.payment_handlers import PaymentHandlers
 from bot.handlers.payment_config_handlers import PaymentConfigHandlers
 from bot.handlers.payment_config_handlers import (
     GATEWAY_SELECT, CRYPTOMUS_API_KEY, CRYPTOMUS_MERCHANT_ID, CRYPTOMUS_TEST_MODE,
-    HELKET_API_KEY, HELKET_SHOP_ID, HELKET_TEST_MODE
+    HELEKET_API_KEY, HELEKET_SHOP_ID, HELEKET_TEST_MODE
 )
 
 # Configure logging
@@ -108,9 +108,9 @@ class EngagementBot:
                     CRYPTOMUS_API_KEY: [MessageHandler(filters.TEXT & ~filters.COMMAND, self.handlers['payment_config'].cryptomus_api_key)],
                     CRYPTOMUS_MERCHANT_ID: [MessageHandler(filters.TEXT & ~filters.COMMAND, self.handlers['payment_config'].cryptomus_merchant_id)],
                     CRYPTOMUS_TEST_MODE: [CallbackQueryHandler(self.handlers['payment_config'].cryptomus_test_mode)],
-                    HELKET_API_KEY: [MessageHandler(filters.TEXT & ~filters.COMMAND, self.handlers['payment_config'].helket_api_key)],
-                    HELKET_SHOP_ID: [MessageHandler(filters.TEXT & ~filters.COMMAND, self.handlers['payment_config'].helket_shop_id)],
-                    HELKET_TEST_MODE: [CallbackQueryHandler(self.handlers['payment_config'].helket_test_mode)],
+                    HELEKET_API_KEY: [MessageHandler(filters.TEXT & ~filters.COMMAND, self.handlers['payment_config'].heleket_api_key)],
+                    HELEKET_SHOP_ID: [MessageHandler(filters.TEXT & ~filters.COMMAND, self.handlers['payment_config'].heleket_shop_id)],
+                    HELEKET_TEST_MODE: [CallbackQueryHandler(self.handlers['payment_config'].heleket_test_mode)],
                 },
                 fallbacks=[CommandHandler("cancel", self.handlers['payment_config'].cancel_setup)],
                 per_user=True

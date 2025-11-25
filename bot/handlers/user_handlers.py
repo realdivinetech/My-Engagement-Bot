@@ -287,7 +287,7 @@ class UserHandlers:
                 manual_text += """
 **Paid Mode:**
 1. Purchase a drop slot using `/buydrop`
-2. Choose payment method (Cryptomus or Helket)
+2. Choose payment method (Cryptomus or Heleket)
 3. Complete payment to unlock drop permission
 4. Drop your link once payment is confirmed
 5. Each payment allows one drop per session

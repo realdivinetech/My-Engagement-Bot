@@ -66,23 +66,44 @@ class CryptomusGateway(PaymentGateway):
                 "Content-Type": "application/json"
             }
             
-            async with aiohttp.ClientSession() as session:
-                async with session.post(
-                    f"{self.base_url}/payment",
-                    json=data,
-                    headers=headers
-                ) as response:
-                    result = await response.json()
-                    
-                    if result.get("state") == 0:
-                        return {
-                            "invoice_id": result["result"]["uuid"],
-                            "payment_url": result["result"]["url"],
-                            "status": "pending"
-                        }
-                    else:
-                        logger.error(f"Cryptomus invoice creation failed: {result}")
-                        return {"error": result.get("message", "Unknown error")}
+            timeout = aiohttp.ClientTimeout(total=10)
+            async with aiohttp.ClientSession(timeout=timeout) as session:
+                # simple retry loop
+                for attempt in range(2):
+                    try:
+                        async with session.post(
+                            f"{self.base_url}/payment",
+                            json=data,
+                            headers=headers
+                        ) as response:
+                            if response.status != 200:
+                                text = await response.text()
+                                logger.error(f"Cryptomus non-200 response: {response.status} - {text}")
+                                if attempt == 0:
+                                    continue
+                                return {"error": f"HTTP {response.status}"}
+
+                            try:
+                                result = await response.json()
+                            except Exception:
+                                text = await response.text()
+                                logger.error(f"Cryptomus invalid JSON response: {text}")
+                                return {"error": "Invalid JSON from gateway"}
+
+                            if result.get("state") == 0:
+                                return {
+                                    "invoice_id": result["result"]["uuid"],
+                                    "payment_url": result["result"]["url"],
+                                    "status": "pending"
+                                }
+                            else:
+                                logger.error(f"Cryptomus invoice creation failed: {result}")
+                                return {"error": result.get("message", "Unknown error")}
+                    except aiohttp.ClientError as e:
+                        logger.warning(f"Cryptomus request failed (attempt {attempt+1}): {e}")
+                        if attempt == 0:
+                            continue
+                        return {"error": str(e)}
         
         except Exception as e:
             logger.error(f"Cryptomus API error: {e}")
@@ -110,32 +131,51 @@ class CryptomusGateway(PaymentGateway):
                 "Content-Type": "application/json"
             }
             
-            async with aiohttp.ClientSession() as session:
-                async with session.post(
-                    f"{self.base_url}/payment/info",
-                    json=data,
-                    headers=headers
-                ) as response:
-                    result = await response.json()
-                    
-                    if result.get("state") == 0:
-                        status_map = {
-                            "paid": "completed",
-                            "paid_over": "completed",
-                            "process": "processing",
-                            "confirm_check": "processing",
-                            "wrong_amount": "failed",
-                            "cancel": "failed",
-                            "system_fail": "failed",
-                            "refund_process": "failed",
-                            "refund_fail": "failed",
-                            "refund_paid": "failed",
-                            "fail": "failed"
-                        }
-                        payment_status = result["result"]["payment_status"]
-                        return status_map.get(payment_status, "pending")
-                    
-                    return "pending"
+            timeout = aiohttp.ClientTimeout(total=10)
+            async with aiohttp.ClientSession(timeout=timeout) as session:
+                for attempt in range(2):
+                    try:
+                        async with session.post(
+                            f"{self.base_url}/payment/info",
+                            json=data,
+                            headers=headers
+                        ) as response:
+                            if response.status != 200:
+                                text = await response.text()
+                                logger.error(f"Cryptomus non-200 status: {response.status} - {text}")
+                                if attempt == 0:
+                                    continue
+                                return "pending"
+
+                            try:
+                                result = await response.json()
+                            except Exception:
+                                logger.error("Cryptomus returned invalid JSON for status check")
+                                return "pending"
+
+                            if result.get("state") == 0:
+                                status_map = {
+                                    "paid": "completed",
+                                    "paid_over": "completed",
+                                    "process": "processing",
+                                    "confirm_check": "processing",
+                                    "wrong_amount": "failed",
+                                    "cancel": "failed",
+                                    "system_fail": "failed",
+                                    "refund_process": "failed",
+                                    "refund_fail": "failed",
+                                    "refund_paid": "failed",
+                                    "fail": "failed"
+                                }
+                                payment_status = result["result"].get("payment_status")
+                                return status_map.get(payment_status, "pending")
+
+                            return "pending"
+                    except aiohttp.ClientError as e:
+                        logger.warning(f"Cryptomus status request failed (attempt {attempt+1}): {e}")
+                        if attempt == 0:
+                            continue
+                        return "pending"
         
         except Exception as e:
             logger.error(f"Cryptomus status check error: {e}")
@@ -163,18 +203,37 @@ class CryptomusGateway(PaymentGateway):
                 "Content-Type": "application/json"
             }
             
-            async with aiohttp.ClientSession() as session:
-                async with session.post(
-                    f"{self.base_url}/payment/info",
-                    json=data,
-                    headers=headers
-                ) as response:
-                    result = await response.json()
-                    
-                    if result.get("state") == 0:
-                        return result["result"]
-                    
-                    return None
+            timeout = aiohttp.ClientTimeout(total=10)
+            async with aiohttp.ClientSession(timeout=timeout) as session:
+                for attempt in range(2):
+                    try:
+                        async with session.post(
+                            f"{self.base_url}/payment/info",
+                            json=data,
+                            headers=headers
+                        ) as response:
+                            if response.status != 200:
+                                text = await response.text()
+                                logger.error(f"Cryptomus non-200 status: {response.status} - {text}")
+                                if attempt == 0:
+                                    continue
+                                return None
+
+                            try:
+                                result = await response.json()
+                            except Exception:
+                                logger.error("Cryptomus returned invalid JSON for details request")
+                                return None
+
+                            if result.get("state") == 0:
+                                return result["result"]
+
+                            return None
+                    except aiohttp.ClientError as e:
+                        logger.warning(f"Cryptomus details request failed (attempt {attempt+1}): {e}")
+                        if attempt == 0:
+                            continue
+                        return None
         
         except Exception as e:
             logger.error(f"Cryptomus details error: {e}")

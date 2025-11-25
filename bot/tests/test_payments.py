@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from datetime import datetime
 from bot.payments.payment_service import PaymentService
 from bot.payments.cryptomus import CryptomusGateway
-from bot.payments.helket import HelketGateway
+from bot.payments.heleket import HeleketGateway
 from bot.database.db_manager import DatabaseManager
 
 
@@ -27,8 +27,8 @@ class TestPaymentService:
     
     @pytest.fixture
     def mock_helket(self):
-        """Create mock Helket gateway."""
-        return AsyncMock(spec=HelketGateway)
+        """Create mock Heleket gateway."""
+        return AsyncMock(spec=HeleketGateway)
     
     @pytest.fixture
     def payment_service(self, mock_db_manager):
@@ -175,20 +175,20 @@ class TestCryptomusGateway:
             assert result['payment_url'] == 'https://cryptomus.com/pay/123'
 
 
-class TestHelketGateway:
-    """Test cases for HelketGateway."""
+class TestHeleketGateway:
+    """Test cases for HeleketGateway."""
     
     @pytest.fixture
     def helket_gateway(self):
-        """Create HelketGateway instance."""
-        return HelketGateway(
+        """Create HeleketGateway instance."""
+        return HeleketGateway(
             api_key='test_api_key',
             shop_id='test_shop'
         )
     
     @pytest.mark.asyncio
     async def test_create_payment_success(self, helket_gateway):
-        """Test successful payment creation with Helket."""
+        """Test successful payment creation with Heleket."""
         # Arrange
         payment_data = {
             'amount': 5.00,
@@ -199,8 +199,8 @@ class TestHelketGateway:
         mock_response = {
             'success': True,
             'data': {
-                'payment_id': 'helket_payment_123',
-                'payment_url': 'https://helket.io/pay/123'
+                'payment_id': 'heleket_payment_123',
+                'payment_url': 'https://heleket.io/pay/123'
             }
         }
         
@@ -213,8 +213,8 @@ class TestHelketGateway:
             
             # Assert
             assert result['success'] is True
-            assert result['payment_id'] == 'helket_payment_123'
-            assert result['payment_url'] == 'https://helket.io/pay/123'
+            assert result['payment_id'] == 'heleket_payment_123'
+            assert result['payment_url'] == 'https://heleket.io/pay/123'
 
 
 if __name__ == '__main__':

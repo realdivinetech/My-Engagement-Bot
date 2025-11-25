@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 # Conversation states
 (GATEWAY_SELECT, CRYPTOMUS_API_KEY, CRYPTOMUS_MERCHANT_ID, CRYPTOMUS_TEST_MODE,
- HELKET_API_KEY, HELKET_SHOP_ID, HELKET_TEST_MODE, CONFIRM_CONFIG) = range(8)
+ HELEKET_API_KEY, HELEKET_SHOP_ID, HELEKET_TEST_MODE, CONFIRM_CONFIG) = range(8)
 
 
 class PaymentConfigHandlers:
@@ -31,7 +31,7 @@ class PaymentConfigHandlers:
             
             keyboard = [
                 [InlineKeyboardButton("💎 Cryptomus", callback_data="setup_cryptomus")],
-                [InlineKeyboardButton("💳 Helket", callback_data="setup_helket")],
+                [InlineKeyboardButton("💳 Heleket", callback_data="setup_heleket")],
                 [InlineKeyboardButton("❌ Cancel", callback_data="cancel_setup")]
             ]
             reply_markup = InlineKeyboardMarkup(keyboard)
@@ -42,7 +42,7 @@ class PaymentConfigHandlers:
 Select which payment gateway you want to configure:
 
 **Cryptomus** - Cryptocurrency payment processor
-**Helket** - Multi-currency payment gateway
+**Heleket** - Multi-currency payment gateway
 
 You'll need to provide API credentials from your gateway account.
             """
@@ -80,16 +80,16 @@ You'll need to provide API credentials from your gateway account.
             )
             return CRYPTOMUS_API_KEY
         
-        elif query.data == "setup_helket":
-            context.user_data['gateway'] = 'helket'
+        elif query.data == "setup_heleket":
+            context.user_data['gateway'] = 'heleket'
             await query.edit_message_text(
-                "💳 **Helket Setup**\n\n"
-                "Please enter your **Helket API Key**:\n\n"
-                "You can find this in your Helket dashboard under API settings.\n\n"
+                "💳 **Heleket Setup**\n\n"
+                "Please enter your **Heleket API Key**:\n\n"
+                "You can find this in your Heleket dashboard under API settings.\n\n"
                 "Send /cancel to abort setup.",
                 parse_mode='Markdown'
             )
-            return HELKET_API_KEY
+            return HELEKET_API_KEY
         
         return ConversationHandler.END
     
@@ -185,37 +185,37 @@ You'll need to provide API credentials from your gateway account.
         context.user_data.clear()
         return ConversationHandler.END
     
-    async def helket_api_key(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-        """Handle Helket API key input."""
+    async def heleket_api_key(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+        """Handle Heleket API key input."""
         api_key = update.message.text.strip()
         
         if not api_key or len(api_key) < 10:
             await update.message.reply_text(
-                "❌ Invalid API key. Please enter a valid Helket API key:"
+                "❌ Invalid API key. Please enter a valid Heleket API key:"
             )
-            return HELKET_API_KEY
+            return HELEKET_API_KEY
         
-        context.user_data['helket_api_key'] = api_key
+        context.user_data['heleket_api_key'] = api_key
         
         await update.message.reply_text(
             "✅ API Key saved.\n\n"
-            "Now please enter your **Helket Shop ID**:",
+            "Now please enter your **Heleket Shop ID**:",
             parse_mode='Markdown'
         )
         
-        return HELKET_SHOP_ID
+        return HELEKET_SHOP_ID
     
-    async def helket_shop_id(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-        """Handle Helket shop ID input."""
+    async def heleket_shop_id(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+        """Handle Heleket shop ID input."""
         shop_id = update.message.text.strip()
         
         if not shop_id:
             await update.message.reply_text(
-                "❌ Invalid Shop ID. Please enter a valid Helket Shop ID:"
+                "❌ Invalid Shop ID. Please enter a valid Heleket Shop ID:"
             )
-            return HELKET_SHOP_ID
+            return HELEKET_SHOP_ID
         
-        context.user_data['helket_shop_id'] = shop_id
+        context.user_data['heleket_shop_id'] = shop_id
         
         keyboard = [
             [InlineKeyboardButton("✅ Test Mode (Recommended)", callback_data="test_mode_yes")],
@@ -233,10 +233,10 @@ You'll need to provide API credentials from your gateway account.
             parse_mode='Markdown'
         )
         
-        return HELKET_TEST_MODE
+        return HELEKET_TEST_MODE
     
-    async def helket_test_mode(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-        """Handle Helket test mode selection."""
+    async def heleket_test_mode(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+        """Handle Heleket test mode selection."""
         query = update.callback_query
         await query.answer()
         
@@ -245,14 +245,14 @@ You'll need to provide API credentials from your gateway account.
         
         # Save configuration
         config_data = {
-            'api_key': context.user_data['helket_api_key'],
-            'shop_id': context.user_data['helket_shop_id'],
+            'api_key': context.user_data['heleket_api_key'],
+            'shop_id': context.user_data['heleket_shop_id'],
             'test_mode': test_mode,
             'enabled': True
         }
         
         success = await self.config_manager.set_gateway_config(
-            'helket',
+            'heleket',
             config_data,
             update.effective_user.id
         )
@@ -260,17 +260,17 @@ You'll need to provide API credentials from your gateway account.
         if success:
             mode_text = "Test Mode" if test_mode else "Live Mode"
             await query.edit_message_text(
-                f"✅ **Helket configured successfully!**\n\n"
+                f"✅ **Heleket configured successfully!**\n\n"
                 f"**Mode:** {mode_text}\n"
                 f"**Status:** Enabled\n\n"
-                f"You can now accept payments through Helket.\n\n"
+                f"You can now accept payments through Heleket.\n\n"
                 f"Use `/viewgateways` to see all configured gateways.\n"
-                f"Use `/togglegateway helket` to enable/disable.",
+                f"Use `/togglegateway heleket` to enable/disable.",
                 parse_mode='Markdown'
             )
         else:
             await query.edit_message_text(
-                "❌ Failed to save Helket configuration. Please try again."
+                "❌ Failed to save Heleket configuration. Please try again."
             )
         
         # Clear user data
@@ -311,7 +311,7 @@ You'll need to provide API credentials from your gateway account.
                 
                 if gateway_name == 'cryptomus':
                     message += f"• Merchant ID: {config['merchant_id'][:8]}...\n"
-                elif gateway_name == 'helket':
+                elif gateway_name == 'heleket':
                     message += f"• Shop ID: {config['shop_id'][:8]}...\n"
                 
                 message += f"• Last Updated: {config['last_updated'][:10]}\n\n"
@@ -343,9 +343,9 @@ You'll need to provide API credentials from your gateway account.
             
             gateway_name = context.args[0].lower()
             
-            if gateway_name not in ['cryptomus', 'helket']:
+            if gateway_name not in ['cryptomus', 'heleket']:
                 await update.message.reply_text(
-                    "❌ Invalid gateway name. Use 'cryptomus' or 'helket'."
+                    "❌ Invalid gateway name. Use 'cryptomus' or 'heleket'."
                 )
                 return
             
@@ -395,9 +395,9 @@ You'll need to provide API credentials from your gateway account.
             
             gateway_name = context.args[0].lower()
             
-            if gateway_name not in ['cryptomus', 'helket']:
+            if gateway_name not in ['cryptomus', 'heleket']:
                 await update.message.reply_text(
-                    "❌ Invalid gateway name. Use 'cryptomus' or 'helket'."
+                    "❌ Invalid gateway name. Use 'cryptomus' or 'heleket'."
                 )
                 return
             

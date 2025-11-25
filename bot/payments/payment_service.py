@@ -41,7 +41,7 @@ class PaymentService:
         Get gateway instance by name with admin-configured credentials.
         
         Args:
-            gateway_name: Gateway name (cryptomus/helket)
+            gateway_name: Gateway name (cryptomus/heleket)
             
         Returns:
             Gateway instance
@@ -104,7 +104,7 @@ class PaymentService:
         Args:
             user_id: User ID
             amount: Payment amount
-            gateway: Gateway name (cryptomus/helket)
+            gateway: Gateway name (cryptomus/heleket)
             purpose: Payment purpose
             chat_id: Optional chat ID
             
@@ -227,12 +227,14 @@ class PaymentService:
         # (unban logic will be in ban service)
         return {"invoice_id": invoice_id, "status": PAYMENT_COMPLETED}
 
-    async def check_payment_status(self, payment_identifier: str) -> str:
+    async def check_payment_status(self, payment_identifier: str) -> Dict:
         """
         Higher-level check that accepts either a payment DB id or an invoice id.
 
         Attempts to resolve the provided identifier to an invoice and gateway,
         then checks the gateway for status and processes completion if finished.
+
+        Returns a dict with at least a 'status' key (e.g. {'status': 'completed'}).
         """
         try:
             # If db exposes get_payment, try to resolve identifier as payment id
@@ -259,7 +261,7 @@ class PaymentService:
                 status = await self.check_payment(invoice_id, gateway)
                 if status == PAYMENT_COMPLETED:
                     await self.process_payment_completion(invoice_id)
-                return status
+                return {'status': status, 'invoice_id': invoice_id, 'gateway': gateway}
 
             # Otherwise try available gateways
             for g in [GATEWAY_CRYPTOMUS, GATEWAY_HELEKET]:
@@ -267,15 +269,15 @@ class PaymentService:
                     status = await self.check_payment(invoice_id, g)
                     if status == PAYMENT_COMPLETED:
                         await self.process_payment_completion(invoice_id)
-                        return status
+                        return {'status': status, 'invoice_id': invoice_id, 'gateway': g}
                     # If gateway responded but not completed, return its status
-                    return status
+                    return {'status': status, 'invoice_id': invoice_id, 'gateway': g}
                 except Exception:
                     # Try next gateway
                     continue
 
-            return PAYMENT_PENDING
+            return {'status': PAYMENT_PENDING, 'invoice_id': invoice_id}
 
         except Exception as e:
             logger.error(f"Error in check_payment_status wrapper: {e}")
-            return PAYMENT_PENDING
+            return {'status': PAYMENT_PENDING}

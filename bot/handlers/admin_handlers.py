@@ -414,7 +414,7 @@ Select an option below:
 • `/deletegateway <name>` - Remove gateway
 
 **Gateway Management:**
-Use `/setupgateway` to configure Cryptomus or Helket payment gateways.
+Use `/setupgateway` to configure Cryptomus or Heleket payment gateways.
             """
             
             await update.message.reply_text(settings_text, parse_mode='Markdown')

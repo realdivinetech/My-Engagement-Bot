@@ -25,7 +25,7 @@ ADMIN_IDS=123456789,987654321  # Comma-separated admin user IDs
 
 # Payment Gateways (Optional)
 CRYPTOMUS_API_KEY=your_key
-HELKET_API_KEY=your_key
+HELEKET_API_KEY=your_key
 ```
 
 ### 4. Run the Bot
@@ -273,7 +273,7 @@ python main.py
 - Admin system with configurable settings
 - Topic mode with approval workflow
 - Reaction-based engagement (20/30 links)
-- Payment integration (Cryptomus + Helket)
+ - Payment integration (Cryptomus + Heleket)
 - Ban management with payment appeals
 - User reputation system
 - Comprehensive documentation

@@ -60,7 +60,7 @@ The engagement bot helps manage X/Twitter engagement sessions in Telegram groups
 ### Paid Mode
 **How it works:**
 - Purchase drop permission for each session
-- Choose payment method (Cryptomus or Helket)
+- Choose payment method (Cryptomus or Heleket)
 - One payment = one drop permission
 - Automatic permission management
 

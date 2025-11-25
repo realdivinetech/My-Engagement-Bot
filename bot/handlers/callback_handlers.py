@@ -120,9 +120,9 @@ class CallbackHandlers:
 • Ban Fine: ${fine_amount:.2f}
 • Paid Drop: ${drop_amount:.2f}
 
-**Available Gateways:**
+                **Available Gateways:**
 • Cryptomus: {'✅' if context.bot_data.get('cryptomus_enabled') else '❌'}
-• Helket: {'✅' if context.bot_data.get('helket_enabled') else '❌'}
+• Heleket: {'✅' if context.bot_data.get('heleket_enabled') else '❌'}
 
 Select an option to manage payments:
                 """
@@ -270,7 +270,7 @@ Select an option to manage bans:
                 keyboard = [
                     [
                         InlineKeyboardButton("💳 Cryptomus", callback_data=f"pay_drop_cryptomus_{topic_id or 0}"),
-                        InlineKeyboardButton("💰 Helket", callback_data=f"pay_drop_helket_{topic_id or 0}")
+                        InlineKeyboardButton("💰 Heleket", callback_data=f"pay_drop_heleket_{topic_id or 0}")
                     ],
                     [InlineKeyboardButton("❌ Cancel", callback_data="cancel_payment")]
                 ]

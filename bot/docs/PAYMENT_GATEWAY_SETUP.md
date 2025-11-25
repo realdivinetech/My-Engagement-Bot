@@ -7,7 +7,7 @@ The Engagement Bot now supports **admin-configurable payment gateways**. Instead
 ## Supported Payment Gateways
 
 1. **Cryptomus** - Cryptocurrency payment processor
-2. **Helket** - Multi-currency payment gateway
+2. **Heleket** - Multi-currency payment gateway
 
 ## Why This Change?
 
@@ -34,7 +34,7 @@ The Engagement Bot now supports **admin-configurable payment gateways**. Instead
 
 This starts an interactive setup process:
 
-1. **Select Gateway**: Choose between Cryptomus or Helket
+1. **Select Gateway**: Choose between Cryptomus or Heleket
 2. **Enter API Credentials**: Provide your API key and merchant/shop ID
 3. **Select Mode**: Choose Test Mode (for testing) or Live Mode (real transactions)
 4. **Confirmation**: Gateway is configured and enabled
@@ -61,7 +61,7 @@ Shows all configured payment gateways with their status:
 Examples:
 ```
 /togglegateway cryptomus
-/togglegateway helket
+/togglegateway heleket
 ```
 
 Toggles the gateway between enabled and disabled state.

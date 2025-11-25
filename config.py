@@ -31,7 +31,7 @@ DATABASE_PATH = os.getenv('DATABASE_PATH', './data/bot.db')
 # but are NO LONGER USED by the bot.
 #
 # Admins should use these commands to configure payment gateways:
-# - /setupgateway - Interactive setup for Cryptomus or Helket
+# - /setupgateway - Interactive setup for Cryptomus or Heleket
 # - /viewgateways - View all configured gateways
 # - /togglegateway <name> - Enable/disable a gateway
 # - /deletegateway <name> - Remove gateway configuration
