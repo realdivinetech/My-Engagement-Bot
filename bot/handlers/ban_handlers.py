@@ -5,7 +5,7 @@ Handles ban management and payment workflows.
  
 import logging
 from typing import Dict, Any, Optional
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup, ChatMember, ChatPermissions
 from telegram.ext import ContextTypes
 from ..database.db_manager import DatabaseManager
@@ -57,13 +57,13 @@ class BanHandlers:
                     else:
                         days = int(raw)
 
-                    # Validate days range 1-365
-                    if not (1 <= days <= 365):
+                    # Validate days range 1-366
+                    if not (1 <= days <= 366):
                         raise ValueError("Invalid duration")
 
                     duration_days = days
                 except Exception:
-                    await update.message.reply_text("❌ Invalid duration. Use days (1-365), e.g. `7` or `7d`.")
+                    await update.message.reply_text("❌ Invalid duration. Use days (1-366), e.g. `7` or `7d`.")
                     return
             
             chat_id = update.effective_chat.id
