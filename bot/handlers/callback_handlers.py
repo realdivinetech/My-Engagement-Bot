@@ -683,41 +683,7 @@ Select an option to manage bans:
             logger.error(f"Error in _handle_topic_callback: {e}")
             await query.answer("❌ Error processing topic request.")
     
-    async def _handle_session_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE, callback_data: str) -> None:
-        """Handle session-related callbacks."""
-        try:
-            query = update.callback_query
-            chat_id = update.effective_chat.id
-            
-            if callback_data == 'start_session':
-                topic_id = getattr(update.effective_message, 'message_thread_id', None)
-                
-                success = await self.session_service.start_session(chat_id, update.effective_user.id, topic_id)
-                
-                if success:
-                    await query.edit_message_text(
-                        "✅ **Session Started**\n\nUsers can now drop their links!",
-                        parse_mode='Markdown'
-                    )
-                else:
-                    await query.answer("❌ Failed to start session.")
-                    
-            elif callback_data == 'end_session':
-                topic_id = getattr(update.effective_message, 'message_thread_id', None)
-                
-                success = await self.session_service.end_session(chat_id, update.effective_user.id, topic_id)
-                
-                if success:
-                    await query.edit_message_text(
-                        "🔚 **Session Ended**\n\nNo more drops accepted.",
-                        parse_mode='Markdown'
-                    )
-                else:
-                    await query.answer("❌ Failed to end session.")
-                    
-        except Exception as e:
-            logger.error(f"Error in _handle_session_callback: {e}")
-            await query.answer("❌ Error processing session request.")
+    
     
     async def _handle_general_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE, callback_data: str) -> None:
         """Handle general callbacks."""

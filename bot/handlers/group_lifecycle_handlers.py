@@ -21,22 +21,29 @@ class GroupLifecycleHandlers:
                     await self.db_manager.add_group(chat.id, chat.title or "Unknown")
                 except Exception:
                     pass
-                # Send onboarding message
+                # Send onboarding message (new group detected template)
                 try:
-                    await context.bot.send_message(
-                        chat_id=chat.id,
-                        text=(
-                            "👋 Hello! I'm now in this group.\n\n"
-                            "Admins should run /approvegroup to authorize this group for sessions.\n"
-                            "Default mode is Session. You can:\n"
-                            "• /topics — manage topics and modes\n"
-                            "• /setsignout <topic_id> — set signout topic\n"
-                            "• /setlinkscount <topic_id> <count> — set Links Mode requirements\n\n"
-                            "Open /admin in DM to manage this group via the admin panel (select group)."
-                        )
+                    adder = getattr(mc, 'from_user', None)
+                    added_by = None
+                    if adder:
+                        uname = getattr(adder, 'username', None)
+                        if uname:
+                            added_by = f"@{uname}"
+                        else:
+                            # Fall back to first/last name if username absent
+                            first = getattr(adder, 'first_name', '') or ''
+                            last = getattr(adder, 'last_name', '') or ''
+                            name = (first + (' ' + last if last else '')).strip()
+                            added_by = name if name else str(getattr(adder, 'id', 'Unknown'))
+                    msg = (
+                        "⚠ New group detected!\n"
+                        f"• Title: {chat.title or 'Unknown'}\n"
+                        f"• ID: {chat.id}\n"
+                        f"• Added by: {added_by or 'Unknown'}\n\n"
+                        "Use /approvegroup in the group to approve this group."
                     )
+                    await context.bot.send_message(chat_id=chat.id, text=msg)
                 except Exception:
                     pass
         except Exception as e:
             logger.error(f"Error in on_my_chat_member: {e}")
-

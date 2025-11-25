@@ -96,6 +96,137 @@ class DatabaseManager:
         except Exception as e:
             logger.error(f"Error initializing database via migrations: {e}")
             raise
+
+    async def ensure_xid_pending_column(self) -> None:
+        """Ensure xid_map table exists and has pending_x column."""
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                # Create xid_map if missing (compatible with legacy monolith)
+                await db.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS xid_map (
+                        tg_id INTEGER PRIMARY KEY,
+                        tg_username TEXT,
+                        x_username TEXT,
+                        pending_x TEXT
+                    )
+                    """
+                )
+                # Add pending_x if missing
+                async with db.execute("PRAGMA table_info(xid_map)") as cursor:
+                    cols = await cursor.fetchall()
+                    names = {c[1] for c in cols}
+                    if "pending_x" not in names:
+                        try:
+                            await db.execute("ALTER TABLE xid_map ADD COLUMN pending_x TEXT")
+                        except Exception:
+                            pass
+                await db.commit()
+        except Exception as e:
+            logger.error(f"Error ensuring xid_map pending_x: {e}")
+
+    async def get_pending_xid_changes(self) -> List[Dict[str, Any]]:
+        """Return list of users with pending XID changes."""
+        try:
+            await self.ensure_xid_pending_column()
+            async with aiosqlite.connect(self.db_path) as db:
+                db.row_factory = aiosqlite.Row
+                async with db.execute(
+                    "SELECT tg_id, tg_username, x_username, pending_x FROM xid_map WHERE pending_x IS NOT NULL AND TRIM(pending_x) <> ''"
+                ) as cursor:
+                    rows = await cursor.fetchall()
+                    return [dict(row) for row in rows]
+        except Exception as e:
+            logger.error(f"Error getting pending XID changes: {e}")
+            return []
+
+    async def approve_xid_change(self, tg_id: int) -> Optional[str]:
+        """Approve pending XID for a user; returns new xid or None if none pending."""
+        try:
+            await self.ensure_xid_pending_column()
+            async with aiosqlite.connect(self.db_path) as db:
+                async with db.execute("SELECT pending_x FROM xid_map WHERE tg_id = ?", (tg_id,)) as cursor:
+                    row = await cursor.fetchone()
+                if not row or not row[0]:
+                    return None
+                pending = row[0].lstrip('@')
+                await db.execute(
+                    "UPDATE xid_map SET x_username = ?, pending_x = NULL WHERE tg_id = ?",
+                    (f"@{pending}", tg_id)
+                )
+                await db.commit()
+                return f"@{pending}"
+        except Exception as e:
+            logger.error(f"Error approving XID change for {tg_id}: {e}")
+            return None
+
+    async def deny_xid_change(self, tg_id: int) -> Optional[str]:
+        """Deny pending XID change; returns denied xid or None."""
+        try:
+            await self.ensure_xid_pending_column()
+            async with aiosqlite.connect(self.db_path) as db:
+                async with db.execute("SELECT pending_x FROM xid_map WHERE tg_id = ?", (tg_id,)) as cursor:
+                    row = await cursor.fetchone()
+                if not row or not row[0]:
+                    return None
+                pending = row[0]
+                await db.execute("UPDATE xid_map SET pending_x = NULL WHERE tg_id = ?", (tg_id,))
+                await db.commit()
+                return pending
+        except Exception as e:
+            logger.error(f"Error denying XID change for {tg_id}: {e}")
+            return None
+
+    async def get_tg_by_xid(self, x_username: str) -> Optional[int]:
+        """Return tg_id mapped to given X username from xid_map (case-insensitive)."""
+        try:
+            if not x_username:
+                return None
+            await self.ensure_xid_pending_column()
+            handle = x_username.strip().lstrip('@')
+            async with aiosqlite.connect(self.db_path) as db:
+                async with db.execute(
+                    "SELECT tg_id FROM xid_map WHERE LOWER(REPLACE(x_username,'@','')) = ?",
+                    (handle.lower(),)
+                ) as cursor:
+                    row = await cursor.fetchone()
+                    return int(row[0]) if row and row[0] is not None else None
+        except Exception as e:
+            logger.error(f"Error looking up tg by xid '{x_username}': {e}")
+            return None
+
+    async def get_reputation_score(self, tg_id: int) -> int:
+        """Get reputation score from reputation table; fallback to users.points."""
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                async with db.execute("SELECT score FROM reputation WHERE tg_id = ?", (tg_id,)) as cursor:
+                    row = await cursor.fetchone()
+                    if row and row[0] is not None:
+                        return int(row[0])
+                async with db.execute("SELECT points FROM users WHERE tg_id = ?", (tg_id,)) as cursor:
+                    row = await cursor.fetchone()
+                    return int(row[0]) if row and row[0] is not None else 0
+        except Exception as e:
+            logger.error(f"Error getting reputation score: {e}")
+            return 0
+
+    async def add_reputation_points(self, tg_id: int, delta: int) -> int:
+        """Add points to reputation table (create if missing) and return new score."""
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                async with db.execute("SELECT score FROM reputation WHERE tg_id = ?", (tg_id,)) as cursor:
+                    row = await cursor.fetchone()
+                old = int(row[0]) if row and row[0] is not None else 0
+                new_score = old + delta
+                if row:
+                    await db.execute("UPDATE reputation SET score = ?, last_updated = CURRENT_TIMESTAMP WHERE tg_id = ?", (new_score, tg_id))
+                else:
+                    await db.execute("INSERT INTO reputation (tg_id, score) VALUES (?, ?)", (tg_id, new_score))
+                await db.commit()
+                return new_score
+        except Exception as e:
+            logger.error(f"Error updating reputation for {tg_id}: {e}")
+            return 0
     
     # Group methods
     async def add_group(self, chat_id: int, title: str) -> None:
@@ -411,6 +542,117 @@ class DatabaseManager:
                 await db.commit()
         except Exception as e:
             logger.error(f"Error updating user data: {e}")
+            raise
+
+    async def ensure_xid_pending_column(self) -> None:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                async with db.execute("PRAGMA table_info(xid_map)") as cursor:
+                    cols = await cursor.fetchall()
+                    has_pending = any((row[1] == 'pending_x') for row in cols)
+                if not has_pending:
+                    await db.execute("ALTER TABLE xid_map ADD COLUMN pending_x TEXT")
+                    await db.commit()
+        except Exception as e:
+            logger.error(f"Error ensuring pending_x column: {e}")
+
+    async def set_pending_xid(self, tg_id: int, tg_username: str, new_xid: str) -> None:
+        try:
+            await self.ensure_xid_pending_column()
+            new_xid = new_xid.lstrip('@') if new_xid else new_xid
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute("INSERT OR IGNORE INTO xid_map (tg_id, tg_username, x_username, pending_x) VALUES (?, ?, ?, ?)", (tg_id, tg_username or "", None, f"@{new_xid}"))
+                await db.execute("UPDATE xid_map SET pending_x = ? WHERE tg_id = ?", (f"@{new_xid}", tg_id))
+                await db.commit()
+        except Exception as e:
+            logger.error(f"Error setting pending XID: {e}")
+            raise
+
+    async def approve_pending_xid(self, tg_id: int) -> Optional[str]:
+        try:
+            await self.ensure_xid_pending_column()
+            async with aiosqlite.connect(self.db_path) as db:
+                async with db.execute("SELECT pending_x FROM xid_map WHERE tg_id = ?", (tg_id,)) as cursor:
+                    row = await cursor.fetchone()
+                if not row or not row[0]:
+                    return None
+                pending = row[0]
+                await db.execute("UPDATE xid_map SET x_username = ?, pending_x = NULL WHERE tg_id = ?", (pending, tg_id))
+                await db.commit()
+                return pending
+        except Exception as e:
+            logger.error(f"Error approving pending XID: {e}")
+            raise
+
+    async def deny_pending_xid(self, tg_id: int) -> Optional[str]:
+        try:
+            await self.ensure_xid_pending_column()
+            async with aiosqlite.connect(self.db_path) as db:
+                async with db.execute("SELECT pending_x FROM xid_map WHERE tg_id = ?", (tg_id,)) as cursor:
+                    row = await cursor.fetchone()
+                if not row or not row[0]:
+                    return None
+                pending = row[0]
+                await db.execute("UPDATE xid_map SET pending_x = NULL WHERE tg_id = ?", (tg_id,))
+                await db.commit()
+                return pending
+        except Exception as e:
+            logger.error(f"Error denying pending XID: {e}")
+            raise
+
+    async def list_pending_xid(self) -> List[Dict[str, Any]]:
+        try:
+            await self.ensure_xid_pending_column()
+            async with aiosqlite.connect(self.db_path) as db:
+                db.row_factory = aiosqlite.Row
+                async with db.execute("SELECT tg_id, tg_username, pending_x FROM xid_map WHERE pending_x IS NOT NULL AND pending_x != '' ORDER BY tg_id") as cursor:
+                    rows = await cursor.fetchall()
+                    return [dict(row) for row in rows]
+        except Exception as e:
+            logger.error(f"Error listing pending XID: {e}")
+            return []
+
+    async def find_user_by_x_username(self, x_username: str) -> Optional[Dict[str, Any]]:
+        try:
+            uname = (x_username or '').lstrip('@')
+            async with aiosqlite.connect(self.db_path) as db:
+                db.row_factory = aiosqlite.Row
+                async with db.execute(
+                    "SELECT tg_id, tg_username, x_username FROM xid_map WHERE LOWER(REPLACE(x_username, '@', '')) = ?",
+                    (uname.lower(),)
+                ) as cursor:
+                    row = await cursor.fetchone()
+                    return dict(row) if row else None
+        except Exception as e:
+            logger.error(f"Error finding user by X username: {e}")
+            return None
+
+    async def get_reputation_score(self, tg_id: int) -> int:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                async with db.execute("SELECT score FROM reputation WHERE tg_id = ?", (tg_id,)) as cursor:
+                    row = await cursor.fetchone()
+                    return row[0] if row else 0
+        except Exception as e:
+            logger.error(f"Error getting reputation score: {e}")
+            return 0
+
+    async def add_reputation_points(self, tg_id: int, delta: int) -> int:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                async with db.execute("SELECT score FROM reputation WHERE tg_id = ?", (tg_id,)) as cursor:
+                    row = await cursor.fetchone()
+                old = row[0] if row else 0
+                new_score = old + delta if row else delta
+                async with aiosqlite.connect(self.db_path) as db2:
+                    if row:
+                        await db2.execute("UPDATE reputation SET score = ? WHERE tg_id = ?", (new_score, tg_id))
+                    else:
+                        await db2.execute("INSERT INTO reputation (tg_id, score) VALUES (?, ?)", (tg_id, new_score))
+                    await db2.commit()
+                return new_score
+        except Exception as e:
+            logger.error(f"Error adding reputation points: {e}")
             raise
 
     async def get_user_by_username(self, username: str) -> Optional[Dict[str, Any]]:

@@ -5,7 +5,7 @@ Provides comprehensive admin menu and management commands.
 
 import logging
 from typing import Dict, Any, Optional
-from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup, ChatPermissions
 from telegram.ext import ContextTypes
 
 from ..database.db_manager import DatabaseManager
@@ -19,6 +19,8 @@ from ..utils.constants import (
 from ..utils.formatters import format_admin_stats, format_topic_list
 from ..utils.validators import validate_topic_id, validate_amount
 from ..utils.admin_check import admin_only, admin_only_dm
+from ..utils.admin_check import is_admin
+from ..utils.messaging import safe_send_dm
 import config
 
 logger = logging.getLogger(__name__)
@@ -977,27 +979,39 @@ Use `/setupgateway` to configure Cryptomus or Heleket payment gateways.
         try:
             if not await admin_only(update, context):
                 return
-
-                text = (
-                    "🛠️ **Admin Commands**\n\n"
-                    "• /admin — DM admin panel (select group, manage sessions/topics/payments/bans)\n"
-                    "• /approvegroup — Approve/register this group (run in group)\n"
-                    "• /topics — Manage topics and modes\n"
-                    "• /settopicmode — Set topic mode (session or links:N)\n"
-                    "• /setsignout — Set signout topic\n"
-                    "• /setlinkscount — Set reaction requirement for Links Mode\n"
-                    "• /startsession — Start session (group or topic)\n"
-                    "• /endsession — End session and start signout\n"
-                    "• /signout — Start signout period manually\n"
-                    "• /stopsignout — Stop signout period\n"
-                    "• /summary /audit /getdroplist — Session tools\n"
-                    "• /export /clearsession — Export or clear session data\n"
-                    "• /warn /removewarn — Warning system\n"
-                    "• /warndefaulters /bandefaulters /mutedefaulters — Defaulter management\n"
-                    "• /ban /unban /mute /unmute /appeal — Ban/mute workflows\n"
-                    "• /paymentsettings /setupgateway /viewgateways /togglegateway /deletegateway — Payments config\n"
-                    "• /pendingpayments /checkpayment — Payment operations\n"
-                )
+            text = (
+                "🛠️ **Admin Commands**\n\n"
+                "• /admin — DM admin panel (select group, manage sessions/topics/payments/bans)\n"
+                "• /approvegroup — Approve/register this group (run in group)\n"
+                "• /topics — Manage topics and modes\n"
+                "• /settopicmode — Set topic mode (session or links:N)\n"
+                "• /setsignout — Set signout topic\n"
+                "• /setlinkscount — Set reaction requirement for Links Mode\n"
+                "• /startsession — Start session (group or topic)\n"
+                "• /endsession — End session and start signout\n"
+                "• /signout — Start signout period manually\n"
+                "• /stopsignout — Stop signout period\n"
+                "• /summary /audit /getdroplist — Session tools\n"
+                "• /export /clearsession — Export or clear session data\n"
+                "• /warn /removewarn — Warning system\n"
+                "• /warndefaulters /bandefaulters /mutedefaulters — Defaulter management\n"
+                "• /ban /unban /mute /unmute /appeal — Ban/mute workflows\n"
+                "• /paymentsettings /setupgateway /viewgateways /togglegateway /deletegateway — Payments config\n"
+                "• /pendingpayments /checkpayment — Payment operations\n"
+                "\n"
+                "**Permissions Controls**\n"
+                "• /sr — Enable media-only mode\n"
+                "• /er — Restore normal permissions\n"
+                "\n"
+                "**XID Change Management**\n"
+                "• /viewpending — List pending XID change requests\n"
+                "• /approve <tg_id> — Approve a pending XID change\n"
+                "• /unapprove <tg_id> — Deny a pending XID change\n"
+                "\n"
+                "**Reputation Tools**\n"
+                "• /userpoint <tg_id> — View a user’s points\n"
+                "• /addpoints <tg_id> <delta> — Add points to a user\n"
+            )
             await update.message.reply_text(text, parse_mode='Markdown')
         except Exception as e:
             logger.error(f"Error in handle_admin_commands: {e}")
@@ -1026,6 +1040,189 @@ Use `/setupgateway` to configure Cryptomus or Heleket payment gateways.
         except Exception as e:
             logger.error(f"Error in stats_cmd: {e}")
             await update.message.reply_text("❌ Error loading stats.")
+
+    async def userpoint_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        try:
+            if not await admin_only(update, context):
+                return
+            if not context.args:
+                await update.message.reply_text("Usage: /userpoint <tg_id>")
+                return
+            try:
+                tg_target = int(context.args[0])
+            except Exception:
+                await update.message.reply_text("❌ Provide a valid numeric Telegram ID.")
+                return
+            score = await self.db_manager.get_reputation_score(tg_target)
+            await update.message.reply_text(f"User {tg_target} reputation: {score} pts")
+        except Exception as e:
+            logger.error(f"Error in userpoint_cmd: {e}")
+            await update.message.reply_text("❌ Error fetching user points.")
+
+    async def addpoints_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        try:
+            if not await admin_only(update, context):
+                return
+            if len(context.args) < 2:
+                await update.message.reply_text("Usage: /addpoints <tg_id> <points>")
+                return
+            try:
+                tg_target = int(context.args[0])
+                points = int(context.args[1])
+            except Exception:
+                await update.message.reply_text("❌ Provide numeric Telegram ID and points.")
+                return
+            new_score = await self.db_manager.add_reputation_points(tg_target, points)
+            await update.message.reply_text(f"✅ Updated reputation for {tg_target}: {new_score} pts")
+            try:
+                await safe_send_dm(context.bot, tg_target, f"✅ An admin adjusted your reputation by {points:+d}. New score: {new_score}")
+            except Exception:
+                pass
+        except Exception as e:
+            logger.error(f"Error in addpoints_cmd: {e}")
+            await update.message.reply_text("❌ Error updating points.")
+
+    async def sr_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        try:
+            if not await admin_only(update, context):
+                return
+            chat = update.effective_chat
+            if chat.type not in ["group", "supergroup"]:
+                await update.message.reply_text("❌ This command must be used in a group.")
+                return
+            try:
+                bot_member = await context.bot.get_chat_member(chat.id, context.bot.id)
+                if bot_member.status not in ["administrator", "creator"]:
+                    await update.message.reply_text("❌ Bot must be an admin.")
+                    return
+            except Exception:
+                await update.message.reply_text("❌ Unable to verify bot permissions.")
+                return
+            perms = ChatPermissions(
+                can_send_messages=False,
+                can_send_audios=False,
+                can_send_documents=False,
+                can_send_photos=True,
+                can_send_videos=True,
+                can_send_video_notes=False,
+                can_send_voice_notes=False,
+                can_send_polls=False,
+                can_invite_users=False,
+                can_pin_messages=False,
+                can_change_info=False,
+                can_add_web_page_previews=False,
+            )
+            await context.bot.set_chat_permissions(chat.id, perms)
+            await update.message.reply_text("✅ Media-only mode enabled.")
+        except Exception as e:
+            logger.error(f"Error in sr_cmd: {e}")
+            await update.message.reply_text("❌ Failed to enable media-only mode.")
+
+    async def er_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        try:
+            if not await admin_only(update, context):
+                return
+            chat = update.effective_chat
+            if chat.type not in ["group", "supergroup"]:
+                await update.message.reply_text("❌ This command must be used in a group.")
+                return
+            try:
+                bot_member = await context.bot.get_chat_member(chat.id, context.bot.id)
+                if bot_member.status not in ["administrator", "creator"]:
+                    await update.message.reply_text("❌ Bot must be an admin.")
+                    return
+            except Exception:
+                await update.message.reply_text("❌ Unable to verify bot permissions.")
+                return
+            perms = ChatPermissions(
+                can_send_messages=True,
+                can_send_audios=False,
+                can_send_documents=True,
+                can_send_photos=True,
+                can_send_videos=True,
+                can_send_video_notes=False,
+                can_send_voice_notes=False,
+                can_send_polls=False,
+                can_invite_users=False,
+                can_pin_messages=False,
+                can_change_info=False,
+                can_add_web_page_previews=True,
+            )
+            await context.bot.set_chat_permissions(chat.id, perms)
+            await update.message.reply_text("✅ Permissions restored.")
+        except Exception as e:
+            logger.error(f"Error in er_cmd: {e}")
+            await update.message.reply_text("❌ Failed to restore permissions.")
+
+    async def viewpending_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        try:
+            if not await admin_only(update, context):
+                return
+            pending = await self.db_manager.get_pending_xid_changes()
+            if not pending:
+                await update.message.reply_text("No pending XID changes.")
+                return
+            lines = []
+            for r in pending:
+                tg_id = r.get('tg_id')
+                tg_username = r.get('tg_username') or str(tg_id)
+                cur_x = r.get('x_username') or ''
+                pen = r.get('pending_x') or ''
+                lines.append(f"@{tg_username} ({tg_id}) — current: {cur_x or '-'} → pending: {pen}")
+            await update.message.reply_text("\n".join(lines)[:4000])
+        except Exception as e:
+            logger.error(f"Error in viewpending_cmd: {e}")
+            await update.message.reply_text("❌ Error loading pending changes.")
+
+    async def approve_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        try:
+            if not await admin_only(update, context):
+                return
+            if not context.args:
+                await update.message.reply_text("Usage: /approve <tg_id>")
+                return
+            try:
+                tg_target = int(context.args[0])
+            except Exception:
+                await update.message.reply_text("❌ Provide a valid numeric Telegram ID.")
+                return
+            new_x = await self.db_manager.approve_xid_change(tg_target)
+            if not new_x:
+                await update.message.reply_text("No pending XID change for that user.")
+                return
+            await update.message.reply_text(f"✅ Approved XID change for {tg_target} → {new_x}")
+            try:
+                await safe_send_dm(context.bot, tg_target, f"✅ Your XID change has been approved. New XID: {new_x}")
+            except Exception:
+                pass
+        except Exception as e:
+            logger.error(f"Error in approve_cmd: {e}")
+            await update.message.reply_text("❌ Error approving XID change.")
+
+    async def unapprove_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        try:
+            if not await admin_only(update, context):
+                return
+            if not context.args:
+                await update.message.reply_text("Usage: /unapprove <tg_id>")
+                return
+            try:
+                tg_target = int(context.args[0])
+            except Exception:
+                await update.message.reply_text("❌ Provide a valid numeric Telegram ID.")
+                return
+            denied = await self.db_manager.deny_xid_change(tg_target)
+            if not denied:
+                await update.message.reply_text("No pending XID change for that user.")
+                return
+            await update.message.reply_text(f"✅ Denied XID change for {tg_target} (was: {denied})")
+            try:
+                await safe_send_dm(context.bot, tg_target, f"❌ Your XID change request ({denied}) was denied.")
+            except Exception:
+                pass
+        except Exception as e:
+            logger.error(f"Error in unapprove_cmd: {e}")
+            await update.message.reply_text("❌ Error denying XID change.")
     async def warn_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /warn <@username> [reason] - add a warning, auto-ban at 3."""
         try:

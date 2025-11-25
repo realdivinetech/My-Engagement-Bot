@@ -20,6 +20,8 @@ from ..utils.constants import (
 from math import ceil
 from ..utils.validators import validate_twitter_link, extract_twitter_handle
 from ..utils.formatters import format_drop_message
+from ..utils.admin_check import is_admin
+from ..utils.messaging import safe_send_dm
 
 logger = logging.getLogger(__name__)
 
@@ -334,14 +336,50 @@ class MessageHandlers:
             message = update.message
             chat_id = message.chat_id
             user_id = message.from_user.id
+            tg_username = message.from_user.username or message.from_user.first_name
             
+            # Ignore admin drops entirely (do not record)
+            try:
+                if await is_admin(user_id, chat_id, context):
+                    try:
+                        await message.delete()
+                    except Exception:
+                        pass
+                    return
+            except Exception:
+                # If admin check fails, proceed normally
+                pass
+
             # Extract Twitter handle from link
             twitter_handle = extract_twitter_handle(link)
             
             # Get user data
             user_data = await self.db_manager.get_user_data(chat_id, user_id)
             user_handle = user_data.get('twitter_handle') if user_data else None
-            
+
+            # Anti-scam: if the link's XID is mapped to a different TG account, reject and DM
+            if twitter_handle:
+                try:
+                    mapped_tg_id = await self.db_manager.get_tg_by_xid(twitter_handle)
+                except Exception:
+                    mapped_tg_id = None
+                if mapped_tg_id and int(mapped_tg_id) != int(user_id):
+                    try:
+                        await message.delete()
+                    except Exception:
+                        pass
+                    try:
+                        await safe_send_dm(
+                            context.bot,
+                            user_id,
+                            f"❌ Your drop was removed because X ID @{twitter_handle} is mapped to another account.\nPlease submit an XID change request with /xid @your_handle.",
+                            group_id=chat_id,
+                            mention_username=(f"@{message.from_user.username}" if message.from_user.username else None)
+                        )
+                    except Exception:
+                        pass
+                    return
+
             # Delete original message
             try:
                 await message.delete()
@@ -349,12 +387,19 @@ class MessageHandlers:
                 pass
             
             # Create structured drop message
-            tg_username = message.from_user.username or message.from_user.first_name
-            x_username = twitter_handle or user_handle
+            x_username = user_handle or twitter_handle
             
             # Save drop to database (simple insert, accepted by default)
             drop_id = await self.db_manager.add_drop_simple(chat_id, user_id, tg_username, x_username, link, topic_id)
             
+            # Build drop data for formatting
+            drop_data: Dict[str, Any] = {
+                'user_id': user_id,
+                'username': tg_username,
+                'twitter_handle': x_username,
+                'link': link,
+                'topic_id': topic_id,
+            }
             # Format and send structured message
             formatted_message = format_drop_message(drop_data)
             

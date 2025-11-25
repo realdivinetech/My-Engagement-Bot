@@ -4,6 +4,7 @@ Handles user commands like points, drops, xid, etc.
 """
 
 import logging
+import aiosqlite
 from typing import Dict, Any, Optional
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ContextTypes
@@ -13,6 +14,7 @@ from ..utils.constants import REPUTATION_VALUES
 from ..utils.formatters import format_user_stats, format_leaderboard
 from ..utils.admin_check import admin_only, is_admin
 from ..utils.validators import validate_twitter_handle
+from ..utils.messaging import safe_send_dm
 
 logger = logging.getLogger(__name__)
 
@@ -141,7 +143,7 @@ class UserHandlers:
             await update.message.reply_text("❌ Error loading your drops.")
     
     async def handle_xid(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-        """Handle /xid command - set or view Twitter handle."""
+        """Handle /xid command - set or request change of Twitter handle."""
         try:
             user_id = update.effective_user.id
             chat_id = update.effective_chat.id
@@ -169,7 +171,7 @@ class UserHandlers:
                     )
                 return
             
-            # Set new XID
+            # Set new XID (request approval)
             new_handle = context.args[0].strip()
             
             # Clean up handle format
@@ -183,19 +185,38 @@ class UserHandlers:
                 )
                 return
             
-            # Update user's Twitter handle
-            await self.db_manager.update_user_data(chat_id, user_id, {
-                'twitter_handle': new_handle
-            })
-            
+            await self.db_manager.set_pending_xid(user_id, update.effective_user.username or "", new_handle)
             await update.message.reply_text(
-                f"✅ Twitter handle set to **@{new_handle}**",
+                f"✅ Change request recorded: **@{new_handle}**\nAwaiting admin approval.",
                 parse_mode='Markdown'
             )
+            try:
+                await safe_send_dm(context.bot, user_id, f"📝 Your XID change request has been received: @{new_handle}\nYou'll be notified when approved.")
+            except Exception:
+                pass
             
         except Exception as e:
             logger.error(f"Error in handle_xid: {e}")
-            await update.message.reply_text("❌ Error setting Twitter handle.")
+            await update.message.reply_text("❌ Error recording XID change.")
+
+    async def handle_myxid(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        try:
+            user_id = update.effective_user.id
+            async with aiosqlite.connect(self.db_manager.db_path) as db:
+                async with db.execute("SELECT x_username, pending_x FROM xid_map WHERE tg_id = ?", (user_id,)) as cursor:
+                    row = await cursor.fetchone()
+            if not row:
+                await update.message.reply_text("No XID set. Use /xid @handle to set.")
+                return
+            cur = row[0] or "-"
+            pen = row[1] or ""
+            msg = f"Current XID: {cur}"
+            if pen:
+                msg += f"\nPending: {pen}"
+            await update.message.reply_text(msg)
+        except Exception as e:
+            logger.error(f"Error in handle_myxid: {e}")
+            await update.message.reply_text("❌ Error loading XID.")
     
     async def handle_leaderboard(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /leaderboard command - show top users."""
@@ -353,9 +374,10 @@ Need help? Contact group admins.
                 "• /rules — Engagement rules\n"
                 "• /points — View your reputation points\n"
                 "• /drops — View your recent drops\n"
-                "• /xid @handle — Set your Twitter handle\n"
+                "• /xid @handle — Request XID change (await admin approval)\n"
+                "• /myxid — View current and pending XID\n"
                 "• /leaderboard — View top users\n"
-                "• /getgroupid — Show current chat id\n"
+                "• /commands — Show this list\n"
             )
             keyboard = [[
                 InlineKeyboardButton("📖 Manual", callback_data="show_manual"),
@@ -399,6 +421,7 @@ Need help? Contact group admins.
 • Links must be active and accessible
 • No NSFW, offensive, or inappropriate content
 • No duplicate drops in the same session
+ • Admin drops are ignored and not recorded
 
 **Engagement Requirements:**
 • Like the post genuinely
@@ -423,6 +446,11 @@ Need help? Contact group admins.
 • Pay only through official bot payment methods
 • Contact admins if payment issues occur
 • Refunds only in case of technical errors
+
+**XID Mapping & Anti-Scam:**
+• Drops are deleted if the link’s X ID is mapped to another Telegram account
+• Use `/xid @your_handle` to request an XID change (approved by admins)
+• You’ll receive a DM when the request is processed
 
 **Getting Help:**
 • Use /manual for detailed instructions
