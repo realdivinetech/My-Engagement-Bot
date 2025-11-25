@@ -26,6 +26,7 @@ The engagement bot helps manage X/Twitter engagement sessions in Telegram groups
 ### First Steps
 ```
 /xid @yourtwitter        # Set your Twitter handle
+/commands               # See all available user commands
 /manual                  # Read the user manual
 /rules                   # Understand the rules
 /points                  # Check your current points
@@ -133,8 +134,7 @@ The engagement bot helps manage X/Twitter engagement sessions in Telegram groups
 ### Payment Commands
 ```
 /buydrop                 # Purchase drop permission
-/pendingpayments         # Check payment status
-/paymenthistory          # View payment history
+/appeal                  # Appeal ban (if banned)
 ```
 
 ### Payment Security
@@ -168,8 +168,7 @@ The engagement bot helps manage X/Twitter engagement sessions in Telegram groups
 ```
 /points                  # View your reputation points
 /drops                   # See your recent drops
-/leaderboard            # Compare with other users
-/history                # View your activity history
+/leaderboard             # Compare with other users
 ```
 
 ## Commands Reference
@@ -193,9 +192,9 @@ The engagement bot helps manage X/Twitter engagement sessions in Telegram groups
 
 ### Information Commands
 ```
-/help                  # Get help information
-/status                # Check your current status
-/stats                 # View detailed statistics
+/help                   # Get help information
+/manual                 # Read the user manual
+/rules                  # View group rules
 ```
 
 ## Tips for Success
