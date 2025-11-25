@@ -173,6 +173,8 @@ class EngagementBot:
             self.application.add_handler(CommandHandler("stopsignout", self.handlers['session'].cmd_stopsignout))
             # Defaulter management
             self.application.add_handler(CommandHandler("warndefaulters", self.handlers['admin'].warndefaulters_cmd))
+            # Renamed: /kickdefaulters -> /baddefaulters (baddefaulters is primary, keep old name as alias)
+            self.application.add_handler(CommandHandler("baddefaulters", self.handlers['admin'].kickdefaulters_cmd))
             self.application.add_handler(CommandHandler("kickdefaulters", self.handlers['admin'].kickdefaulters_cmd))
             self.application.add_handler(CommandHandler("confirmkick", self.handlers['admin'].confirm_kick_cmd))
             # Warning system

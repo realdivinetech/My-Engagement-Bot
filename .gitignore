@@ -8,6 +8,14 @@ venv/
 env/
 .venv/
 
+
+# Ignore Python bytecode
+__pycache__/
+*.pyc
+*.pyo
+*$py.class
+
+
 # Distribution / packaging
 build/
 develop-eggs/
