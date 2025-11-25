@@ -11,7 +11,7 @@ from telegram.ext import Application, CommandHandler, MessageHandler, CallbackQu
 from telegram.warnings import PTBUserWarning
 
 # Import configuration from config.py (single source of truth)
-from config import BOT_TOKEN, DATABASE_PATH, WEBHOOK_URL, WEBHOOK_PORT, validate_config, ADMIN_IDS
+from config import BOT_TOKEN, DATABASE_PATH, WEBHOOK_URL, WEBHOOK_PORT, validate_config, ADMIN_IDS, ENABLE_PAYMENTS
 
 # Import all handlers and services
 from bot.database.db_manager import DatabaseManager
@@ -300,6 +300,21 @@ def run():
         # Run async initialization (db init, payment config, handlers setup)
         loop.run_until_complete(bot.initialize())
         bot.setup_handlers()
+
+        # Start aiohttp webhook server in background thread if payments enabled
+        try:
+            if ENABLE_PAYMENTS:
+                from aiohttp import web
+                from bot.server.webhook_server import create_webhook_app
+                def _start_web_server(app):
+                    web.run_app(app, host="0.0.0.0", port=WEBHOOK_PORT)
+                app = create_webhook_app(bot.payment_service)
+                import threading
+                t = threading.Thread(target=_start_web_server, args=(app,), daemon=True)
+                t.start()
+                logger.info(f"Payment webhook server started on port {WEBHOOK_PORT}")
+        except Exception as e:
+            logger.error(f"Failed to start payment webhook server: {e}")
 
         logger.info("Starting bot polling...")
         # Call the synchronous convenience method which manages its own loop.
