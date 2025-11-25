@@ -5,6 +5,8 @@ Heleket payment gateway integration.
 
 import aiohttp
 import logging
+import json
+from json import JSONDecodeError
 from typing import Dict, Optional
 from .base_gateway import PaymentGateway
 
@@ -64,11 +66,12 @@ class HeleketGateway(PaymentGateway):
                                     continue
                                 return {"error": f"HTTP {response.status}"}
 
+                            # Read raw text first, then attempt JSON parse so we never read body twice
+                            raw = await response.text()
                             try:
-                                result = await response.json()
-                            except Exception:
-                                text = await response.text()
-                                logger.error(f"Heleket invalid JSON response: {text}")
+                                result = json.loads(raw)
+                            except JSONDecodeError:
+                                logger.error(f"Heleket invalid JSON response: {raw}")
                                 return {"error": "Invalid JSON from gateway"}
 
                             return {
@@ -129,8 +132,11 @@ class HeleketGateway(PaymentGateway):
                                     return "failed"
                                 else:
                                     return "pending"
-                            elif status in {"fail", "system_fail", "refund_fail", "refund_process", "locked"}:
+                            elif status in {"fail", "system_fail", "refund_fail", "locked"}:
                                 return "failed"
+                            elif status == "refund_process":
+                                # Active refund flow — treat as pending while it completes
+                                return "pending"
                             elif status == "cancel" or is_final:
                                 # Condition to distinguish expired or cancelled if possible
                                 # Use cancelled if status is cancel, else expired if is_final True

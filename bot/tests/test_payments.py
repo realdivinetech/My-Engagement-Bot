@@ -26,7 +26,7 @@ class TestPaymentService:
         return AsyncMock(spec=CryptomusGateway)
     
     @pytest.fixture
-    def mock_helket(self):
+    def mock_heleket(self):
         """Create mock Heleket gateway."""
         return AsyncMock(spec=HeleketGateway)
     
@@ -179,7 +179,7 @@ class TestHeleketGateway:
     """Test cases for HeleketGateway."""
     
     @pytest.fixture
-    def helket_gateway(self):
+    def heleket_gateway(self):
         """Create HeleketGateway instance."""
         return HeleketGateway(
             api_key='test_api_key',
@@ -187,7 +187,7 @@ class TestHeleketGateway:
         )
     
     @pytest.mark.asyncio
-    async def test_create_payment_success(self, helket_gateway):
+    async def test_create_payment_success(self, heleket_gateway):
         """Test successful payment creation with Heleket."""
         # Arrange
         payment_data = {
@@ -209,7 +209,7 @@ class TestHeleketGateway:
             mock_post.return_value.__aenter__.return_value.status = 200
             
             # Act
-            result = await helket_gateway.create_payment(payment_data)
+            result = await heleket_gateway.create_payment(payment_data)
             
             # Assert
             assert result['success'] is True

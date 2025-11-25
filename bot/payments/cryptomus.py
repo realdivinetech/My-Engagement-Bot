@@ -68,42 +68,41 @@ class CryptomusGateway(PaymentGateway):
             
             timeout = aiohttp.ClientTimeout(total=10)
             async with aiohttp.ClientSession(timeout=timeout) as session:
-                # simple retry loop
-                for attempt in range(2):
-                    try:
-                        async with session.post(
-                            f"{self.base_url}/payment",
-                            json=data,
-                            headers=headers
-                        ) as response:
-                            if response.status != 200:
-                                text = await response.text()
-                                logger.error(f"Cryptomus non-200 response: {response.status} - {text}")
-                                if attempt == 0:
-                                    continue
-                                return {"error": f"HTTP {response.status}"}
+                # Do a single POST for invoice creation. Add an Idempotency-Key header derived
+                # from the order_id so repeated requests from callers (retries) are idempotent
+                # on the gateway side when supported.
+                headers["Idempotency-Key"] = str(order_id)
 
-                            try:
-                                result = await response.json()
-                            except Exception:
-                                text = await response.text()
-                                logger.error(f"Cryptomus invalid JSON response: {text}")
-                                return {"error": "Invalid JSON from gateway"}
+                try:
+                    async with session.post(
+                        f"{self.base_url}/payment",
+                        json=data,
+                        headers=headers
+                    ) as response:
+                        if response.status != 200:
+                            text = await response.text()
+                            logger.error(f"Cryptomus non-200 response: {response.status} - {text}")
+                            return {"error": f"HTTP {response.status}"}
 
-                            if result.get("state") == 0:
-                                return {
-                                    "invoice_id": result["result"]["uuid"],
-                                    "payment_url": result["result"]["url"],
-                                    "status": "pending"
-                                }
-                            else:
-                                logger.error(f"Cryptomus invoice creation failed: {result}")
-                                return {"error": result.get("message", "Unknown error")}
-                    except aiohttp.ClientError as e:
-                        logger.warning(f"Cryptomus request failed (attempt {attempt+1}): {e}")
-                        if attempt == 0:
-                            continue
-                        return {"error": str(e)}
+                        try:
+                            result = await response.json()
+                        except Exception:
+                            text = await response.text()
+                            logger.error(f"Cryptomus invalid JSON response: {text}")
+                            return {"error": "Invalid JSON from gateway"}
+
+                        if result.get("state") == 0:
+                            return {
+                                "invoice_id": result["result"]["uuid"],
+                                "payment_url": result["result"]["url"],
+                                "status": "pending"
+                            }
+                        else:
+                            logger.error(f"Cryptomus invoice creation failed: {result}")
+                            return {"error": result.get("message", "Unknown error")}
+                except aiohttp.ClientError as e:
+                    logger.warning(f"Cryptomus request failed: {e}")
+                    return {"error": str(e)}
         
         except Exception as e:
             logger.error(f"Cryptomus API error: {e}")
