@@ -154,6 +154,8 @@ class CallbackHandlers:
                 if not gid:
                     await query.answer("No group selected.")
                     return
+                context.user_data.pop('awaiting_ban_days', None)
+                context.user_data.pop('awaiting_autocheck', None)
                 title = (await self.db_manager.get_group(gid) or {}).get('title') or str(gid)
                 keyboard = [
                     [InlineKeyboardButton("📊 Group Stats", callback_data="admin_stats"), InlineKeyboardButton("🎯 Topics", callback_data="admin_topics")],
@@ -239,6 +241,8 @@ Select an option to manage payments:
                     parse_mode='Markdown'
                 )
             elif callback_data == 'admin_sessions':
+                context.user_data.pop('awaiting_ban_days', None)
+                context.user_data.pop('awaiting_autocheck', None)
                 keyboard = [
                     [InlineKeyboardButton("📊 Summary", callback_data="session_summary"), InlineKeyboardButton("🧾 Audit", callback_data="session_audit")],
                     [InlineKeyboardButton("📜 Droplist", callback_data="session_droplist"), InlineKeyboardButton("❌ Defaulters", callback_data="session_defaulters")],
@@ -284,9 +288,33 @@ Select an option to manage bans:
         try:
             query = update.callback_query
             chat_id = context.user_data.get('target_group') or update.effective_chat.id
+            if callback_data not in ('session_bandefaulters', 'session_autocheck'):
+                context.user_data.pop('awaiting_ban_days', None)
+                context.user_data.pop('awaiting_autocheck', None)
 
-            if callback_data == 'session_summary':
-                # Render summary similar to admin_handlers
+            if callback_data == 'start_session':
+                topic_id = getattr(update.effective_message, 'message_thread_id', None)
+                success = await self.session_service.start_session(chat_id, update.effective_user.id, topic_id)
+                if success:
+                    await query.edit_message_text(
+                        "✅ **Session Started**\n\nUsers can now drop their links!",
+                        parse_mode='Markdown'
+                    )
+                else:
+                    await query.answer("❌ Failed to start session.")
+
+            elif callback_data == 'end_session':
+                topic_id = getattr(update.effective_message, 'message_thread_id', None)
+                success = await self.session_service.end_session(chat_id, update.effective_user.id, topic_id)
+                if success:
+                    await query.edit_message_text(
+                        "🔚 **Session Ended**\n\nNo more drops accepted.",
+                        parse_mode='Markdown'
+                    )
+                else:
+                    await query.answer("❌ Failed to end session.")
+
+            elif callback_data == 'session_summary':
                 session = await self.session_service.get_active_session(chat_id)
                 if not session:
                     if hasattr(self.db_manager, 'get_last_concluded_session_obj'):
