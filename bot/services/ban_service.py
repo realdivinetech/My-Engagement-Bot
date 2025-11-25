@@ -6,7 +6,7 @@ Orchestrates ban workflow and payment processing.
 
 import logging
 from typing import Dict, Any, Optional, List
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from telegram import Bot
 
 from ..database.db_manager import DatabaseManager
@@ -25,14 +25,40 @@ class BanService:
         self.payment_service = PaymentService(db_manager)
         self.notification_service = NotificationService(db_manager)
     
-    async def execute_ban(self, bot: Bot, chat_id: int, user_id: int, admin_id: int, 
+    async def execute_ban(self, bot: Bot, chat_id: int, user_id: int, admin_id: int,
                          reason: str, duration_days: Optional[int] = None) -> Dict[str, Any]:
-        """Execute complete ban workflow."""
+        """Execute complete ban workflow.
+
+        Breaking change: `duration_days` is in days (int) — callers must pass days, not hours.
+
+        Args:
+            bot: Telegram `Bot` instance.
+            chat_id: Target chat id.
+            user_id: Target user id.
+            admin_id: Admin who initiated the ban (may be None for system).
+            reason: Reason string for ban record.
+            duration_days: Optional number of days for a temporary ban (1-366).
+
+        Notes:
+        - The function validates `duration_days` (converted to a "{N}d" string) via
+          `validate_ban_duration` to enforce allowed ranges (Telegram bounds: minimum ~30s, maximum 366 days).
+        - Any computed expiry times are UTC-aware datetimes before being stored or converted to timestamps.
+        """
         try:
             # Calculate expiry if temporary ban
             expires_at = None
-            if duration_days:
-                expires_at = datetime.now() + timedelta(days=duration_days)
+            if duration_days is not None:
+                # Validate duration (use validator which accepts formats like '7d')
+                try:
+                    dur_str = f"{int(duration_days)}d"
+                except Exception:
+                    raise ValueError("duration_days must be an integer number of days")
+
+                if not validate_ban_duration(dur_str):
+                    raise ValueError("Invalid duration_days; must be between 1 and 366 days")
+
+                # Use aware UTC datetime
+                expires_at = datetime.now(timezone.utc) + timedelta(days=int(duration_days))
             
             # Create ban record
             ban_data = {
@@ -311,7 +337,7 @@ class BanService:
             invite_link = await bot.create_chat_invite_link(
                 chat_id,
                 member_limit=1,
-                expire_date=int((datetime.now() + timedelta(hours=24)).timestamp())
+                expire_date=int((datetime.now(timezone.utc) + timedelta(hours=24)).timestamp())
             )
             return invite_link.invite_link
         except Exception as e:

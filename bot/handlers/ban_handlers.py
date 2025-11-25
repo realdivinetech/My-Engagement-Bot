@@ -267,8 +267,7 @@ After payment, you'll be automatically unbanned and receive a group invite link.
             # Calculate expiry if temporary ban
             expires_at = None
             if duration_days:
-                expires_at = datetime.now() + timedelta(days=duration_days)
-            
+                until_ts = int((datetime.now() + timedelta(days=duration_days)).timestamp())            
             # Create ban record
             ban_data = {
                 'chat_id': chat_id,
@@ -708,9 +707,12 @@ After payment, you'll be automatically unbanned and receive a group invite link.
                         days = int(raw)
                     if 1 <= days <= 365:
                         duration_days = days
+                    else:
+                        await update.message.reply_text("❌ Invalid duration. Use days (1-365) or omit for permanent ban.")
+                        return
                 except Exception:
-                    duration_days = None
-
+                    await update.message.reply_text("❌ Invalid duration format. Use days (1-365), e.g. `7` or `7d`, or omit for permanent ban.")
+                    return
             chat = update.effective_chat
             chat_id = chat.id
 
