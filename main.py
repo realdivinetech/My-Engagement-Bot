@@ -29,6 +29,7 @@ from bot.handlers.payment_config_handlers import (
     GATEWAY_SELECT, CRYPTOMUS_API_KEY, CRYPTOMUS_MERCHANT_ID, CRYPTOMUS_TEST_MODE,
     HELEKET_API_KEY, HELEKET_SHOP_ID, HELEKET_TEST_MODE
 )
+# Defaulter commands are implemented in modular handlers (BanHandlers)
 
 # Configure logging
 logging.basicConfig(
@@ -173,9 +174,10 @@ class EngagementBot:
             self.application.add_handler(CommandHandler("stopsignout", self.handlers['session'].cmd_stopsignout))
             # Defaulter management
             self.application.add_handler(CommandHandler("warndefaulters", self.handlers['admin'].warndefaulters_cmd))
-            # Renamed: /kickdefaulters -> /baddefaulters (baddefaulters is primary, keep old name as alias)
-            self.application.add_handler(CommandHandler("baddefaulters", self.handlers['admin'].kickdefaulters_cmd))
-            self.application.add_handler(CommandHandler("kickdefaulters", self.handlers['admin'].kickdefaulters_cmd))
+
+            # Defaulter commands implemented in BanHandlers (admin-only)
+            self.application.add_handler(CommandHandler("mutedefaulters", self.handlers['ban'].mutedefaulters_cmd))
+            self.application.add_handler(CommandHandler("bandefaulters", self.handlers['ban'].bandefaulters_cmd))
             self.application.add_handler(CommandHandler("confirmkick", self.handlers['admin'].confirm_kick_cmd))
             # Warning system
             self.application.add_handler(CommandHandler("warn", self.handlers['admin'].warn_cmd))
@@ -184,6 +186,9 @@ class EngagementBot:
             # Ban commands
             self.application.add_handler(CommandHandler("ban", self.handlers['ban'].ban_user))
             self.application.add_handler(CommandHandler("unban", self.handlers['ban'].unban_user))
+            # Mute commands (temporary restriction)
+            self.application.add_handler(CommandHandler("mute", self.handlers['ban'].mute_user))
+            self.application.add_handler(CommandHandler("unmute", self.handlers['ban'].unmute_user))
             self.application.add_handler(CommandHandler("appeal", self.handlers['ban'].handle_ban_appeal))
             
             # Payment commands
@@ -191,15 +196,12 @@ class EngagementBot:
             self.application.add_handler(CommandHandler("checkpayment", self.handlers['payment'].check_payment_status))
             
             # Message handlers
-                # Inline warning removal callback (admin-only)
-                self.application.add_handler(CallbackQueryHandler(self.handlers['admin'].removewarn_callback, pattern=r"^removewarn:\d+$"))
-                # General callback handler (fallback)
-                self.application.add_handler(CallbackQueryHandler(self.handlers['callback'].handle_callback))
-                MessageHandler(filters.TEXT & ~filters.COMMAND, self.handlers['message'].handle_message)
-            )
-            
-            # Callback query handler
+            # Inline warning removal callback (admin-only)
+            self.application.add_handler(CallbackQueryHandler(self.handlers['admin'].removewarn_callback, pattern=r"^removewarn:\d+$"))
+            # General callback handler (fallback)
             self.application.add_handler(CallbackQueryHandler(self.handlers['callback'].handle_callback))
+            # Text message handler
+            self.application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, self.handlers['message'].handle_message))
             
             logger.info("All handlers registered successfully")
             

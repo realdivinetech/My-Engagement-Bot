@@ -26,13 +26,13 @@ class BanService:
         self.notification_service = NotificationService(db_manager)
     
     async def execute_ban(self, bot: Bot, chat_id: int, user_id: int, admin_id: int, 
-                         reason: str, duration_hours: Optional[int] = None) -> Dict[str, Any]:
+                         reason: str, duration_days: Optional[int] = None) -> Dict[str, Any]:
         """Execute complete ban workflow."""
         try:
             # Calculate expiry if temporary ban
             expires_at = None
-            if duration_hours:
-                expires_at = datetime.now() + timedelta(hours=duration_hours)
+            if duration_days:
+                expires_at = datetime.now() + timedelta(days=duration_days)
             
             # Create ban record
             ban_data = {
@@ -61,7 +61,7 @@ class BanService:
                 chat_id, admin_id, 'ban', {
                     'target_user_id': user_id,
                     'reason': reason,
-                    'duration_hours': duration_hours,
+                    'duration_days': duration_days,
                     'ban_id': ban_id
                 }
             )

@@ -6,7 +6,7 @@ Handles ban management and payment workflows.
 import logging
 from typing import Dict, Any, Optional
 from datetime import datetime, timedelta
-from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup, ChatMember
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup, ChatMember, ChatPermissions
 from telegram.ext import ContextTypes
 from ..database.db_manager import DatabaseManager
 from ..payments.payment_service import PaymentService
@@ -34,10 +34,10 @@ class BanHandlers:
             
             if len(context.args) < 1:
                 await update.message.reply_text(
-                    "Usage: `/ban @username [reason] [duration_hours]`\n\n"
+                    "Usage: `/ban @username [reason] [days]`\n\n"
                     "Examples:\n"
-                    "• `/ban @user spam` - Permanent ban for spam\n"
-                    "• `/ban @user fake_engagement 24` - 24-hour ban\n"
+                    "• `/ban @user spam` - Permanent ban for spam (requires payment to unban)\n"
+                    "• `/ban @user fake_engagement 7` - 7-day temporary ban\n"
                     "• `/ban @user` - Permanent ban (no reason)",
                     parse_mode='Markdown'
                 )
@@ -46,15 +46,24 @@ class BanHandlers:
             # Parse arguments
             username = context.args[0].replace('@', '')
             reason = context.args[1] if len(context.args) > 1 else 'violation'
-            duration_hours = None
-            
+            duration_days = None
+
             if len(context.args) > 2:
+                # Accept either an integer number of days, or a value like '7d'
+                raw = str(context.args[2]).strip().lower()
                 try:
-                    duration_hours = int(context.args[2])
-                    if not validate_ban_duration(duration_hours):
+                    if raw.endswith('d'):
+                        days = int(raw[:-1])
+                    else:
+                        days = int(raw)
+
+                    # Validate days range 1-365
+                    if not (1 <= days <= 365):
                         raise ValueError("Invalid duration")
-                except ValueError:
-                    await update.message.reply_text("❌ Invalid duration. Use hours (1-8760).")
+
+                    duration_days = days
+                except Exception:
+                    await update.message.reply_text("❌ Invalid duration. Use days (1-365), e.g. `7` or `7d`.")
                     return
             
             chat_id = update.effective_chat.id
@@ -76,11 +85,11 @@ class BanHandlers:
             
             # Execute ban
             success = await self._execute_ban(
-                chat_id, user_id, admin_id, reason, duration_hours, context
+                chat_id, user_id, admin_id, reason, duration_days, context
             )
             
             if success:
-                duration_text = f" for {duration_hours} hours" if duration_hours else " permanently"
+                duration_text = f" for {duration_days} days" if duration_days else " permanently"
                 await update.message.reply_text(
                     f"✅ User @{username} has been banned{duration_text}.\n"
                     f"Reason: {reason}",
@@ -251,14 +260,14 @@ After payment, you'll be automatically unbanned and receive a group invite link.
             logger.error(f"Error in process_fine_payment: {e}")
             await update.callback_query.answer("❌ Error creating payment.")
     
-    async def _execute_ban(self, chat_id: int, user_id: int, admin_id: int, reason: str, 
-                          duration_hours: Optional[int], context: ContextTypes.DEFAULT_TYPE) -> bool:
+    async def _execute_ban(self, chat_id: int, user_id: int, admin_id: int, reason: str,
+                          duration_days: Optional[int], context: ContextTypes.DEFAULT_TYPE) -> bool:
         """Execute the ban process."""
         try:
             # Calculate expiry if temporary ban
             expires_at = None
-            if duration_hours:
-                expires_at = datetime.now() + timedelta(hours=duration_hours)
+            if duration_days:
+                expires_at = datetime.now() + timedelta(days=duration_days)
             
             # Create ban record
             ban_data = {
@@ -277,10 +286,10 @@ After payment, you'll be automatically unbanned and receive a group invite link.
                 await context.bot.ban_chat_member(chat_id, user_id)
                 
                 # If temporary ban, schedule unban
-                if duration_hours:
+                if duration_days:
                     context.job_queue.run_once(
                         self._auto_unban,
-                        when=duration_hours * 3600,  # Convert to seconds
+                        when=duration_days * 24 * 3600,
                         data={'chat_id': chat_id, 'user_id': user_id, 'ban_id': ban_id}
                     )
                     
@@ -434,6 +443,151 @@ After payment, you'll be automatically unbanned and receive a group invite link.
             
         except Exception as e:
             logger.error(f"Error in auto unban: {e}")
+
+    async def mute_user(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle /mute command. Temporarily restrict a user from sending messages for N days."""
+        try:
+            if not await self._is_admin(update, context):
+                await update.message.reply_text("❌ Admin access required.")
+                return
+
+            if len(context.args) < 2:
+                await update.message.reply_text(
+                    "Usage: `/mute @username [days]`")
+                return
+
+            username = context.args[0].replace('@', '')
+            raw = str(context.args[1]).strip().lower()
+            try:
+                if raw.endswith('d'):
+                    days = int(raw[:-1])
+                else:
+                    days = int(raw)
+                if not (1 <= days <= 365):
+                    raise ValueError()
+            except Exception:
+                await update.message.reply_text("❌ Invalid duration. Use days (1-365), e.g. `7` or `7d`.")
+                return
+
+            chat_id = update.effective_chat.id
+            admin_id = update.effective_user.id
+
+            user_data = await self.db_manager.find_user_by_username(chat_id, username)
+            if not user_data:
+                await update.message.reply_text(f"❌ User @{username} not found in database.")
+                return
+
+            user_id = user_data['user_id']
+
+            success = await self._execute_mute(chat_id, user_id, admin_id, days, context)
+
+            if success:
+                await update.message.reply_text(f"✅ User @{username} muted for {days} days.")
+            else:
+                await update.message.reply_text("❌ Failed to mute user.")
+
+        except Exception as e:
+            logger.error(f"Error in mute_user: {e}")
+            await update.message.reply_text("❌ Error processing mute command.")
+
+    async def unmute_user(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle /unmute command to lift restrictions immediately."""
+        try:
+            if not await self._is_admin(update, context):
+                await update.message.reply_text("❌ Admin access required.")
+                return
+
+            if len(context.args) < 1:
+                await update.message.reply_text("Usage: `/unmute @username`")
+                return
+
+            username = context.args[0].replace('@', '')
+            chat_id = update.effective_chat.id
+            admin_id = update.effective_user.id
+
+            user_data = await self.db_manager.find_user_by_username(chat_id, username)
+            if not user_data:
+                await update.message.reply_text(f"❌ User @{username} not found.")
+                return
+
+            user_id = user_data['user_id']
+
+            success = await self._execute_unmute(chat_id, user_id, admin_id, context)
+
+            if success:
+                await update.message.reply_text(f"✅ User @{username} has been unmuted.")
+            else:
+                await update.message.reply_text("❌ Failed to unmute user.")
+
+        except Exception as e:
+            logger.error(f"Error in unmute_user: {e}")
+            await update.message.reply_text("❌ Error processing unmute command.")
+
+    async def _execute_mute(self, chat_id: int, user_id: int, admin_id: int, duration_days: int, context: ContextTypes.DEFAULT_TYPE) -> bool:
+        """Apply mute (restrict sending messages) for the specified number of days."""
+        try:
+            expires_at = datetime.now() + timedelta(days=duration_days)
+
+            until_ts = int((datetime.now() + timedelta(days=duration_days)).timestamp())
+
+            perms = ChatPermissions(
+                can_send_messages=False,
+                can_send_media_messages=False,
+                can_send_other_messages=False,
+                can_add_web_page_previews=False
+            )
+
+            try:
+                await context.bot.restrict_chat_member(chat_id, user_id, permissions=perms, until_date=until_ts)
+
+                # Optionally schedule an unmute job to ensure cleanup/notifications
+                context.job_queue.run_once(
+                    self._auto_unmute,
+                    when=duration_days * 24 * 3600,
+                    data={'chat_id': chat_id, 'user_id': user_id}
+                )
+            except Exception as e:
+                logger.error(f"Error muting user: {e}")
+                return False
+
+            return True
+
+        except Exception as e:
+            logger.error(f"Error in _execute_mute: {e}")
+            return False
+
+    async def _execute_unmute(self, chat_id: int, user_id: int, admin_id: Optional[int], context: ContextTypes.DEFAULT_TYPE) -> bool:
+        """Lift mute restrictions for a user."""
+        try:
+            perms = ChatPermissions(
+                can_send_messages=True,
+                can_send_media_messages=True,
+                can_send_other_messages=True,
+                can_add_web_page_previews=True
+            )
+            try:
+                await context.bot.restrict_chat_member(chat_id, user_id, permissions=perms)
+            except Exception as e:
+                logger.error(f"Error unmuting user: {e}")
+                return False
+
+            return True
+
+        except Exception as e:
+            logger.error(f"Error in _execute_unmute: {e}")
+            return False
+
+    async def _auto_unmute(self, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Automatically unmute user after temporary mute expires."""
+        try:
+            job_data = context.job.data
+            chat_id = job_data['chat_id']
+            user_id = job_data['user_id']
+
+            await self._execute_unmute(chat_id, user_id, None, context)
+
+        except Exception as e:
+            logger.error(f"Error in auto unmute: {e}")
     
     async def _is_admin(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
         """Check if user is admin."""
@@ -445,3 +599,169 @@ After payment, you'll be automatically unbanned and receive a group invite link.
             return chat_member.status in ['administrator', 'creator']
         except Exception:
             return False
+
+    async def mutedefaulters_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Admin command: restrict defaulters (mute) for N days based on last concluded session."""
+        try:
+            if not await self._is_admin(update, context):
+                await update.message.reply_text("❌ Admin access required.")
+                return
+
+            if not context.args:
+                await update.message.reply_text("Usage: /mutedefaulters <days> (e.g., 7 or 7d)")
+                return
+
+            raw = str(context.args[0]).strip().lower()
+            try:
+                if raw.endswith('d'):
+                    days = int(raw[:-1])
+                else:
+                    days = int(raw)
+                if days <= 0 or days > 365:
+                    raise ValueError()
+            except Exception:
+                await update.message.reply_text("❌ Invalid duration. Use days (1-365), e.g. `7` or `7d`.")
+                return
+
+            chat = update.effective_chat
+            chat_id = chat.id
+
+            # Get last concluded session
+            session_obj = await self.db_manager.get_last_concluded_session_obj(chat_id)
+            if not session_obj:
+                await update.message.reply_text("⚠️ No concluded session to identify defaulters.")
+                return
+
+            session_id = session_obj.id
+
+            droppers = await self.db_manager.get_all_droppers(session_id, chat_id)
+            done = await self.db_manager.get_session_signouts(session_id, chat_id)
+            done_ids = {row['tg_id'] if isinstance(row, dict) else row[0] for row in done}
+            droppers_ids = set(droppers)
+            defaulters = droppers_ids - done_ids
+
+            if not defaulters:
+                await update.message.reply_text("✅ No defaulters found in the last concluded session.")
+                return
+
+            restricted_count = 0
+            failed_count = 0
+
+            for tg_id in defaulters:
+                # Skip admins
+                try:
+                    from ..utils.admin_check import is_admin
+                    if await is_admin(tg_id, chat_id, context):
+                        continue
+                except Exception:
+                    pass
+
+                try:
+                    member = await context.bot.get_chat_member(chat_id, tg_id)
+                    if member.status in ("left", "kicked"):
+                        continue
+
+                    ok = await self._execute_mute(chat_id, tg_id, update.effective_user.id, days, context)
+                    if ok:
+                        restricted_count += 1
+                        # safe DM
+                        try:
+                            await context.bot.send_message(
+                                chat_id=tg_id,
+                                text=f"🚫 You have been restricted in the group *{chat.title}* for {days} day(s) for being a defaulter.",
+                                parse_mode='Markdown'
+                            )
+                        except Exception:
+                            pass
+                    else:
+                        failed_count += 1
+
+                except Exception as e:
+                    # user not found or other issue
+                    failed_count += 1
+
+            msg = f"✅ Restricted {restricted_count} defaulter(s) for {days} day(s)."
+            if failed_count:
+                msg += f" ⚠️ Failed to restrict {failed_count} (likely left or bot lacks permission)."
+
+            await update.message.reply_text(msg)
+
+        except Exception as e:
+            logger.error(f"Error in mutedefaulters_cmd: {e}")
+            await update.message.reply_text("❌ Error processing mutedefaulters command.")
+
+    async def bandefaulters_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Admin command: ban/kick defaulters permanently (or use days for temp bans)."""
+        try:
+            if not await self._is_admin(update, context):
+                await update.message.reply_text("❌ Admin access required.")
+                return
+
+            # Optional days arg: if provided and integer, perform temp ban for N days
+            duration_days = None
+            if context.args:
+                raw = str(context.args[0]).strip().lower()
+                try:
+                    if raw.endswith('d'):
+                        days = int(raw[:-1])
+                    else:
+                        days = int(raw)
+                    if 1 <= days <= 365:
+                        duration_days = days
+                except Exception:
+                    duration_days = None
+
+            chat = update.effective_chat
+            chat_id = chat.id
+
+            session_obj = await self.db_manager.get_last_concluded_session_obj(chat_id)
+            if not session_obj:
+                await update.message.reply_text("⚠️ No concluded session to identify defaulters.")
+                return
+
+            session_id = session_obj.id
+
+            droppers = await self.db_manager.get_all_droppers(session_id, chat_id)
+            done = await self.db_manager.get_session_signouts(session_id, chat_id)
+            done_ids = {row['tg_id'] if isinstance(row, dict) else row[0] for row in done}
+            droppers_ids = set(droppers)
+            defaulters = droppers_ids - done_ids
+
+            if not defaulters:
+                await update.message.reply_text("✅ No defaulters found in the last concluded session.")
+                return
+
+            kicked_count = 0
+            failed_count = 0
+
+            for tg_id in defaulters:
+                try:
+                    member = await context.bot.get_chat_member(chat_id, tg_id)
+                    if member.status in ("administrator", "creator"):
+                        continue
+
+                    success = await self._execute_ban(chat_id, tg_id, update.effective_user.id, 'defaulter', duration_days, context)
+                    if success:
+                        kicked_count += 1
+                        try:
+                            await context.bot.send_message(
+                                chat_id=tg_id,
+                                text=f"🚫 You’ve been removed from {chat.title} for being a defaulter. Contact an admin if this was a mistake.",
+                            )
+                        except Exception:
+                            pass
+                    else:
+                        failed_count += 1
+
+                except Exception as e:
+                    failed_count += 1
+
+            msg = f"✅ Kicked {kicked_count} defaulter(s)."
+            if failed_count:
+                msg += f" ⚠️ Failed to kick {failed_count} (possibly already left or insufficient bot rights)."
+
+            await update.message.reply_text(msg)
+
+        except Exception as e:
+            logger.error(f"Error in bandefaulters_cmd: {e}")
+            await update.message.reply_text("❌ Error processing bandefaulters command.")
