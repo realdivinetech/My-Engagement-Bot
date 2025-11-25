@@ -51,6 +51,8 @@ PAYMENT_EXPIRED = "expired"
 # Gateway constants
 GATEWAY_CRYPTOMUS = "cryptomus"
 GATEWAY_HELEKET = "heleket"
+# Backwards-compatible alias for the old misspelling
+GATEWAY_HELKET = GATEWAY_HELEKET
 
 # Reputation constants and scoring
 # Small set of canonical reputation keys (other modules should reference these keys)
