@@ -68,7 +68,6 @@ def validate_telegram_username(username: str) -> bool:
             u = u[1:]
         if len(u) < 5 or len(u) > 32:
             return False
-        import re
         return re.fullmatch(r"[A-Za-z0-9_]+", u) is not None
     except Exception:
         return False
