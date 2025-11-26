@@ -278,41 +278,48 @@ class UserHandlers:
 **Current Mode:** {group_mode.title()}
 
 **Basic Commands:**
-• /points - View your reputation points
-• /drops - See your recent drops
-• /xid @handle - Set your Twitter handle
-• /rules - View engagement rules
+• /points — View your reputation points
+• /drops — See your recent drops
+• /xid @handle — Set or change your X/Twitter handle
+• /changexid @handle — Alias to request XID change
+• /rules — Engagement rules
 
 **How to Engage:**
 """
             
-            if group_mode == 'session':
+            if str(group_mode) == 'session':
                 manual_text += """
-**Session Mode:**
+**Session Mode (Default):**
 1. Wait for admin to start a session
 2. Drop your X/Twitter link when session is active
-3. Engage with others' content (like, retweet, comment)
-4. Sign out in the designated signout topic when done
-5. Earn points based on your engagement quality
+3. Drops are blocked during signout periods
+4. Each group sets a limit on drops per session (`/setmaxdrops`)
+5. Duplicate drops (same tweet/status) and links with tracking parameters are removed
+6. If your registered XID differs from the link’s handle, your drop is removed — use `/xid` or `/changexid`
+7. Engage with others’ content (like, retweet, comment)
+8. Sign out in the designated signout topic when done
 
-**Session Commands:**
-• Drop format: Just paste your X/Twitter link
-• Signout: Type "Done" in signout topic
+**Session Tips:**
+• Drop only when a session is active
+• Admin drops are ignored and not recorded
+• Use clean links without tracking parameters
 """
             
-            elif group_mode in ['20links', '30links']:
-                reactions_needed = 20 if group_mode == '20links' else 30
+            elif isinstance(group_mode, str) and (group_mode.startswith('links') or ':' in str(group_mode)):
+                try:
+                    parts = str(group_mode).split(':')
+                    reactions_needed = int(parts[1]) if len(parts) > 1 else 20
+                except Exception:
+                    reactions_needed = 20
                 manual_text += f"""
-**Reaction Mode ({reactions_needed} reactions):**
-1. Engage with {reactions_needed} posts since your last drop
-2. React with emojis to show engagement
-3. Once you have enough reactions, you can drop your link
-4. Bot will automatically track your engagement
+**Links Mode ({reactions_needed} reactions):**
+1. Gather {reactions_needed} reactions before dropping
+2. Bot deletes your original link and resends a structured post after validation
+3. Reaction requirements can be changed by admins per topic/group
 
 **Engagement Rules:**
-• React to posts with genuine engagement
-• No spam reactions or fake engagement
-• Quality over quantity - meaningful interactions count more
+• React genuinely — no spam reactions
+• Quality over quantity — meaningful interactions count more
 """
             
             elif group_mode == 'paid':
