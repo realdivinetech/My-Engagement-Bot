@@ -375,9 +375,15 @@ Need help? Contact group admins.
                 "• /points — View your reputation points\n"
                 "• /drops — View your recent drops\n"
                 "• /xid @handle — Request XID change (await admin approval)\n"
+                "• /changexid @handle — Alias to request XID change\n"
                 "• /myxid — View current and pending XID\n"
                 "• /leaderboard — View top users\n"
-                "• /commands — Show this list\n"
+                "• /commands — Show this list\n\n"
+                "**Session Mode Tips**\n"
+                "• Drop only when a session is active\n"
+                "• Drops are blocked during signout\n"
+                "• Multiple or duplicate drops are removed\n"
+                "• Clean links only — no tracking parameters\n"
             )
             keyboard = [[
                 InlineKeyboardButton("📖 Manual", callback_data="show_manual"),
@@ -410,54 +416,44 @@ Need help? Contact group admins.
 📋 **Engagement Rules**
 
 **General Rules:**
-1. **Genuine Engagement Only** - Real likes, retweets, and comments
-2. **No Spam** - Quality interactions, not quantity spam
-3. **Respect Others** - Be courteous and professional
-4. **One Account** - Use only your main Twitter account
-5. **Follow Instructions** - Listen to admin commands and bot messages
+1. **Genuine Engagement Only** — real likes, retweets, and comments
+2. **No Spam** — quality interactions over quantity
+3. **Respect Others** — be courteous and professional
+4. **One Account** — use your main X/Twitter account
+5. **Follow Admins** — obey admin instructions and bot messages
 
-**Drop Guidelines:**
-• Only share your own X/Twitter content
-• Links must be active and accessible
-• No NSFW, offensive, or inappropriate content
-• No duplicate drops in the same session
- • Admin drops are ignored and not recorded
+**Session Mode (Default):**
+• Drops are allowed only when a session is active
+• Drops are blocked during signout periods
+• Admin drops are ignored and not recorded
+• Each group sets a limit on drops per session (`/setmaxdrops`)
+• Duplicate drops (same tweet/status) are removed
+• Links with tracking parameters are removed
+• If your registered XID differs from the link’s handle, your drop is removed; use `/xid` or `/changexid`
 
-**Engagement Requirements:**
-• Like the post genuinely
-• Retweet with or without comment
-• Leave meaningful comments when possible
-• Engage within reasonable time frames
+**Links Mode (Topics/Groups):**
+• You must gather the required reactions before dropping
+• Reaction requirement is set per topic/group (e.g., `links:20`)
+• Bot deletes your original link and resends a structured post after validation
 
-**Violations & Consequences:**
-• Fake engagement → Warning or ban
-• Spam behavior → Temporary ban
-• Repeated violations → Permanent ban
-• Bans can be lifted by paying fines (if enabled)
-
-**Reputation System:**
-• Earn points for quality engagement
-• Lose points for violations
-• Higher reputation = better standing in community
-• Check /points to see your current status
-
-**Payment Rules (if applicable):**
-• All payments are final
-• Pay only through official bot payment methods
-• Contact admins if payment issues occur
-• Refunds only in case of technical errors
+**Paid Mode:**
+• Purchase a drop slot using `/buydrop`
+• Drop permission is consumed on use
 
 **XID Mapping & Anti-Scam:**
 • Drops are deleted if the link’s X ID is mapped to another Telegram account
-• Use `/xid @your_handle` to request an XID change (approved by admins)
+• Use `/xid @your_handle` or `/changexid @your_handle` to request a change (admin approval required)
 • You’ll receive a DM when the request is processed
 
-**Getting Help:**
-• Use /manual for detailed instructions
-• Contact group admins for support
-• Report issues or bugs to administrators
+**Reputation System:**
+• Earn points for quality engagement and proper signout
+• Lose points for violations (duplicate/multiple drops, conflicts, fake done)
+• Check `/points` for your standing
 
-Remember: This is about building a genuine engagement community. Play fair and help others succeed!
+**Getting Help:**
+• Use `/manual` for detailed instructions
+• Contact group admins for support
+• Report issues to administrators
             """
             
             keyboard = [
