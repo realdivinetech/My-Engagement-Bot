@@ -503,13 +503,16 @@ Select an option to manage bans:
                 )
                 
             elif callback_data == 'user_history':
-                drops = await self.db_manager.get_user_drops(chat_id, user_id, limit=5)
+                drops = await self.db_manager.get_user_drops_scoped(chat_id, user_id, limit=5)
                 
                 if drops:
                     history_text = ""
                     for i, drop in enumerate(drops, 1):
-                        status_emoji = "✅" if drop['status'] == 'accepted' else "⏳" if drop['status'] == 'pending' else "❌"
-                        history_text += f"{i}. {status_emoji} {drop['twitter_handle'] or 'Unknown'} - {drop['created_at'][:10]}\n"
+                        status_emoji = "✅" if int(drop.get('accepted') or 0) == 1 else "⏳"
+                        handle = drop.get('x_username') or drop.get('tg_username') or str(drop.get('tg_id') or '')
+                        ts = str(drop.get('timestamp') or '')
+                        date_str = ts[:10] if ts else ''
+                        history_text += f"{i}. {status_emoji} {handle} - {date_str}\n"
                 else:
                     history_text = "No drops recorded yet."
                 

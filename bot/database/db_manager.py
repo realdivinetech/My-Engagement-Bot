@@ -493,9 +493,17 @@ class DatabaseManager:
         try:
             async with aiosqlite.connect(self.db_path) as db:
                 db.row_factory = aiosqlite.Row
+                # Aggregate reaction count and return accepted flag
                 async with db.execute(
-                    "SELECT id, chat_id, topic_id, link, status, reaction_count, timestamp, tg_username, x_username "
-                    "FROM drops WHERE chat_id = ? AND tg_id = ? ORDER BY timestamp DESC LIMIT ?",
+                    """
+                    SELECT d.id, d.chat_id, d.topic_id, d.link, d.timestamp, d.tg_username, d.x_username,
+                           d.accepted,
+                           COALESCE((SELECT COUNT(*) FROM reactions r WHERE r.drop_id = d.id), 0) AS reaction_count
+                    FROM drops d
+                    WHERE d.chat_id = ? AND d.tg_id = ?
+                    ORDER BY d.timestamp DESC
+                    LIMIT ?
+                    """,
                     (chat_id, tg_id, limit)
                 ) as cursor:
                     rows = await cursor.fetchall()

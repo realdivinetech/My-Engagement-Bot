@@ -111,16 +111,15 @@ class UserHandlers:
             message = "📋 **Your Recent Drops**\n\n"
             
             for i, drop in enumerate(drops, 1):
-                status_emoji = "✅" if drop['status'] == 'accepted' else "⏳" if drop['status'] == 'pending' else "❌"
-                
-                message += f"{i}. {status_emoji} **{drop['twitter_handle'] or 'Unknown'}**\n"
-                message += f"   🔗 [Link]({drop['link']})\n"
-                message += f"   📅 {drop['created_at'][:10]}\n"
-                
-                if drop['status'] == 'rejected':
-                    message += f"   ❌ Reason: {drop.get('rejection_reason', 'Unknown')}\n"
-                elif drop['status'] == 'accepted':
-                    message += f"   ⚡ Reactions: {drop.get('reaction_count', 0)}\n"
+                status_emoji = "✅" if int(drop.get('accepted') or 0) == 1 else "⏳"
+                handle = drop.get('x_username') or 'Unknown'
+                ts = str(drop.get('timestamp') or '')
+                date_str = ts[:10] if ts else ''
+                message += f"{i}. {status_emoji} **{handle}**\n"
+                message += f"   🔗 [Link]({drop.get('link')})\n"
+                if date_str:
+                    message += f"   📅 {date_str}\n"
+                message += f"   ⚡ Reactions: {int(drop.get('reaction_count') or 0)}\n"
                 
                 message += "\n"
             
