@@ -468,6 +468,10 @@ class MessageHandlers:
                         )
                     except Exception:
                         pass
+                    try:
+                        await self.db_manager.add_reputation_points(user_id, -5)
+                    except Exception:
+                        pass
                     return
                 # If user already has a registered XID and it mismatches link's handle, reject
                 try:
@@ -566,6 +570,31 @@ class MessageHandlers:
                     await self.db_manager.update_user_data(chat_id, user_id, {'tg_username': tg_username, 'twitter_handle': twitter_handle})
                 except Exception:
                     pass
+            try:
+                if tg_username:
+                    record = await self.db_manager.get_user_by_username(tg_username)
+                    if record and int(record.get('tg_id')) != int(user_id):
+                        try:
+                            await message.delete()
+                        except Exception:
+                            pass
+                        try:
+                            await safe_send_dm(
+                                context.bot,
+                                user_id,
+                                "❌ Your Telegram username is already associated with another account in this bot.",
+                                group_id=chat_id,
+                                mention_username=(f"@{message.from_user.username}" if message.from_user.username else None)
+                            )
+                        except Exception:
+                            pass
+                        try:
+                            await self.db_manager.add_reputation_points(user_id, -5)
+                        except Exception:
+                            pass
+                        return
+            except Exception:
+                pass
             
             # Save drop to database
             if session_id is not None:
@@ -605,7 +634,7 @@ class MessageHandlers:
                 })
             
             logger.info(f"Processed drop from user {user_id} in chat {chat_id}, topic {topic_id}")
-            
+
         except Exception as e:
             logger.error(f"Error in _process_drop: {e}")
             try:
