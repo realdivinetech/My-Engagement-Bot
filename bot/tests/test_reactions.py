@@ -45,7 +45,7 @@ async def test_connect_uses_validated_path(monkeypatch):
     svc = ReactionService(db)
     captured = {}
 
-    async def fake_connect(path, timeout=30):
+    def fake_connect(path, timeout=30):
         captured['path'] = path
         class DummyConn:
             async def execute(self, *args, **kwargs):

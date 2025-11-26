@@ -12,6 +12,9 @@ from ..database.db_manager import DatabaseManager
 
 logger = logging.getLogger(__name__)
 
+class ConfigurationError(Exception):
+    pass
+
 
 class ReactionService:
     """Manages reaction tracking for engagement validation."""
@@ -156,9 +159,6 @@ class ReactionService:
             Reaction count
         """
         async with aiosqlite.connect(self.db_path, timeout=30) as db:
-
-class ConfigurationError(Exception):
-    pass
             cur = await db.execute(
                 "SELECT COUNT(*) FROM reactions WHERE drop_id = ?",
                 (drop_id,)

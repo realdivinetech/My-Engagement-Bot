@@ -107,7 +107,9 @@ def validate_config():
     
     if not SECRET_KEY:
         errors.append("SECRET_KEY is not set")
-    
+
+    if SECRET_KEY == 'your_secret_key_change_this':
+        errors.append("SECRET_KEY must be changed from default value")    
     if errors:
         error_msg = "\n".join(errors)
         raise ValueError(f"Configuration validation failed:\n{error_msg}")
