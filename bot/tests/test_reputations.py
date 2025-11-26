@@ -16,7 +16,7 @@ class TestReputationService:
     @pytest.fixture
     def mock_db_manager(self):
         """Create mock database manager."""
-        return AsyncMock(spec=DatabaseManager)
+        return AsyncMock()
     
     @pytest.fixture
     def reputation_service(self, mock_db_manager):

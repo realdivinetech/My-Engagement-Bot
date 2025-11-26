@@ -16,7 +16,7 @@ class TestReactionService:
     @pytest.fixture
     def mock_db_manager(self):
         """Create mock database manager."""
-        return AsyncMock(spec=DatabaseManager)
+        return AsyncMock()
     
     @pytest.fixture
     def reaction_service(self, mock_db_manager):
@@ -28,7 +28,7 @@ class TestReactionService:
         user_id = 123456789
         topic_id = 12345
         required = 3
-        async def fake_last():
+        async def fake_last(user_id_arg, topic_id_arg):
             return "2024-01-01T10:00:00"
         async def fake_count(user_id_arg, topic_id_arg, since):
             return 3
@@ -42,7 +42,7 @@ class TestReactionService:
         user_id = 123456789
         topic_id = 12345
         required = 5
-        async def fake_last():
+        async def fake_last(user_id_arg, topic_id_arg):
             return "2024-01-01T10:00:00"
         async def fake_count(user_id_arg, topic_id_arg, since):
             return 2

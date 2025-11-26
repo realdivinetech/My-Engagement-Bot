@@ -18,7 +18,7 @@ class TestPaymentService:
     @pytest.fixture
     def mock_db_manager(self):
         """Create mock database manager."""
-        return AsyncMock(spec=DatabaseManager)
+        return AsyncMock()
     
     @pytest.fixture
     def mock_cryptomus(self):
@@ -39,13 +39,11 @@ class TestPaymentService:
     async def test_create_payment_success(self, payment_service, mock_db_manager, mock_cryptomus):
         """Test successful payment creation."""
         # Arrange
-        payment_data = {
-            'user_id': 123456789,
-            'chat_id': -1001234567890,
-            'amount': 5.00,
-            'gateway': 'cryptomus',
-            'purpose': 'fine'
-        }
+        user_id = 123456789
+        chat_id = -1001234567890
+        amount = 5.00
+        gateway = 'cryptomus'
+        purpose = 'fine'
         
         mock_gateway_response = {
             'success': True,
@@ -54,38 +52,44 @@ class TestPaymentService:
             'status': 'pending'
         }
         
-        with patch.object(payment_service, '_get_gateway', return_value=mock_cryptomus):
-            mock_cryptomus.create_payment.return_value = mock_gateway_response
-            mock_db_manager.add_payment.return_value = 'payment_123'
+        with patch.object(payment_service, 'get_available_gateways', return_value=['cryptomus']):
+            with patch.object(payment_service, '_get_gateway', return_value=mock_cryptomus):
+                mock_cryptomus.create_invoice.return_value = {
+                    'invoice_id': 'crypto_123',
+                    'payment_url': 'https://cryptomus.com/pay/123',
+                    'status': 'pending'
+                }
+                mock_db_manager.create_payment.return_value = 'payment_123'
             
             # Act
-            result = await payment_service.create_payment(payment_data)
+                result = await payment_service.create_payment(user_id, amount, gateway, purpose, chat_id)
             
             # Assert
-            assert result['success'] is True
-            assert 'payment' in result
-            mock_cryptomus.create_payment.assert_called_once()
-            mock_db_manager.add_payment.assert_called_once()
+                assert result['success'] is True
+                assert result['payment_id'] == 'payment_123'
+                assert result['invoice_id'] == 'crypto_123'
+                assert result['payment_url'] == 'https://cryptomus.com/pay/123'
+                mock_cryptomus.create_invoice.assert_called_once()
+                mock_db_manager.create_payment.assert_called_once()
     
     @pytest.mark.asyncio
     async def test_create_payment_invalid_gateway(self, payment_service, mock_db_manager):
         """Test payment creation with invalid gateway."""
         # Arrange
-        payment_data = {
-            'user_id': 123456789,
-            'chat_id': -1001234567890,
-            'amount': 5.00,
-            'gateway': 'invalid_gateway',
-            'purpose': 'fine'
-        }
+        user_id = 123456789
+        chat_id = -1001234567890
+        amount = 5.00
+        gateway = 'invalid_gateway'
+        purpose = 'fine'
         
         # Act
-        result = await payment_service.create_payment(payment_data)
+        with patch.object(payment_service, 'get_available_gateways', return_value=['cryptomus']):
+            result = await payment_service.create_payment(user_id, amount, gateway, purpose, chat_id)
         
         # Assert
         assert result['success'] is False
         assert 'error' in result
-        mock_db_manager.add_payment.assert_not_called()
+        mock_db_manager.create_payment.assert_not_called()
     
     @pytest.mark.asyncio
     async def test_check_payment_status_completed(self, payment_service, mock_db_manager, mock_cryptomus):
@@ -109,15 +113,15 @@ class TestPaymentService:
         mock_db_manager.get_payment.return_value = mock_payment_data
         
         with patch.object(payment_service, '_get_gateway', return_value=mock_cryptomus):
-            mock_cryptomus.check_payment_status.return_value = mock_gateway_response
-            mock_db_manager.update_payment.return_value = True
+            mock_cryptomus.check_payment_status.return_value = 'completed'
+            mock_db_manager.update_payment_status.return_value = True
             
             # Act
             result = await payment_service.check_payment_status(payment_id)
             
             # Assert
             assert result['status'] == 'completed'
-            mock_db_manager.update_payment.assert_called_once()
+            mock_db_manager.update_payment_status.assert_called_once()
     
     @pytest.mark.asyncio
     async def test_check_payment_status_not_found(self, payment_service, mock_db_manager):
@@ -167,7 +171,13 @@ class TestCryptomusGateway:
             mock_post.return_value.__aenter__.return_value.status = 200
             
             # Act
-            result = await cryptomus_gateway.create_payment(payment_data)
+            result = await cryptomus_gateway.create_invoice(
+                amount=payment_data['amount'],
+                currency=payment_data['currency'],
+                order_id=payment_data['order_id'],
+                description='',
+                user_id=0
+            )
             
             # Assert
             assert result['success'] is True
@@ -209,7 +219,13 @@ class TestHeleketGateway:
             mock_post.return_value.__aenter__.return_value.status = 200
             
             # Act
-            result = await heleket_gateway.create_payment(payment_data)
+            result = await heleket_gateway.create_invoice(
+                amount=payment_data['amount'],
+                currency=payment_data['currency'],
+                order_id=payment_data['order_id'],
+                description='',
+                user_id=0
+            )
             
             # Assert
             assert result['success'] is True

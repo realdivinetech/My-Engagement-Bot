@@ -63,7 +63,7 @@ class TopicService:
             True if approved
         """
         topic = await self.get_topic(topic_id, group_id)
-        return topic and topic.get("approved", False)
+        return bool(topic and topic.get("approved", False))
     
     async def set_topic_mode(self, topic_id: int, group_id: int, mode: str) -> None:
         """
