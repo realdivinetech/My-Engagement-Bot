@@ -19,6 +19,7 @@ from ..utils.constants import (
 from ..utils.formatters import format_admin_stats, format_topic_list
 from ..utils.validators import validate_topic_id, validate_amount
 from ..utils.admin_check import admin_only, admin_only_dm
+from ..utils.validators import validate_telegram_username
 from ..utils.admin_check import is_admin
 from ..utils.messaging import safe_send_dm
 import config
@@ -55,6 +56,40 @@ class AdminHandlers:
         except Exception as e:
             logger.error(f"Error in admin_menu: {e}")
             await update.message.reply_text("❌ Error loading admin menu.")
+
+    async def setsupport_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Admin command to set support username: /setsupport @username"""
+        try:
+            if not await admin_only(update, context):
+                return
+            if not context.args:
+                await update.message.reply_text("Usage: /setsupport @username")
+                return
+            username = context.args[0].strip()
+            if not validate_telegram_username(username):
+                await update.message.reply_text("❌ Invalid username. Provide a valid Telegram @username (5–32 chars).")
+                return
+            # Normalize
+            if username.startswith('@'):
+                username = username[1:]
+            # Verify availability
+            try:
+                chat = await context.bot.get_chat(f"@{username}")
+                if chat is None:
+                    await update.message.reply_text("❌ Admin account not found.")
+                    return
+            except Exception:
+                await update.message.reply_text("❌ Unable to verify admin account. Check the username and try again.")
+                return
+
+            ok = await self.db_manager.set_support_username(username)
+            if ok:
+                await update.message.reply_text(f"✅ Support username set to @{username}.")
+            else:
+                await update.message.reply_text("❌ Failed to save support username.")
+        except Exception as e:
+            logger.error(f"Error in setsupport_cmd: {e}")
+            await update.message.reply_text("❌ Error setting support username.")
 
     async def handle_admin_text_input(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """DM-only admin text flows: ban days and autocheck defaulters paste."""

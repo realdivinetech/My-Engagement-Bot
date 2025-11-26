@@ -1029,6 +1029,38 @@ class DatabaseManager:
             logger.error(f"Error looking up payment by identifier: {e}")
             return None
 
+    # Bot config key-value storage
+    async def set_config_value(self, key: str, value: str) -> bool:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute("CREATE TABLE IF NOT EXISTS bot_config (key TEXT PRIMARY KEY, value TEXT)")
+                await db.execute(
+                    "INSERT INTO bot_config (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                    (key, value)
+                )
+                await db.commit()
+                return True
+        except Exception as e:
+            logger.error(f"Error setting config {key}: {e}")
+            return False
+
+    async def get_config_value(self, key: str) -> Optional[str]:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute("CREATE TABLE IF NOT EXISTS bot_config (key TEXT PRIMARY KEY, value TEXT)")
+                async with db.execute("SELECT value FROM bot_config WHERE key = ?", (key,)) as cursor:
+                    row = await cursor.fetchone()
+                    return row[0] if row else None
+        except Exception as e:
+            logger.error(f"Error getting config {key}: {e}")
+            return None
+
+    async def set_support_username(self, username: str) -> bool:
+        return await self.set_config_value('support_username', username)
+
+    async def get_support_username(self) -> Optional[str]:
+        return await self.get_config_value('support_username')
+
     async def get_user_registered_xid(self, user_id: int) -> Optional[str]:
         """Return registered X username for a user, or None."""
         try:

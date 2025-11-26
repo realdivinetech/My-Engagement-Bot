@@ -58,6 +58,21 @@ def validate_url(url: str) -> bool:
     except Exception:
         return False
 
+def validate_telegram_username(username: str) -> bool:
+    """Validate Telegram username format (5–32 chars, letters/digits/underscore)."""
+    try:
+        if not username:
+            return False
+        u = username.strip()
+        if u.startswith('@'):
+            u = u[1:]
+        if len(u) < 5 or len(u) > 32:
+            return False
+        import re
+        return re.fullmatch(r"[A-Za-z0-9_]+", u) is not None
+    except Exception:
+        return False
+
 def validate_twitter_url(url: str) -> bool:
     """
     Validate Twitter/X URL format.

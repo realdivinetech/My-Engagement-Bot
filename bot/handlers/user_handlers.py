@@ -14,6 +14,7 @@ from ..utils.constants import REPUTATION_VALUES
 from ..utils.formatters import format_user_stats, format_leaderboard
 from ..utils.admin_check import admin_only, is_admin
 from ..utils.validators import validate_twitter_handle
+from ..utils.validators import validate_telegram_username
 from ..utils.messaging import safe_send_dm
 
 logger = logging.getLogger(__name__)
@@ -348,14 +349,21 @@ class UserHandlers:
 • Follow group rules and be respectful
 • Check leaderboard to track your progress
 
-Need help? Contact group admins.
+Need help? Use /support to contact support.
             """
             
+            # Add Support button if configured
+            support_username = await self.db_manager.get_support_username()
+            support_button_row = []
+            if support_username:
+                url = f"https://t.me/{support_username.lstrip('@')}"
+                support_button_row = [InlineKeyboardButton("🆘 Support", url=url)]
+
             keyboard = [
                 [
                     InlineKeyboardButton("📋 Rules", callback_data="show_rules"),
                     InlineKeyboardButton("📊 My Stats", callback_data="user_stats")
-                ]
+                ] + ([support_button_row] if support_button_row else [])
             ]
             reply_markup = InlineKeyboardMarkup(keyboard)
             
@@ -384,6 +392,7 @@ Need help? Contact group admins.
                 "• /changexid @handle — Alias to request XID change\n"
                 "• /myxid — View current and pending XID\n"
                 "• /leaderboard — View top users\n"
+                "• /support — Contact support\n"
                 "• /commands — Show this list\n\n"
                 "**Session Mode Tips**\n"
                 "• Drop only when a session is active\n"
@@ -399,7 +408,24 @@ Need help? Contact group admins.
             await update.message.reply_text(commands_text, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode='Markdown')
         except Exception as e:
             logger.error(f"Error in handle_commands: {e}")
-            await update.message.reply_text("❌ Error loading commands.")
+            await update.message.reply_text("❌ Error loading commands list.")
+
+    async def handle_support(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle /support command - show button to message support."""
+        try:
+            support_username = await self.db_manager.get_support_username()
+            if not support_username:
+                await update.message.reply_text("⚠️ Support is not configured yet. Please contact group admins.")
+                return
+            url = f"https://t.me/{support_username.lstrip('@')}"
+            keyboard = [[InlineKeyboardButton("🆘 Message Support", url=url)]]
+            await update.message.reply_text(
+                "If you need help, tap the button to message support.",
+                reply_markup=InlineKeyboardMarkup(keyboard)
+            )
+        except Exception as e:
+            logger.error(f"Error in handle_support: {e}")
+            await update.message.reply_text("❌ Error showing support options.")
 
     async def handle_getgroupid(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /getgroupid - reply with group title and chat id."""

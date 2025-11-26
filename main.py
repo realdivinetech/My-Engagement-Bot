@@ -182,6 +182,9 @@ class EngagementBot:
             self.application.add_handler(CommandHandler("rules", self.handlers['user'].handle_rules))
             # User commands overview
             self.application.add_handler(CommandHandler("commands", self.handlers['user'].handle_commands))
+            # Support system
+            self.application.add_handler(CommandHandler("support", self.handlers['user'].handle_support))
+            self.application.add_handler(CommandHandler("setsupport", self.handlers['admin'].setsupport_cmd))
             
             # Session commands
             self.application.add_handler(CommandHandler("startsession", self.handlers['session'].start_session))
