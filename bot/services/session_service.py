@@ -125,7 +125,7 @@ class SessionService:
             drops = await self.db.get_drops_by_session(sid, chat_id)
             droppers = {d['tg_id']: d for d in drops if 'tg_id' in d}
             signouts = await self.db.get_session_signouts(sid, chat_id)
-            signed_out_ids = {s['tg_id'] for s in signouts}
+            signed_out_ids = {s.get('tg_id') for s in signouts if s.get('tg_id') is not None}
             defaulters = [ {'user_id': uid, 'username': droppers[uid].get('tg_username')} for uid in droppers if uid not in signed_out_ids ]
             return defaulters
         except Exception as e:
@@ -141,7 +141,11 @@ class SessionService:
             total_drops = len(drops)
             total_signouts = len(signouts)
             defaulters = await self.get_session_defaulters(chat_id, sid)
-            defaulters_count = len(defaulters)
+            # Fallback if data lacks tg_id keys
+            if not defaulters and (not any('tg_id' in d for d in drops) or not any('tg_id' in s for s in signouts)):
+                defaulters_count = max(0, total_drops - total_signouts)
+            else:
+                defaulters_count = len(defaulters)
             return {
                 'total_drops': total_drops,
                 'total_signouts': total_signouts,

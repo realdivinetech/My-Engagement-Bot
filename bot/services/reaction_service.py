@@ -3,8 +3,9 @@ Reaction tracking service for N-links modes.
 """
 
 import logging
+import warnings
 import aiosqlite
-from typing import List, Dict, Optional
+from typing import List, Dict, Optional, Any
 from datetime import datetime, timezone
 from ..database.db_manager import DatabaseManager
 
@@ -23,6 +24,21 @@ class ReactionService:
             db: Database manager instance
         """
         self.db = db
+        # Validate and cache database path
+        if hasattr(self.db, 'db_path') and isinstance(getattr(self.db, 'db_path'), str) and getattr(self.db, 'db_path'):
+            self._db_path = getattr(self.db, 'db_path')
+        elif hasattr(self.db, 'db_file') and isinstance(getattr(self.db, 'db_file'), str) and getattr(self.db, 'db_file'):
+            warnings.warn("DatabaseManager.db_file is deprecated; use db_path instead", DeprecationWarning)
+            self._db_path = getattr(self.db, 'db_file')
+        else:
+            raise ConfigurationError(
+                "ReactionService configuration error: DatabaseManager must expose a non-empty 'db_path' (preferred) or 'db_file' string."
+            )
+
+    @property
+    def db_path(self) -> str:
+        """Return validated, cached database path."""
+        return self._db_path
     
     async def record_reaction(self, drop_id: int, user_id: int, 
                             username: str, emoji: str) -> bool:
@@ -40,7 +56,7 @@ class ReactionService:
         """
         try:
             now = datetime.now(timezone.utc).isoformat()
-            async with aiosqlite.connect(getattr(self.db, 'db_path', './data/bot.db'), timeout=30) as db:
+            async with aiosqlite.connect(self.db_path, timeout=30) as db:
                 await db.execute("""
                     INSERT OR IGNORE INTO reactions 
                     (drop_id, reacted_by_tg_id, reacted_by_tg_username, emoji, reacted_at)
@@ -66,7 +82,7 @@ class ReactionService:
         Returns:
             Count of distinct drops reacted to
         """
-        async with aiosqlite.connect(getattr(self.db, 'db_path', './data/bot.db'), timeout=30) as db:
+        async with aiosqlite.connect(self.db_path, timeout=30) as db:
             if since_timestamp:
                 cur = await db.execute("""
                     SELECT COUNT(DISTINCT r.drop_id)
@@ -101,7 +117,7 @@ class ReactionService:
         Returns:
             ISO timestamp or None
         """
-        async with aiosqlite.connect(getattr(self.db, 'db_path', './data/bot.db'), timeout=30) as db:
+        async with aiosqlite.connect(self.db_path, timeout=30) as db:
             cur = await db.execute("""
                 SELECT accepted_at
                 FROM drops
@@ -139,7 +155,10 @@ class ReactionService:
         Returns:
             Reaction count
         """
-        async with aiosqlite.connect(getattr(self.db, 'db_path', './data/bot.db'), timeout=30) as db:
+        async with aiosqlite.connect(self.db_path, timeout=30) as db:
+
+class ConfigurationError(Exception):
+    pass
             cur = await db.execute(
                 "SELECT COUNT(*) FROM reactions WHERE drop_id = ?",
                 (drop_id,)

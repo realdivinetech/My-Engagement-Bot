@@ -152,11 +152,13 @@ You can now drop your link in the current session.
 Your payment has been processed successfully.
                 """
             
+            reply_markup = None  # Define explicitly or construct based on payment_data
+            
             try:
                 await bot.send_message(
                     chat_id=user_id,
                     text=message,
-                    reply_markup=reply_markup if 'reply_markup' in locals() else None,
+                    reply_markup=reply_markup,
                     parse_mode='Markdown'
                 )
             except TelegramError:

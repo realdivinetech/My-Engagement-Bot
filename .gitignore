@@ -79,4 +79,4 @@ pylint.log
 *.DS_Store
 
 issuesandfixes.txt
-\.env
+.env

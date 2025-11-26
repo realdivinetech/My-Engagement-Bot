@@ -124,21 +124,18 @@ class BanService:
             fine_amount = group_info.get('fine_amount', 5.00) if group_info else 5.00
             
             # Create payment
-            payment_data = {
-                'user_id': user_id,
-                'chat_id': chat_id,
-                'amount': fine_amount,
-                'gateway': gateway,
-                'purpose': 'fine',
-                'reference_id': ban_info['ban_id']
-            }
-            
-            payment_result = await self.payment_service.create_payment(payment_data)
+            payment_result = await self.payment_service.create_payment(
+                user_id=user_id,
+                amount=fine_amount,
+                gateway=gateway,
+                purpose='fine',
+                chat_id=chat_id
+            )
             
             if payment_result['success']:
                 # Update ban record with payment reference
                 await self.db_manager.update_ban(ban_info['ban_id'], {
-                    'payment_id': payment_result['payment']['payment_id'],
+                    'payment_id': payment_result['payment_id'],
                     'appeal_started_at': datetime.now(timezone.utc).isoformat()
                 })
                 
@@ -146,7 +143,11 @@ class BanService:
                 
                 return {
                     'success': True,
-                    'payment': payment_result['payment'],
+                    'payment': {
+                        'payment_id': payment_result['payment_id'],
+                        'invoice_id': payment_result['invoice_id'],
+                        'payment_url': payment_result['payment_url']
+                    },
                     'ban_id': ban_info['ban_id']
                 }
             else:

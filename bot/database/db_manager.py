@@ -887,7 +887,7 @@ class DatabaseManager:
             logger.error(f"Error getting active session: {e}")
             return None
 
-    def _row_to_session(self, row: aiosqlite.Row) -> SessionModel:
+    def _row_to_session(self, row: aiosqlite.Row) -> Optional[SessionModel]:
         """Convert a DB row to a `Session` dataclass instance."""
         if not row:
             return None
@@ -1045,8 +1045,8 @@ class DatabaseManager:
         try:
             async with aiosqlite.connect(self.db_path) as db:
                 async with db.execute(
-                    "SELECT COUNT(*) FROM drops WHERE session_id = ? AND chat_id = ? AND link LIKE ?",
-                    (session_id, chat_id, f"%{status_id}%")
+                    "SELECT COUNT(*) FROM drops WHERE session_id = ? AND chat_id = ? AND INSTR(link, ?) > 0",
+                    (session_id, chat_id, status_id)
                 ) as cursor:
                     row = await cursor.fetchone()
                     return bool(row and int(row[0]) > 0)
