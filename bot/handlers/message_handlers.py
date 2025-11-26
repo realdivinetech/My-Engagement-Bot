@@ -475,12 +475,9 @@ class MessageHandlers:
                     return
                 # If user already has a registered XID and it mismatches link's handle, reject
                 try:
-                    import aiosqlite
-                    async with aiosqlite.connect(self.db_manager.db_path) as db:
-                        async with db.execute("SELECT x_username FROM xid_map WHERE tg_id = ?", (user_id,)) as cursor:
-                            row = await cursor.fetchone()
-                    if row and row[0]:
-                        registered_x = str(row[0]).lstrip('@').lower()
+                    registered_xid = await self.db_manager.get_user_registered_xid(user_id)
+                    if registered_xid:
+                        registered_x = str(registered_xid).lstrip('@').lower()
                         link_handle = str(twitter_handle).lstrip('@').lower()
                         if registered_x and link_handle and registered_x != link_handle:
                             try:
@@ -532,14 +529,8 @@ class MessageHandlers:
                 # Duplicate drop check for same tweet id in this session
                 if status_id:
                     try:
-                        import aiosqlite
-                        async with aiosqlite.connect(self.db_manager.db_path) as db:
-                            async with db.execute(
-                                "SELECT COUNT(*) FROM drops WHERE session_id = ? AND chat_id = ? AND link LIKE ?",
-                                (session_id, chat_id, f"%{status_id}%")
-                            ) as cursor:
-                                row = await cursor.fetchone()
-                        if row and int(row[0]) > 0:
+                        is_duplicate = await self.db_manager.has_duplicate_drop(session_id, chat_id, status_id)
+                        if is_duplicate:
                             try:
                                 await message.delete()
                             except Exception:
@@ -669,7 +660,7 @@ class MessageHandlers:
 
             # Record signout
             success = await self.session_service.record_signout(
-                chat_id, user_id, sid, topic_id
+                chat_id, user_id, sid
             )
             
             if success:

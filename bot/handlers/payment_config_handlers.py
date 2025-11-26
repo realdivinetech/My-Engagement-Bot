@@ -363,15 +363,10 @@ Note: In many cases, KYC may not be required to obtain an API key.
                 meta = config.get('metadata') or ''
                 try:
                     if meta:
-                        # naive parse from str(dict)
-                        if 'callback_url' in meta:
-                            # extract between quotes
-                            start = meta.find('callback_url')
-                            url_start = meta.find("'", start)
-                            url_end = meta.find("'", url_start+1)
-                            callback_url = meta[url_start+1:url_end] if (url_start != -1 and url_end != -1) else None
-                            if callback_url:
-                                message += f"• Callback URL: {callback_url}\n"
+                        import ast
+                        meta_dict = ast.literal_eval(meta) if isinstance(meta, str) else meta
+                        if isinstance(meta_dict, dict) and 'callback_url' in meta_dict:
+                            message += f"• Callback URL: {meta_dict['callback_url']}\n"
                 except Exception:
                     pass
                 

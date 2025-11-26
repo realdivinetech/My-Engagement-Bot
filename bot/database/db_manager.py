@@ -301,16 +301,19 @@ class DatabaseManager:
         """Update group settings."""
         try:
             async with aiosqlite.connect(self.db_path) as db:
-                # Build dynamic update query
+                allowed = {
+                    'title','approved','active','mode','fine_amount','drop_payment_amount',
+                    'max_drops_per_session','session_timeout','signout_topic_id'
+                }
                 set_clauses = []
                 values = []
-                
                 for key, value in settings.items():
-                    set_clauses.append(f"{key} = ?")
-                    values.append(value)
-                
+                    if key in allowed:
+                        set_clauses.append(f"{key} = ?")
+                        values.append(value)
+                if not set_clauses:
+                    return
                 values.append(chat_id)
-                
                 query = f"UPDATE groups SET {', '.join(set_clauses)} WHERE chat_id = ?"
                 await db.execute(query, values)
                 await db.commit()
@@ -552,17 +555,7 @@ class DatabaseManager:
             logger.error(f"Error updating user data: {e}")
             raise
 
-    async def ensure_xid_pending_column(self) -> None:
-        try:
-            async with aiosqlite.connect(self.db_path) as db:
-                async with db.execute("PRAGMA table_info(xid_map)") as cursor:
-                    cols = await cursor.fetchall()
-                    has_pending = any((row[1] == 'pending_x') for row in cols)
-                if not has_pending:
-                    await db.execute("ALTER TABLE xid_map ADD COLUMN pending_x TEXT")
-                    await db.commit()
-        except Exception as e:
-            logger.error(f"Error ensuring pending_x column: {e}")
+    
 
     async def set_pending_xid(self, tg_id: int, tg_username: str, new_xid: str) -> None:
         try:
@@ -635,33 +628,7 @@ class DatabaseManager:
             logger.error(f"Error finding user by X username: {e}")
             return None
 
-    async def get_reputation_score(self, tg_id: int) -> int:
-        try:
-            async with aiosqlite.connect(self.db_path) as db:
-                async with db.execute("SELECT score FROM reputation WHERE tg_id = ?", (tg_id,)) as cursor:
-                    row = await cursor.fetchone()
-                    return row[0] if row else 0
-        except Exception as e:
-            logger.error(f"Error getting reputation score: {e}")
-            return 0
-
-    async def add_reputation_points(self, tg_id: int, delta: int) -> int:
-        try:
-            async with aiosqlite.connect(self.db_path) as db:
-                async with db.execute("SELECT score FROM reputation WHERE tg_id = ?", (tg_id,)) as cursor:
-                    row = await cursor.fetchone()
-                old = row[0] if row else 0
-                new_score = old + delta if row else delta
-                async with aiosqlite.connect(self.db_path) as db2:
-                    if row:
-                        await db2.execute("UPDATE reputation SET score = ? WHERE tg_id = ?", (new_score, tg_id))
-                    else:
-                        await db2.execute("INSERT INTO reputation (tg_id, score) VALUES (?, ?)", (tg_id, new_score))
-                    await db2.commit()
-                return new_score
-        except Exception as e:
-            logger.error(f"Error adding reputation points: {e}")
-            raise
+    
 
     async def get_user_by_username(self, username: str) -> Optional[Dict[str, Any]]:
         """Get user record by Telegram username (case-insensitive). Returns dict or None."""
@@ -1024,6 +991,68 @@ class DatabaseManager:
         except Exception as e:
             logger.error(f"Error getting pending payments: {e}")
             return []
+
+    async def get_pending_payments_for_user(self, user_id: int) -> List[Dict[str, Any]]:
+        """Get pending payments for a specific user."""
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                db.row_factory = aiosqlite.Row
+                async with db.execute(
+                    "SELECT * FROM payments WHERE status = 'pending' AND user_id = ? ORDER BY created_at DESC",
+                    (user_id,)
+                ) as cursor:
+                    rows = await cursor.fetchall()
+                    return [dict(row) for row in rows]
+        except Exception as e:
+            logger.error(f"Error getting user's pending payments: {e}")
+            return []
+
+    async def get_payment_by_identifier(self, identifier: str) -> Optional[Dict[str, Any]]:
+        """Lookup payment by id or invoice_id."""
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                db.row_factory = aiosqlite.Row
+                # Try numeric id
+                try:
+                    pid = int(identifier)
+                    async with db.execute("SELECT * FROM payments WHERE id = ?", (pid,)) as cursor:
+                        row = await cursor.fetchone()
+                        if row:
+                            return dict(row)
+                except Exception:
+                    pass
+                # Fallback to invoice_id
+                async with db.execute("SELECT * FROM payments WHERE invoice_id = ?", (identifier,)) as cursor:
+                    row = await cursor.fetchone()
+                    return dict(row) if row else None
+        except Exception as e:
+            logger.error(f"Error looking up payment by identifier: {e}")
+            return None
+
+    async def get_user_registered_xid(self, user_id: int) -> Optional[str]:
+        """Return registered X username for a user, or None."""
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                async with db.execute("SELECT x_username FROM xid_map WHERE tg_id = ?", (user_id,)) as cursor:
+                    row = await cursor.fetchone()
+                    return row[0] if row and row[0] else None
+        except Exception as e:
+            logger.error(f"Error getting registered XID for {user_id}: {e}")
+            return None
+
+    async def has_duplicate_drop(self, session_id: int, chat_id: int, status_id: str) -> bool:
+        """Check if a drop with given status_id already exists in session."""
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                async with db.execute(
+                    "SELECT COUNT(*) FROM drops WHERE session_id = ? AND chat_id = ? AND link LIKE ?",
+                    (session_id, chat_id, f"%{status_id}%")
+                ) as cursor:
+                    row = await cursor.fetchone()
+                    return bool(row and int(row[0]) > 0)
+        except Exception as e:
+            logger.error(f"Error checking duplicate drop: {e}")
+            return False
     
     # Session methods
     async def create_session(self, chat_id: int, chat_title: str, topic_id: int = None) -> int:
@@ -1096,11 +1125,18 @@ class DatabaseManager:
         try:
             if not fields:
                 return
+            allowed = {
+                'session_id','chat_id','tg_id','tg_username','x_username','link',
+                'timestamp','message_id','topic_id','bot_message_id','accepted','accepted_at'
+            }
             sets = []
             vals = []
             for k, v in fields.items():
-                sets.append(f"{k} = ?")
-                vals.append(v)
+                if k in allowed:
+                    sets.append(f"{k} = ?")
+                    vals.append(v)
+            if not sets:
+                return
             vals.append(drop_id)
             async with aiosqlite.connect(self.db_path) as db:
                 await db.execute(f"UPDATE drops SET {', '.join(sets)} WHERE id = ?", vals)

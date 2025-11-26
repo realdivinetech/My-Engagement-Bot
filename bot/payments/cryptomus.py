@@ -5,6 +5,7 @@ Cryptomus payment gateway integration.
 
 import aiohttp
 import hashlib
+import base64
 import json
 import logging
 from typing import Dict, Optional
@@ -29,9 +30,10 @@ class CryptomusGateway(PaymentGateway):
         self.base_url = "https://api.cryptomus.com/v1"
     
     def _generate_signature(self, data: Dict) -> str:
-        """Generate request signature."""
+        """Generate request signature (md5(base64(json) + api_key))."""
         json_data = json.dumps(data, separators=(',', ':'))
-        sign_string = json_data + self.api_key
+        encoded = base64.b64encode(json_data.encode()).decode()
+        sign_string = encoded + self.api_key
         return hashlib.md5(sign_string.encode()).hexdigest()
     
     async def create_invoice(self, amount: float, currency: str,
@@ -164,7 +166,8 @@ class CryptomusGateway(PaymentGateway):
                                     "refund_process": "failed",
                                     "refund_fail": "failed",
                                     "refund_paid": "failed",
-                                    "fail": "failed"
+                                    "fail": "failed",
+                                    "expired": "expired"
                                 }
                                 payment_status = result["result"].get("payment_status")
                                 return status_map.get(payment_status, "pending")

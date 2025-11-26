@@ -10,12 +10,11 @@ apscheduler>=3.9.0
 #sqlite3
 
 # Cryptography for payment security
-cryptography==41.0.7
+cryptography>=46.0.3
 pycryptodome>=3.15.0
 
 # HTTP client for payment gateways
 httpx>=0.24.0
-requests>=2.28.0
 
 # Data validation and parsing
 pydantic>=2.0.0
@@ -29,17 +28,7 @@ python-json-logger>=2.0.4
 python-dotenv==1.0.0
 pyyaml>=6.0
 
-# Testing dependencies
-pytest>=7.0.0
-pytest-asyncio>=0.21.0
-pytest-mock>=3.10.0
-pytest-cov>=4.0.0
-
-# Development dependencies
-black>=22.0.0
-flake8>=5.0.0
-mypy>=1.0.0
-pre-commit>=2.20.0
+# (Dev/Test dependencies moved to setup.py extras_require)
 
 # Optional: Performance monitoring
 psutil>=5.9.0

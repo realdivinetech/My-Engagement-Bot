@@ -15,10 +15,18 @@ load_dotenv()
 BOT_TOKEN = os.getenv('BOT_TOKEN', '')
 
 # Admin Configuration
-ADMIN_IDS = [
-    int(admin_id) for admin_id in os.getenv('ADMIN_IDS', '').split(',') 
-    if admin_id.strip()
-]
+def _parse_admin_ids() -> list:
+    result = []
+    for admin_id in os.getenv('ADMIN_IDS', '').split(','):
+        admin_id = admin_id.strip()
+        if admin_id:
+            try:
+                result.append(int(admin_id))
+            except ValueError:
+                pass
+    return result
+
+ADMIN_IDS = _parse_admin_ids()
 
 # Database Configuration
 DATABASE_PATH = os.getenv('DATABASE_PATH', './data/bot.db')
@@ -42,10 +50,13 @@ DATABASE_PATH = os.getenv('DATABASE_PATH', './data/bot.db')
 
 # Webhook Configuration (optional for production)
 WEBHOOK_URL = os.getenv('WEBHOOK_URL', '')
-WEBHOOK_PORT = int(os.getenv('WEBHOOK_PORT', '8443'))
+try:
+    WEBHOOK_PORT = int(os.getenv('WEBHOOK_PORT', '8443'))
+except ValueError:
+    WEBHOOK_PORT = 8443
 
 # Security Configuration
-SECRET_KEY = os.getenv('SECRET_KEY', 'your_secret_key_change_this')
+SECRET_KEY = os.getenv('SECRET_KEY', '')
 
 # Feature Flags
 ENABLE_PAYMENTS = os.getenv('ENABLE_PAYMENTS', 'true').lower() == 'true'
@@ -93,6 +104,9 @@ def validate_config():
     
     if not ADMIN_IDS:
         errors.append("ADMIN_IDS is not set or empty in environment variables")
+    
+    if not SECRET_KEY or SECRET_KEY == 'your_secret_key_change_this':
+        errors.append("SECRET_KEY is not set or using insecure default")
     
     if errors:
         error_msg = "\n".join(errors)

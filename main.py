@@ -245,7 +245,7 @@ class EngagementBot:
             
             logger.info("Starting bot polling...")
             await self.application.run_polling(
-                allowed_updates=['message', 'callback_query', 'chat_member']
+                allowed_updates=['message', 'callback_query', 'chat_member', 'my_chat_member']
             )
             
         except Exception as e:
@@ -263,7 +263,7 @@ class EngagementBot:
                 listen="0.0.0.0",
                 port=port,
                 webhook_url=webhook_url,
-                allowed_updates=['message', 'callback_query', 'chat_member']
+                allowed_updates=['message', 'callback_query', 'chat_member', 'my_chat_member']
             )
             
         except Exception as e:
@@ -290,7 +290,9 @@ def run():
 
     # Create data directory if it doesn't exist
     import os
-    os.makedirs(os.path.dirname(DATABASE_PATH) if os.path.dirname(DATABASE_PATH) else './data', exist_ok=True)
+    db_dir = os.path.dirname(DATABASE_PATH)
+    if db_dir:
+        os.makedirs(db_dir, exist_ok=True)
 
     # Create bot instance
     bot = EngagementBot(BOT_TOKEN, DATABASE_PATH)
@@ -322,7 +324,7 @@ def run():
         # Call the synchronous convenience method which manages its own loop.
         # This avoids nested loop management issues.
         bot.application.run_polling(
-            allowed_updates=['message', 'callback_query', 'chat_member']
+            allowed_updates=['message', 'callback_query', 'chat_member', 'my_chat_member']
         )
 
     except KeyboardInterrupt:

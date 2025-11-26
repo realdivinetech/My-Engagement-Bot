@@ -68,7 +68,7 @@ class BanService:
                 'reason': reason,
                 'expires_at': expires_at.isoformat() if expires_at else None,
                 'status': 'active',
-                'created_at': datetime.now().isoformat()
+                'created_at': datetime.now(timezone.utc).isoformat()
             }
             
             ban_id = await self.db_manager.add_ban(**ban_data)
@@ -139,7 +139,7 @@ class BanService:
                 # Update ban record with payment reference
                 await self.db_manager.update_ban(ban_info['ban_id'], {
                     'payment_id': payment_result['payment']['payment_id'],
-                    'appeal_started_at': datetime.now().isoformat()
+                    'appeal_started_at': datetime.now(timezone.utc).isoformat()
                 })
                 
                 logger.info(f"Ban appeal payment created for user {user_id}")
@@ -218,7 +218,7 @@ class BanService:
             if ban_id:
                 await self.db_manager.update_ban(ban_id, {
                     'status': 'lifted',
-                    'lifted_at': datetime.now().isoformat(),
+                    'lifted_at': datetime.now(timezone.utc).isoformat(),
                     'lifted_by': admin_id,
                     'lift_reason': reason
                 })

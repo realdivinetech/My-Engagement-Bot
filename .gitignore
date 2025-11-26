@@ -1,19 +1,14 @@
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[cod]
+*.pyc
+*.pyo
 *$py.class
 
 # Virtual environment
 venv/
 env/
 .venv/
-
-
-# Ignore Python bytecode
-__pycache__/
-*.pyc
-*.pyo
-*$py.class
 
 
 # Distribution / packaging
@@ -82,3 +77,6 @@ pylint.log
 
 # Other
 *.DS_Store
+
+issuesandfixes.txt
+\.env

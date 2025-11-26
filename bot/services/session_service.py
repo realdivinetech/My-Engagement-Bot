@@ -104,11 +104,10 @@ class SessionService:
             if existing:
                 return False
 
-            # Look up username if available
-            # db may have users table; fall back to empty
+            # Look up username by Telegram ID if available
             tg_username = None
             try:
-                user_row = await self.db.get_user_by_username(str(user_id))
+                user_row = await self.db.get_user_by_id(user_id)
                 tg_username = user_row.get('tg_username') if user_row else None
             except Exception:
                 tg_username = None
@@ -124,7 +123,7 @@ class SessionService:
         try:
             sid = session_id.id if hasattr(session_id, 'id') else session_id
             drops = await self.db.get_drops_by_session(sid, chat_id)
-            droppers = {d['tg_id']: d for d in drops}
+            droppers = {d['tg_id']: d for d in drops if 'tg_id' in d}
             signouts = await self.db.get_session_signouts(sid, chat_id)
             signed_out_ids = {s['tg_id'] for s in signouts}
             defaulters = [ {'user_id': uid, 'username': droppers[uid].get('tg_username')} for uid in droppers if uid not in signed_out_ids ]
@@ -141,7 +140,8 @@ class SessionService:
             signouts = await self.db.get_session_signouts(sid, chat_id)
             total_drops = len(drops)
             total_signouts = len(signouts)
-            defaulters_count = max(0, total_drops - total_signouts)
+            defaulters = await self.get_session_defaulters(chat_id, sid)
+            defaulters_count = len(defaulters)
             return {
                 'total_drops': total_drops,
                 'total_signouts': total_signouts,

@@ -255,6 +255,8 @@ def truncate_text(text: str, max_length: int = 100) -> str:
     Returns:
         Truncated text
     """
+    if max_length < 4:
+        return text[:max_length]
     if len(text) <= max_length:
         return text
     return text[:max_length-3] + "..."

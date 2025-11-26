@@ -21,6 +21,9 @@ async def admin_only(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool
         True if user is admin, False otherwise
     """
     try:
+        if not update.effective_user:
+            logger.warning("admin_only called without effective_user")
+            return False
         user_id = update.effective_user.id
         
         # Check if user is in admin list
@@ -40,16 +43,20 @@ async def admin_only(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool
                 logger.warning(f"Could not check chat admin status: {e}")
         
         # Send access denied message
-        await update.message.reply_text(
+        message = update.effective_message
+        if message:
+            await message.reply_text(
             "🚫 **Access Denied**\n\n"
             "This command is only available to administrators.",
             parse_mode='Markdown'
         )
         return False
         
-    except Exception as e:
-        logger.error(f"Error in admin_only check: {e}")
-        await update.message.reply_text("❌ Error checking admin permissions.")
+    except Exception:
+        logger.exception("Error in admin_only check")
+        message = update.effective_message
+        if message:
+            await message.reply_text("❌ Error checking admin permissions.")
         return False
 
 async def is_admin(user_id: int, chat_id: int, context: ContextTypes.DEFAULT_TYPE) -> bool:
@@ -76,11 +83,11 @@ async def is_admin(user_id: int, chat_id: int, context: ContextTypes.DEFAULT_TYP
                 user_id=user_id
             )
             return chat_member.status in ['administrator', 'creator']
-        except:
+        except Exception:
             return False
             
-    except Exception as e:
-        logger.error(f"Error checking admin status: {e}")
+    except Exception:
+        logger.exception("Error checking admin status")
         return False
 
 
@@ -107,10 +114,10 @@ async def admin_only_dm(update: Update, context: ContextTypes.DEFAULT_TYPE) -> b
         # Now perform normal admin check
         return await admin_only(update, context)
 
-    except Exception as e:
-        logger.error(f"Error in admin_only_dm: {e}")
+    except Exception:
+        logger.exception("Error in admin_only_dm")
         try:
             await update.message.reply_text("❌ Error checking admin permissions.")
         except Exception:
-            pass
+            logger.exception("Failed to send admin_only_dm error reply")
         return False

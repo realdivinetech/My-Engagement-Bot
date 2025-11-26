@@ -48,8 +48,9 @@ class SessionHandlers:
         user = update.effective_user
         chat = update.effective_chat
         
-        if not self.is_admin(user.id):
-            return await update.message.reply_text("❌ Only admins can start sessions.")
+        from ..utils.admin_check import admin_only
+        if not await admin_only(update, context):
+            return
         
         if chat.type not in ['group', 'supergroup']:
             return await update.message.reply_text("❌ This command must be used in a group.")
@@ -86,8 +87,9 @@ class SessionHandlers:
         user = update.effective_user
         chat = update.effective_chat
         
-        if not self.is_admin(user.id):
-            return await update.message.reply_text("❌ Only admins can end sessions.")
+        from ..utils.admin_check import admin_only
+        if not await admin_only(update, context):
+            return
         
         if chat.type not in ['group', 'supergroup']:
             return await update.message.reply_text("❌ This command must be used in a group.")
@@ -117,7 +119,7 @@ class SessionHandlers:
             "📢 Session ended. Signout period started! Say 'done' to sign out and earn +10 rep."
         )
         
-        logger.info(f"Session {session_id} ended by {user.id} in chat {chat.id}")
+        logger.info(f"Session {sid} ended by {user.id} in chat {chat.id}")
 
     # Backwards-compatible wrappers expected by main.py
     async def start_session(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -149,8 +151,9 @@ class SessionHandlers:
         user = update.effective_user
         chat = update.effective_chat
 
-        if not self.is_admin(user.id):
-            return await update.message.reply_text("❌ Only admins can start signout.")
+        from ..utils.admin_check import admin_only
+        if not await admin_only(update, context):
+            return
 
         if chat.type not in ['group', 'supergroup']:
             return await update.message.reply_text("❌ This command must be used in a group.")

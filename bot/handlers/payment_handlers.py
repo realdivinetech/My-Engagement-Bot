@@ -68,6 +68,22 @@ class PaymentHandlers:
             await self._show_pending_payments(query, user.id)
         elif data == "pay:close":
             await query.edit_message_text("Payment menu closed.")
+        elif data == "pay:back":
+            keyboard = [
+                [
+                    InlineKeyboardButton("💳 Pay Fine", callback_data="pay:fine"),
+                    InlineKeyboardButton("💰 Paid Drop", callback_data="pay:drop")
+                ],
+                [
+                    InlineKeyboardButton("📄 Pending Payments", callback_data="pay:pending"),
+                    InlineKeyboardButton("❌ Close", callback_data="pay:close")
+                ]
+            ]
+            await query.edit_message_text(
+                "💳 <b>Payment Menu</b>\n\nChoose an option:",
+                parse_mode="HTML",
+                reply_markup=InlineKeyboardMarkup(keyboard)
+            )
         elif data.startswith("pay:gateway:"):
             await self._process_gateway_selection(query, user.id, data)
     
@@ -205,10 +221,14 @@ class PaymentHandlers:
                 return
 
             identifier = context.args[0]
-            status = await self.payment_service.check_payment_status(identifier)
+            result = await self.payment_service.check_payment_status(identifier)
 
-            if status:
-                await update.message.reply_text(f"✅ Payment status: {status}")
+            if result:
+                status = result.get('status', 'unknown')
+                invoice_id = result.get('invoice_id', identifier)
+                await update.message.reply_text(
+                    f"✅ Payment Status\n\nInvoice: {invoice_id}\nStatus: {status}"
+                )
             else:
                 await update.message.reply_text("❌ Could not determine payment status.")
         except Exception as e:

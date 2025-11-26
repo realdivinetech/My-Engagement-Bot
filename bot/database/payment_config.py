@@ -208,14 +208,13 @@ class PaymentConfigManager:
             now = datetime.now(timezone.utc).isoformat()
             
             async with aiosqlite.connect(self.db_file, timeout=30) as db:
-                await db.execute("""
+                cursor = await db.execute("""
                     UPDATE payment_configs 
                     SET enabled=?, last_updated=?
                     WHERE gateway_name=?
                 """, (int(enabled), now, gateway_name))
-                
                 await db.commit()
-                return True
+                return cursor.rowcount > 0
         
         except Exception as e:
             logger.error(f"Error enabling/disabling gateway: {e}")

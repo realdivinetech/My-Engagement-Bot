@@ -66,7 +66,7 @@ class TestSessionService:
         topic_id = None
         mock_db_manager.get_user_signout.return_value = None
         mock_db_manager.add_signout.return_value = True
-        result = await session_service.record_signout(chat_id, user_id, session_id, topic_id)
+        result = await session_service.record_signout(chat_id, user_id, session_id)
         assert result is True
         mock_db_manager.add_signout.assert_called_once()
     
@@ -77,7 +77,7 @@ class TestSessionService:
         session_id = 123
         topic_id = None
         mock_db_manager.get_user_signout.return_value = {'tg_id': user_id}
-        result = await session_service.record_signout(chat_id, user_id, session_id, topic_id)
+        result = await session_service.record_signout(chat_id, user_id, session_id)
         assert result is False
         mock_db_manager.add_signout.assert_not_called()
     

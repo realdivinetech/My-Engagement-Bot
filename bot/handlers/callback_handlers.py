@@ -315,17 +315,18 @@ Select an option to manage bans:
                     await query.answer("❌ Failed to end session.")
 
             elif callback_data == 'session_summary':
+                session_id = None
                 session = await self.session_service.get_active_session(chat_id)
                 if not session:
                     if hasattr(self.db_manager, 'get_last_concluded_session_obj'):
                         session = await self.db_manager.get_last_concluded_session_obj(chat_id)
                     else:
-                        sid = await self.db_manager.get_last_concluded_session(chat_id)
-                        session = None
-                if not session and 'sid' not in locals():
+                        session_id = await self.db_manager.get_last_concluded_session(chat_id)
+                if not session and not session_id:
                     await query.edit_message_text("⚠️ No session found.")
                     return
-                session_id = session.id if session and hasattr(session, 'id') else locals().get('sid')
+                if session and hasattr(session, 'id'):
+                    session_id = session.id
                 drops = await self.db_manager.get_drops_by_session(session_id, chat_id)
                 total = len(drops)
                 accepted = await self.db_manager.get_accepted_count_by_session(session_id, chat_id)
@@ -336,17 +337,18 @@ Select an option to manage bans:
                 await query.edit_message_text(msg, reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="admin_sessions")]]))
 
             elif callback_data == 'session_audit':
+                session_id = None
                 session = await self.session_service.get_active_session(chat_id)
                 if not session:
                     if hasattr(self.db_manager, 'get_last_concluded_session_obj'):
                         session = await self.db_manager.get_last_concluded_session_obj(chat_id)
                     else:
-                        sid = await self.db_manager.get_last_concluded_session(chat_id)
-                        session = None
-                if not session and 'sid' not in locals():
+                        session_id = await self.db_manager.get_last_concluded_session(chat_id)
+                if not session and not session_id:
                     await query.edit_message_text("⚠️ No session found.")
                     return
-                session_id = session.id if session and hasattr(session, 'id') else locals().get('sid')
+                if session and hasattr(session, 'id'):
+                    session_id = session.id
                 drops = await self.db_manager.get_drops_by_session(session_id, chat_id)
                 droppers_ids = {d.get('tg_id') for d in drops}
                 signouts = await self.db_manager.get_session_signouts(session_id, chat_id)
@@ -370,17 +372,18 @@ Select an option to manage bans:
                 await query.edit_message_text("\n".join(lines)[:4000], reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="admin_sessions")]]))
 
             elif callback_data == 'session_droplist':
+                session_id = None
                 session = await self.session_service.get_active_session(chat_id)
                 if not session:
                     if hasattr(self.db_manager, 'get_last_concluded_session_obj'):
                         session = await self.db_manager.get_last_concluded_session_obj(chat_id)
                     else:
-                        sid = await self.db_manager.get_last_concluded_session(chat_id)
-                        session = None
-                if not session and 'sid' not in locals():
+                        session_id = await self.db_manager.get_last_concluded_session(chat_id)
+                if not session and not session_id:
                     await query.edit_message_text("⚠️ No session found.")
                     return
-                session_id = session.id if session and hasattr(session, 'id') else locals().get('sid')
+                if session and hasattr(session, 'id'):
+                    session_id = session.id
                 drops = await self.db_manager.get_drops_by_session(session_id, chat_id)
                 if not drops:
                     await query.edit_message_text("No drops found.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="admin_sessions")]]))
@@ -389,17 +392,18 @@ Select an option to manage bans:
                 await query.edit_message_text(text[:4000], reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="admin_sessions")]]))
 
             elif callback_data == 'session_defaulters':
+                session_id = None
                 session = await self.session_service.get_active_session(chat_id)
                 if not session:
                     if hasattr(self.db_manager, 'get_last_concluded_session_obj'):
                         session = await self.db_manager.get_last_concluded_session_obj(chat_id)
                     else:
-                        sid = await self.db_manager.get_last_concluded_session(chat_id)
-                        session = None
-                if not session and 'sid' not in locals():
+                        session_id = await self.db_manager.get_last_concluded_session(chat_id)
+                if not session and not session_id:
                     await query.edit_message_text("⚠️ No session found.")
                     return
-                session_id = session.id if session and hasattr(session, 'id') else locals().get('sid')
+                if session and hasattr(session, 'id'):
+                    session_id = session.id
                 drops = await self.db_manager.get_drops_by_session(session_id, chat_id)
                 droppers_ids = {d.get('tg_id') for d in drops}
                 signouts = await self.db_manager.get_session_signouts(session_id, chat_id)
@@ -854,19 +858,19 @@ Remember: This is about building a genuine engagement community. Play fair and h
             drop_amount = group_info.get('drop_payment_amount', 6.00) if group_info else 6.00
             
             # Create payment
-            payment_data = {
-                'user_id': user_id,
-                'chat_id': chat_id,
-                'amount': drop_amount,
-                'gateway': gateway,
-                'purpose': 'drop_permission',
-                'reference_id': topic_id
-            }
+            payment_result = await self.payment_service.create_payment(
+                user_id=user_id,
+                amount=drop_amount,
+                gateway=gateway,
+                purpose='drop_permission',
+                chat_id=chat_id
+            )
             
-            payment_result = await self.payment_service.create_payment(payment_data)
-            
-            if payment_result['success']:
-                payment_info = payment_result['payment']
+            if payment_result.get('success'):
+                payment_info = {
+                    'payment_url': payment_result['payment_url'],
+                    'payment_id': payment_result['payment_id']
+                }
                 
                 keyboard = [
                     [InlineKeyboardButton("💳 Pay Now", url=payment_info['payment_url'])],

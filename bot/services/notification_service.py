@@ -52,14 +52,22 @@ After successful payment:
 Click the button below to start the appeal process.
             """
             
-            await safe_send_dm(
-                bot,
-                user_id,
-                message,
-                group_id=ban_data.get('chat_id'),
-                mention_username=f"@{ban_data.get('username')}" if ban_data.get('username') else None,
-                parse_mode='Markdown'
-            )
+            try:
+                await bot.send_message(
+                    chat_id=user_id,
+                    text=message,
+                    reply_markup=reply_markup,
+                    parse_mode='Markdown'
+                )
+            except TelegramError:
+                await safe_send_dm(
+                    bot,
+                    user_id,
+                    message,
+                    group_id=ban_data.get('chat_id'),
+                    mention_username=f"@{ban_data.get('username')}" if ban_data.get('username') else None,
+                    parse_mode='Markdown'
+                )
             
             logger.info(f"Ban notification sent to user {user_id}")
             return True
@@ -84,13 +92,21 @@ Click the button below to start the appeal process.
                 reply_markup = None
                 message += "\n\nPlease contact an admin for a new invite link."
             
-            await safe_send_dm(
-                bot,
-                user_id,
-                message,
-                group_id=chat_id,
-                parse_mode='Markdown'
-            )
+            try:
+                await bot.send_message(
+                    chat_id=user_id,
+                    text=message,
+                    reply_markup=reply_markup,
+                    parse_mode='Markdown'
+                )
+            except TelegramError:
+                await safe_send_dm(
+                    bot,
+                    user_id,
+                    message,
+                    group_id=chat_id,
+                    parse_mode='Markdown'
+                )
             
             logger.info(f"Unban notification sent to user {user_id}")
             return True
@@ -136,12 +152,20 @@ You can now drop your link in the current session.
 Your payment has been processed successfully.
                 """
             
-            await safe_send_dm(
-                bot,
-                user_id,
-                message,
-                parse_mode='Markdown'
-            )
+            try:
+                await bot.send_message(
+                    chat_id=user_id,
+                    text=message,
+                    reply_markup=reply_markup if 'reply_markup' in locals() else None,
+                    parse_mode='Markdown'
+                )
+            except TelegramError:
+                await safe_send_dm(
+                    bot,
+                    user_id,
+                    message,
+                    parse_mode='Markdown'
+                )
             
             logger.info(f"Payment confirmation sent to user {user_id}")
             return True

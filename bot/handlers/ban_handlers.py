@@ -200,19 +200,19 @@ class BanHandlers:
             fine_amount = group_info.get('fine_amount', 5.00) if group_info else 5.00
             
             # Create payment
-            payment_data = {
-                'user_id': user_id,
-                'chat_id': chat_id,
-                'amount': fine_amount,
-                'gateway': gateway,
-                'purpose': 'fine',
-                'reference_id': ban_id
-            }
+            payment_result = await self.payment_service.create_payment(
+                user_id=user_id,
+                amount=fine_amount,
+                gateway=gateway,
+                purpose='fine',
+                chat_id=chat_id
+            )
             
-            payment_result = await self.payment_service.create_payment(payment_data)
-            
-            if payment_result['success']:
-                payment_info = payment_result['payment']
+            if payment_result.get('success'):
+                payment_info = {
+                    'payment_url': payment_result['payment_url'],
+                    'payment_id': payment_result['payment_id']
+                }
                 
                 keyboard = [
                     [InlineKeyboardButton("💳 Pay Now", url=payment_info['payment_url'])],
@@ -267,7 +267,8 @@ After payment, you'll be automatically unbanned and receive a group invite link.
             # Calculate expiry if temporary ban
             expires_at = None
             if duration_days:
-                until_ts = int((datetime.now() + timedelta(days=duration_days)).timestamp())            
+                expires_at = datetime.now() + timedelta(days=duration_days)
+                until_ts = int(expires_at.timestamp())            
             # Create ban record
             ban_data = {
                 'chat_id': chat_id,
@@ -404,9 +405,9 @@ After payment, you'll be automatically unbanned and receive a group invite link.
             ban_id = job_data['ban_id']
             
             # Check payment status
-            payment_status = await self.payment_service.check_payment_status(payment_id)
+            status_info = await self.payment_service.check_payment_status(str(payment_id))
             
-            if payment_status['status'] == 'completed':
+            if status_info.get('status') == 'completed':
                 # Process automatic unban
                 ban_info = await self.db_manager.get_ban(ban_id)
                 if ban_info and ban_info['status'] == 'active':
@@ -792,7 +793,7 @@ After payment, you'll be automatically unbanned and receive a group invite link.
                         try:
                             await context.bot.send_message(
                                 chat_id=tg_id,
-                                text=f"🚫 You’ve been removed from {chat.title} for being a defaulter. Contact an admin if this was a mistake.",
+                                text=f"🚫 You've been removed from {chat.title} for being a defaulter. Contact an admin if this was a mistake.",
                             )
                         except Exception:
                             pass
