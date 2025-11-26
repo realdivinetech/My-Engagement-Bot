@@ -308,6 +308,23 @@ def extract_twitter_handle(link: str) -> Optional[str]:
     except Exception:
         return None
 
+def extract_tweet_id(link: str) -> Optional[str]:
+    """
+    Extract tweet/status ID from a Twitter/X link.
+    """
+    try:
+        parsed = urlparse(link.strip())
+        path_parts = parsed.path.strip('/').split('/')
+        for i, part in enumerate(path_parts):
+            if part.lower() == 'status' and i + 1 < len(path_parts):
+                status_id = path_parts[i+1]
+                import re
+                if re.match(r'^\d+$', status_id):
+                    return status_id
+        return None
+    except Exception:
+        return None
+
 def validate_ban_duration(duration: str) -> bool:
     """
     Validate ban duration format.

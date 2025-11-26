@@ -161,6 +161,7 @@ class EngagementBot:
             self.application.add_handler(CommandHandler("setmaxdrops", self.handlers['admin'].set_max_drops))
             self.application.add_handler(CommandHandler("pendingpayments", self.handlers['admin'].pending_payments))
             self.application.add_handler(CommandHandler("paymentsettings", self.handlers['admin'].payment_settings))
+            self.application.add_handler(CommandHandler("paymentsetting", self.handlers['admin'].payment_settings))
             # Admin stats
             self.application.add_handler(CommandHandler("stats", self.handlers['admin'].stats_cmd))
             
@@ -176,6 +177,7 @@ class EngagementBot:
             self.application.add_handler(CommandHandler("xid", self.handlers['user'].handle_xid))
             self.application.add_handler(CommandHandler("myxid", self.handlers['user'].handle_myxid))
             self.application.add_handler(CommandHandler("leaderboard", self.handlers['user'].handle_leaderboard))
+            self.application.add_handler(CommandHandler("changexid", self.handlers['user'].handle_xid))
             self.application.add_handler(CommandHandler("manual", self.handlers['user'].handle_manual))
             self.application.add_handler(CommandHandler("rules", self.handlers['user'].handle_rules))
             # User commands overview
@@ -307,7 +309,7 @@ def run():
                 from aiohttp import web
                 from bot.server.webhook_server import create_webhook_app
                 def _start_web_server(app):
-                    web.run_app(app, host="0.0.0.0", port=WEBHOOK_PORT)
+                    web.run_app(app, host="0.0.0.0", port=WEBHOOK_PORT, handle_signals=False)
                 app = create_webhook_app(bot.payment_service)
                 import threading
                 t = threading.Thread(target=_start_web_server, args=(app,), daemon=True)

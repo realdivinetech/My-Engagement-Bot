@@ -26,7 +26,6 @@ import aiosqlite
 import logging
 import random
 import time
-import html
 from datetime import datetime, timedelta, timezone, time
 from dotenv import load_dotenv
 from typing import Optional, Tuple, List
@@ -72,26 +71,18 @@ X_LINK_RE = re.compile(r"(?:https?://)?(?:www\.)?(?:x\.com|twitter\.com)/([^/]+)
 def is_admin(user_id: int) -> bool:
     return user_id in ADMIN_IDS
 
-
 async def init_db():
-    """Create DB and tables if they don't exist - COMPLETE NEW SCHEMA"""
+    """Create DB and tables if they don't exist - updated schema with chat_id for group scoping"""
     async with aiosqlite.connect(DB_FILE, timeout=30) as db:
         await db.execute("PRAGMA journal_mode=DELETE;")
-
         await db.executescript(
             """
-            ----------------------------------------------------
-            -- Groups allowed to use the bot
-            ----------------------------------------------------
             CREATE TABLE IF NOT EXISTS groups (
                 chat_id INTEGER PRIMARY KEY,
                 title TEXT,
                 joined_at TEXT
             );
 
-            ----------------------------------------------------
-            -- XID mapping for users (Telegram → X username)
-            ----------------------------------------------------
             CREATE TABLE IF NOT EXISTS xid_map (
                 tg_id INTEGER PRIMARY KEY,
                 tg_username TEXT,
@@ -99,9 +90,6 @@ async def init_db():
                 pending_x TEXT
             );
 
-            ----------------------------------------------------
-            -- SESSION MODE TABLES (unchanged)
-            ----------------------------------------------------
             CREATE TABLE IF NOT EXISTS sessions (
                 id INTEGER PRIMARY KEY,
                 chat_id INTEGER,
@@ -117,8 +105,6 @@ async def init_db():
 
             CREATE TABLE IF NOT EXISTS drops (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-
-                -- OLD SESSION FIELDS
                 session_id INTEGER,
                 chat_id INTEGER,
                 tg_id INTEGER,
@@ -127,13 +113,6 @@ async def init_db():
                 link TEXT,
                 timestamp TEXT,
                 message_id INTEGER,
-
-                -- NEW FIELDS FOR TOPIC / N-LINKS MODE
-                topic_id INTEGER,
-                bot_message_id INTEGER,
-                accepted INTEGER DEFAULT 0,
-                accepted_at TEXT,
-
                 UNIQUE (session_id, chat_id, tg_id)
             );
 
@@ -147,9 +126,6 @@ async def init_db():
                 UNIQUE (session_id, chat_id, tg_id)
             );
 
-            ----------------------------------------------------
-            -- Banned users + reputation
-            ----------------------------------------------------
             CREATE TABLE IF NOT EXISTS banned (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 tg_id INTEGER,
@@ -164,18 +140,12 @@ async def init_db():
                 score INTEGER DEFAULT 0
             );
 
-            ----------------------------------------------------
-            -- Group settings
-            ----------------------------------------------------
             CREATE TABLE IF NOT EXISTS group_settings (
                 chat_id INTEGER PRIMARY KEY,
                 reminder_interval INTEGER DEFAULT 10,
                 media_only INTEGER DEFAULT 0
             );
 
-            ----------------------------------------------------
-            -- Temporary bans
-            ----------------------------------------------------
             CREATE TABLE IF NOT EXISTS temp_bans (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 chat_id INTEGER,
@@ -183,9 +153,6 @@ async def init_db():
                 unban_time TEXT
             );
 
-            ----------------------------------------------------
-            -- Store all session messages
-            ----------------------------------------------------
             CREATE TABLE IF NOT EXISTS session_messages (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 session_id INTEGER,
@@ -193,9 +160,7 @@ async def init_db():
                 message_id INTEGER
             );
 
-            ----------------------------------------------------
-            -- Pending outbound messages
-            ----------------------------------------------------
+           
             CREATE TABLE IF NOT EXISTS pending_messages (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 user_id INTEGER,
@@ -204,64 +169,25 @@ async def init_db():
                 group_id INTEGER,
                 timestamp TEXT
             );
-
-            ----------------------------------------------------
-            -- Defaulter bans
-            ----------------------------------------------------
+            
             CREATE TABLE IF NOT EXISTS defaulter_bans (
-                chat_id BIGINT NOT NULL,
-                user_id BIGINT NOT NULL,
-                until_date TIMESTAMP NOT NULL,
-                restricted BOOLEAN DEFAULT FALSE,
-                reason TEXT,
-                PRIMARY KEY (chat_id, user_id)
+            chat_id BIGINT NOT NULL,
+            user_id BIGINT NOT NULL,
+            until_date TIMESTAMP NOT NULL,
+            restricted BOOLEAN DEFAULT FALSE,
+            reason TEXT,
+            PRIMARY KEY (chat_id, user_id)
             );
-
-            ----------------------------------------------------
-            -- Allowed groups
-            ----------------------------------------------------
             CREATE TABLE IF NOT EXISTS allowed_groups (
-                chat_id INTEGER PRIMARY KEY,
-                title TEXT,
-                approved INTEGER DEFAULT 0,
-                added_by INTEGER,
-                added_at TEXT
-            );
-
-            ----------------------------------------------------
-            -- NEW TOPIC SYSTEM TABLE
-            ----------------------------------------------------
-            CREATE TABLE IF NOT EXISTS topics (
-                topic_id INTEGER PRIMARY KEY,
-                group_id INTEGER NOT NULL,
-                topic_name TEXT,
-                mode TEXT DEFAULT 'session',  -- session | links:N
-                approved INTEGER DEFAULT 0,
-                signout_topic_id INTEGER,
-                created_at TEXT DEFAULT CURRENT_TIMESTAMP
-            );
-
-            CREATE INDEX IF NOT EXISTS idx_topics_group ON topics(group_id);
-
-            ----------------------------------------------------
-            -- NEW REACTIONS TABLE (FOR N-LINKS MODE)
-            ----------------------------------------------------
-            CREATE TABLE IF NOT EXISTS reactions (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                drop_id INTEGER NOT NULL,
-                reacted_by_tg_id INTEGER NOT NULL,
-                reacted_by_tg_username TEXT,
-                emoji TEXT,
-                reacted_at TEXT DEFAULT CURRENT_TIMESTAMP,
-                UNIQUE(drop_id, reacted_by_tg_id)
-            );
-
-            CREATE INDEX IF NOT EXISTS idx_reactions_drop ON reactions(drop_id);
-            CREATE INDEX IF NOT EXISTS idx_reactions_user ON reactions(reacted_by_tg_id);
+            chat_id INTEGER PRIMARY KEY,
+            title TEXT,
+            approved INTEGER DEFAULT 0,
+            added_by INTEGER,
+            added_at TEXT
+);
 
             """
         )
-
         await db.commit()
 
 # ─────────────────────────────────────
@@ -334,25 +260,41 @@ async def get_x_username(tg_id: int) -> Optional[str]:
         return row[0] if row else None
 
 async def migrate_db():
-    """Minimal migration for future upgrades."""
+    """Ensure all required tables and columns exist (non-destructive migration)."""
     try:
         async with aiosqlite.connect(DB_FILE, timeout=30) as db:
-
-            # Ensure message_id exists (backward compatibility)
+            # Check and add message_id column to drops if missing
             try:
                 await db.execute("ALTER TABLE drops ADD COLUMN message_id INTEGER")
+                logger.info("✅ Added message_id column to drops table.")
             except Exception:
                 pass
-
-            # Remove duplicates (old logic)
+            # Create group_settings table if missing
+            await db.execute("""CREATE TABLE IF NOT EXISTS group_settings (
+                chat_id INTEGER PRIMARY KEY,
+                media_only INTEGER DEFAULT 0,
+                reminder_interval INTEGER DEFAULT 10
+            )""")
+            # Create session_messages table if missing
+            await db.execute("""CREATE TABLE IF NOT EXISTS session_messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                chat_id INTEGER,
+                session_id INTEGER,
+                message_id INTEGER
+            )""")
+            # Create temp_bans table if missing
+            await db.execute("""CREATE TABLE IF NOT EXISTS temp_bans (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                chat_id INTEGER,
+                tg_id INTEGER,
+                unban_time TEXT
+            )""")
+            # Remove duplicates if any in drops and done
             await db.execute("DELETE FROM drops WHERE id NOT IN (SELECT min(id) FROM drops GROUP BY session_id, chat_id, tg_id)")
             await db.execute("DELETE FROM done WHERE id NOT IN (SELECT min(id) FROM done GROUP BY session_id, chat_id, tg_id)")
-
             await db.commit()
-
     except Exception as e:
         logger.error(f"Migration failed: {e}")
-
 
 
 
@@ -368,480 +310,6 @@ async def ensure_group_registered(chat_id: int, title: str = None):
                 logger.info(f"Registered new group {chat_id} ({title})")
     except Exception as e:
         logger.error(f"Failed to register group {chat_id}: {e}")
-
-
-# ----------------------------
-# Topic helpers
-# ----------------------------
-async def get_topic(chat_id: int, topic_id: int):
-    """Return topic row dict or None for a thread/topic in a group."""
-    if not topic_id:
-        return None
-    async with aiosqlite.connect(DB_FILE, timeout=30) as db:
-        cur = await db.execute(
-            "SELECT topic_id, group_id, topic_name, mode, approved, signout_topic_id, created_at FROM topics WHERE topic_id=? AND group_id=?",
-            (topic_id, chat_id)
-        )
-        row = await cur.fetchone()
-        if not row:
-            return None
-        return {
-            "topic_id": row[0],
-            "group_id": row[1],
-            "topic_name": row[2],
-            "mode": row[3],
-            "approved": bool(row[4]),
-            "signout_topic_id": row[5],
-            "created_at": row[6],
-        }
-
-async def register_topic_if_missing(chat_id: int, topic_id: int, topic_name: str = ""):
-    """Create a topics row if absent (approved defaults to 0). Useful if you want auto-discovery."""
-    async with aiosqlite.connect(DB_FILE, timeout=30) as db:
-        await db.execute("""
-            INSERT OR IGNORE INTO topics (topic_id, group_id, topic_name, approved)
-            VALUES (?, ?, ?, 0)
-        """, (topic_id, chat_id, topic_name or ""))
-        await db.commit()
-
-
-async def get_last_accepted_for_user_in_topic(tg_id: int, topic_id: int):
-    async with aiosqlite.connect(DB_FILE, timeout=30) as db:
-        cur = await db.execute(
-            "SELECT accepted_at FROM drops WHERE tg_id=? AND topic_id=? AND accepted=1 ORDER BY accepted_at DESC LIMIT 1",
-            (tg_id, topic_id)
-        )
-        row = await cur.fetchone()
-        return row[0] if row and row[0] else None
-
-
-async def count_user_reacted_distinct_drops_since(tg_id: int, topic_id: int, since_ts: Optional[str]):
-    async with aiosqlite.connect(DB_FILE, timeout=30) as db:
-        if since_ts:
-            cur = await db.execute("""
-                SELECT COUNT(DISTINCT r.drop_id)
-                FROM reactions r
-                JOIN drops d ON d.id = r.drop_id
-                WHERE r.reacted_by_tg_id = ?
-                  AND d.topic_id = ?
-                  AND d.timestamp > ?
-            """, (tg_id, topic_id, since_ts))
-        else:
-            cur = await db.execute("""
-                SELECT COUNT(DISTINCT r.drop_id)
-                FROM reactions r
-                JOIN drops d ON d.id = r.drop_id
-                WHERE r.reacted_by_tg_id = ?
-                  AND d.topic_id = ?
-            """, (tg_id, topic_id))
-        row = await cur.fetchone()
-        return row[0] if row else 0
-
-
-# ----------------------------
-# Callback query handler for N-links reaction button
-# data format: nreact:<drop_id>
-# ----------------------------
-
-async def handle_nreaction_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Callback when someone presses ✔ I engaged on a drop inside links:N topics."""
-    query = update.callback_query
-    user = query.from_user
-    user_id = user.id
-
-    await query.answer()
-
-    try:
-        drop_id = int(query.data.split(":")[1])
-    except:
-        return await query.answer("Invalid reaction.", show_alert=True)
-
-    # 1️⃣ Get drop details
-    async with aiosqlite.connect(DB_FILE, timeout=30) as db:
-        cur = await db.execute("""
-            SELECT tg_id, tg_username, topic_id, chat_id, accepted
-            FROM drops WHERE id=?
-        """, (drop_id,))
-        row = await cur.fetchone()
-
-    if not row:
-        return await query.answer("This drop no longer exists.", show_alert=True)
-
-    owner_id, owner_username, topic_id, chat_id, already_accepted = row
-
-    if already_accepted:
-        return await query.answer("This drop is already accepted.", show_alert=True)
-
-    # 2️⃣ Prevent user reacting to their own drop
-    if user_id == owner_id:
-        return await query.answer("You cannot react to your own drop.", show_alert=True)
-
-    # 3️⃣ Prevent double reaction
-    async with aiosqlite.connect(DB_FILE, timeout=30) as db:
-        cur = await db.execute("""
-            SELECT COUNT(*) FROM reactions
-            WHERE drop_id=? AND reacted_by_tg_id=?
-        """, (drop_id, user_id))
-        count = (await cur.fetchone())[0]
-
-    if count > 0:
-        return await query.answer("You already engaged this drop.", show_alert=True)
-
-    # 4️⃣ Insert reaction
-    async with aiosqlite.connect(DB_FILE, timeout=30) as db:
-        await db.execute("""
-            INSERT INTO reactions (drop_id, reacted_by_tg_id, reacted_by_tg_username, emoji)
-            VALUES (?, ?, ?, '✔')
-        """, (drop_id, user_id, user.username or ""))
-        await db.commit()
-
-    # 5️⃣ Count how many UNIQUE drops the OWNER has engaged since last accepted
-    last_accepted = await get_last_accepted_for_user_in_topic(owner_id, topic_id)
-    reacted_count = await count_user_reacted_distinct_drops_since(owner_id, topic_id, last_accepted)
-
-    # 6️⃣ Get required count for this topic (parse "links:N")
-    topic_row = await get_topic(chat_id, topic_id)
-    mode = topic_row["mode"]
-    m = re.search(r"(\d+)", mode)
-    required_n = int(m.group(1)) if m else 20
-
-    remaining = required_n - reacted_count
-
-    # 7️⃣ If completed → accept ALL pending drops by owner in this topic
-    if remaining <= 0:
-        now_iso = datetime.now(timezone.utc).isoformat()
-
-        async with aiosqlite.connect(DB_FILE, timeout=30) as db:
-            # Mark all user's drops in this topic as accepted
-            await db.execute("""
-                UPDATE drops
-                SET accepted=1, accepted_at=?
-                WHERE topic_id=? AND tg_id=? AND accepted=0
-            """, (now_iso, topic_id, owner_id))
-            await db.commit()
-
-        # Edit bot message to show ACCEPTED
-        try:
-            await query.edit_message_text("🎉 Drop accepted! Engagement requirement met.")
-        except:
-            pass
-
-        # Notify the owner
-        await safe_send_dm(
-            context,
-            owner_id,
-            f"🎉 Your drop in topic {topic_id} has been ACCEPTED!\nYou met the required {required_n} engagements.",
-            group_id=chat_id
-        )
-
-        return
-
-
-
-
-async def handle_links_drop(update: Update, context: ContextTypes.DEFAULT_TYPE, topic_row_or_id, required_n: int):
-    """
-    Handles drops inside a 'links:N' topic.
-    topic_row_or_id may be either a topic dict (from get_topic) or the topic_id (int).
-    """
-    message = update.message
-    if not message or not message.text:
-        return
-
-    chat = update.effective_chat
-    chat_id = chat.id
-    thread_id = getattr(message, "message_thread_id", None)
-    user = update.effective_user
-    text = message.text.strip()
-
-    # Normalize topic_id
-    if isinstance(topic_row_or_id, dict):
-        topic_id = topic_row_or_id["topic_id"]
-    else:
-        topic_id = int(topic_row_or_id)
-
-    # Extract X link
-    res = extract_x_from_link(text)
-    if not res:
-        # Not a valid X link inside links topic -> delete & notify
-        try:
-            await message.delete()
-        except Exception:
-            pass
-        await safe_send_dm(context, user.id, f"❌ Please drop a valid X link in this topic (requires {required_n} engagements).", group_id=chat_id)
-        return
-
-    x_username, status_id = res
-
-    # Ensure user mapping exists (optional)
-    try:
-        async with aiosqlite.connect(DB_FILE, timeout=30) as db:
-            await db.execute(
-                "INSERT OR IGNORE INTO xid_map (tg_id, tg_username, x_username) VALUES (?, ?, ?)",
-                (user.id, user.username or "", x_username)
-            )
-            await db.commit()
-    except Exception as e:
-        logger.error(f"Failed to upsert xid_map for {user.id}: {e}")
-
-    # Determine last accepted time for this user in this topic
-    last_accepted = await get_last_accepted_for_user_in_topic(user.id, topic_id)
-
-    # Count how many distinct drops this user has reacted to in this topic since last accepted
-    reacted_count = await count_user_reacted_distinct_drops_since(user.id, topic_id, last_accepted)
-
-    # If user has enough reactions already, ACCEPT immediately
-    now_iso = datetime.now(timezone.utc).isoformat()
-    if reacted_count >= required_n:
-        # Accept drop: insert record with accepted=1, accepted_at=now
-        try:
-            async with aiosqlite.connect(DB_FILE, timeout=30) as db:
-                await db.execute("""
-                    INSERT INTO drops (session_id, chat_id, tg_id, tg_username, x_username, link, timestamp, message_id, topic_id, bot_message_id, accepted, accepted_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
-                """, (None, chat_id, user.id, user.username or "", x_username, text, now_iso, getattr(message, "message_id", None), topic_id, None, now_iso))
-                await db.commit()
-                cur = await db.execute("SELECT id FROM drops WHERE chat_id=? AND tg_id=? AND topic_id=? ORDER BY id DESC LIMIT 1", (chat_id, user.id, topic_id))
-                row = await cur.fetchone()
-                drop_id = row[0] if row else None
-        except Exception as e:
-            logger.error(f"Failed to insert accepted drop: {e}")
-            drop_id = None
-
-        # Delete original message
-        try:
-            await message.delete()
-        except Exception:
-            pass
-
-        # Bot repost accepted message
-        repost_text = f"✅ Drop accepted\nTG: @{user.username or user.id}\nX: {x_username}\n{ text }"
-        try:
-            bot_msg = await context.bot.send_message(chat_id=chat_id, text=repost_text, reply_to_message_id=None)
-            # Update bot_message_id on the drop record
-            if drop_id:
-                async with aiosqlite.connect(DB_FILE, timeout=30) as db:
-                    await db.execute("UPDATE drops SET bot_message_id=?, accepted=1, accepted_at=? WHERE id=?", (bot_msg.message_id, now_iso, drop_id))
-                    await db.commit()
-        except Exception:
-            pass
-
-        await safe_send_dm(context, user.id, f"✅ Your drop has been accepted in topic. Thank you!", group_id=chat_id)
-        return
-
-    # If not enough reactions: record a pending drop (accepted=0), post bot repost with inline button so others can react
-    try:
-        async with aiosqlite.connect(DB_FILE, timeout=30) as db:
-            timestamp = datetime.now(timezone.utc).isoformat()
-            await db.execute("""
-                INSERT INTO drops (session_id, chat_id, tg_id, tg_username, x_username, link, timestamp, message_id, topic_id, accepted)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
-            """, (None, chat_id, user.id, user.username or "", x_username, text, timestamp, getattr(message, "message_id", None), topic_id))
-            await db.commit()
-            cur = await db.execute("SELECT id FROM drops WHERE chat_id=? AND tg_id=? AND topic_id=? ORDER BY id DESC LIMIT 1", (chat_id, user.id, topic_id))
-            row = await cur.fetchone()
-            drop_id = row[0] if row else None
-    except Exception as e:
-        logger.error(f"Failed to record pending drop: {e}")
-        drop_id = None
-
-    # Delete original message (so only bot repost remains)
-    try:
-        await message.delete()
-    except Exception:
-        pass
-
-    # Post bot repost with inline "I engaged" button
-    bot_text = f"🔁 Pending drop — @{user.username or user.id}\nX: {x_username}\n{ text }\n\nNeeded: {required_n} engagements to accept."
-    keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("✔ I engaged", callback_data=f"nreact:{drop_id}")]])
-    try:
-        bot_msg = await context.bot.send_message(chat_id=chat_id, text=bot_text, reply_markup=keyboard)
-        # Update the drops row with bot_message_id
-        if drop_id:
-            async with aiosqlite.connect(DB_FILE, timeout=30) as db:
-                await db.execute("UPDATE drops SET bot_message_id=? WHERE id=?", (bot_msg.message_id, drop_id))
-                await db.commit()
-    except Exception as e:
-        logger.error(f"Failed to post pending bot repost: {e}")
-
-    await safe_send_dm(context, user.id, f"Your drop is pending. You currently have {reacted_count}/{required_n} engagements. Keep engaging — others can press the 'I engaged' button to count.", group_id=chat_id)
-    return
-
-async def cmd_settopicmode(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    user = update.effective_user
-    if not is_admin(user.id):
-        return await update.message.reply_text("❌ Admin only.")
-    chat = update.effective_chat
-    if chat.type not in ['group', 'supergroup']:
-        return await update.message.reply_text("⚠️ Use this command inside the group topic you want to configure (reply in the topic).")
-    # Support two modes: /settopicmode session  OR /settopicmode links:20 OR /settopicmode links 20
-    args = context.args or []
-    if not args:
-        return await update.message.reply_text("Usage: /settopicmode <session|links:N> (run inside the topic thread)")
-    mode_raw = " ".join(args)
-    thread_id = getattr(update.message, "message_thread_id", None)
-    if not thread_id:
-        return await update.message.reply_text("⚠️ You need to run this command in the topic thread you want to configure.")
-    mode = mode_raw.strip().lower()
-    async with aiosqlite.connect(DB_FILE, timeout=30) as db:
-        await db.execute("""
-            INSERT OR REPLACE INTO topics (topic_id, group_id, topic_name, mode, approved)
-            VALUES (?, ?, ?, ?, 1)
-        """, (thread_id, chat.id, f"Topic {thread_id}", mode))
-        await db.commit()
-    return await update.message.reply_text(f"✅ Topic {thread_id} in group set to mode '{mode}'.")
-
-
-async def get_all_topics_for_group(group_id: int):
-    async with aiosqlite.connect(DB_FILE, timeout=30) as db:
-        cur = await db.execute("""
-            SELECT topic_id, topic_name, mode, approved, created_at
-            FROM topics
-            WHERE group_id=?
-            ORDER BY created_at ASC
-        """, (group_id,))
-        rows = await cur.fetchall()
-
-    results = []
-    for t in rows:
-        results.append({
-            "topic_id": t[0],
-            "topic_name": t[1] or "",
-            "mode": t[2] or "session",
-            "approved": bool(t[3]),
-            "created_at": t[4],
-        })
-    return results
-
-
-async def update_topic_mode(group_id: int, topic_id: int, mode: str):
-    async with aiosqlite.connect(DB_FILE, timeout=30) as db:
-        await db.execute("""
-            UPDATE topics SET mode=? WHERE group_id=? AND topic_id=?
-        """, (mode, group_id, topic_id))
-        await db.commit()
-
-
-async def update_topic_name(group_id: int, topic_id: int, name: str):
-    async with aiosqlite.connect(DB_FILE, timeout=30) as db:
-        await db.execute("""
-            UPDATE topics SET topic_name=? WHERE group_id=? AND topic_id=?
-        """, (name, group_id, topic_id))
-        await db.commit()
-
-# ============================================================
-# ADMIN COMMANDS FOR TOPIC MANAGEMENT
-# /approvetopic
-# /unapprovetopic
-# /topicmode
-# /setsignouttopic
-# ============================================================
-
-# ============================================================
-# TOPIC ADMIN COMMANDS  (SLASH COMMAND ENTRY POINTS)
-# ============================================================
-
-async def cmd_approve_topic(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Admin approval of a topic using /approvetopic <topic_id>"""
-    user_id = update.effective_user.id
-    if not is_admin(user_id):
-        return await update.message.reply_text("❌ Admin only.")
-
-    if not context.args:
-        return await update.message.reply_text("Usage:\n/approvetopic <topic_id>")
-
-    topic_id = int(context.args[0])
-
-    async with aiosqlite.connect(DB_FILE) as db:
-        await db.execute("UPDATE topics SET approved=1 WHERE topic_id=?", (topic_id,))
-        await db.commit()
-
-    await update.message.reply_text(f"🟢 Topic {topic_id} approved successfully.")
-
-
-async def cmd_unapprove_topic(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Admin unapprove topic using /unapprovetopic <topic_id>"""
-    user_id = update.effective_user.id
-    if not is_admin(user_id):
-        return await update.message.reply_text("❌ Admin only.")
-
-    if not context.args:
-        return await update.message.reply_text("Usage:\n/unapprovetopic <topic_id>")
-
-    topic_id = int(context.args[0])
-
-    async with aiosqlite.connect(DB_FILE) as db:
-        await db.execute("UPDATE topics SET approved=0 WHERE topic_id=?", (topic_id,))
-        await db.commit()
-
-    await update.message.reply_text(f"🔴 Topic {topic_id} unapproved.")
-
-
-async def cmd_topic_mode(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Admin sets topic mode via command."""
-    user_id = update.effective_user.id
-    if not is_admin(user_id):
-        return await update.message.reply_text("❌ Admin only.")
-
-    if len(context.args) < 2:
-        return await update.message.reply_text(
-            "Usage:\n/topicmode <topic_id> <session | links:N>"
-        )
-
-    topic_id = int(context.args[0])
-    mode = context.args[1]
-
-    async with aiosqlite.connect(DB_FILE) as db:
-        await db.execute("UPDATE topics SET mode=? WHERE topic_id=?", (mode, topic_id))
-        await db.commit()
-
-    await update.message.reply_text(f"⚙️ Topic {topic_id} mode updated → {mode}")
-
-
-async def cmd_set_signout_topic(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Admin sets a topic as the signout topic (via slash command)."""
-    user_id = update.effective_user.id
-    if not is_admin(user_id):
-        return await update.message.reply_text("❌ Admin only.")
-
-    if len(context.args) < 2:
-        return await update.message.reply_text("Usage:\n/setsignouttopic <topic_id> <signout_topic_id>")
-
-    topic_id = int(context.args[0])
-    signout_topic_id = int(context.args[1])
-
-    async with aiosqlite.connect(DB_FILE) as db:
-        await db.execute(
-            "UPDATE topics SET signout_topic_id=? WHERE topic_id=?",
-            (signout_topic_id, topic_id)
-        )
-        await db.commit()
-
-    await update.message.reply_text(f"📝 Topic {topic_id} now uses signout topic {signout_topic_id}.")
-
-
-
-async def get_effective_mode(chat_id: int, thread_id: int | None):
-    """
-    Returns tuple: (mode, source)
-    source = 'topic' or 'group'
-    """
-    # 1. Topic mode override
-    if thread_id:
-        topic = await get_topic(chat_id, thread_id)
-        if topic and topic["approved"]:
-            return topic["mode"], "topic"
-
-    # 2. Group default mode
-    async with aiosqlite.connect(DB_FILE, timeout=30) as db:
-        cur = await db.execute("SELECT default_mode FROM group_settings WHERE chat_id=?", (chat_id,))
-        row = await cur.fetchone()
-
-    return (row[0] if row else "session", "group")
-
-
-
-
 
 # ----------------------------
 # Session / signout helpers (group-scoped)
@@ -1057,34 +525,6 @@ async def safe_send_dm(
     except Exception as e:
         print(f"[safe_send_dm] ❌ Unexpected error sending DM to {user_id}: {e}")
         return False
-
-async def cmd_setdefaultmode(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    chat = update.effective_chat
-    user = update.effective_user
-
-    if not is_admin(user.id):
-        return await update.message.reply_text("❌ Admin only.")
-
-    if not context.args:
-        return await update.message.reply_text(
-            "Usage:\n"
-            "/setdefaultmode session\n"
-            "/setdefaultmode links:20\n"
-            "/setdefaultmode disabled"
-        )
-
-    mode = context.args[0].lower()
-
-    async with aiosqlite.connect(DB_FILE, timeout=30) as db:
-        await db.execute("""
-            INSERT INTO group_settings (chat_id, default_mode)
-            VALUES (?, ?)
-            ON CONFLICT(chat_id) DO UPDATE SET default_mode=excluded.default_mode
-        """, (chat.id, mode))
-        await db.commit()
-
-    return await update.message.reply_text(f"✅ Group default mode set to: {mode}")
-
 
 # ----------------------------
 # Drops / Done / Reputation / Bans (group-aware where appropriate)
@@ -1396,242 +836,6 @@ async def weekly_reputation_reset():
 # ----------------------------
 # Command Handlers (refactored)
 # ----------------------------
-
-async def cmd_topics(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    chat = update.effective_chat
-    user = update.effective_user
-
-    if not is_admin(user.id):
-        return await update.message.reply_text("❌ Only admins can manage topics.")
-
-    # Fetch topics for this group
-    async with aiosqlite.connect(DB_FILE, timeout=30) as db:
-        cur = await db.execute("""
-            SELECT topic_id, topic_name, mode, approved, signout_topic_id
-            FROM topics
-            WHERE group_id=?
-        """, (chat.id,))
-        rows = await cur.fetchall()
-
-    if not rows:
-        return await update.message.reply_text("No topics are registered in this group.")
-
-    text = f"🧵 <b>Topics in {chat.title}</b>\n\n"
-
-    keyboard = []
-
-    for topic_id, name, mode, approved, signout_topic_id in rows:
-        status = "🟢 Approved" if approved else "🔴 Pending"
-        text += (
-            f"• <b>{name or '(no name)'}</b> — ID: <code>{topic_id}</code>\n"
-            f"  Mode: <b>{mode}</b> | {status}\n\n"
-        )
-
-        # Buttons per topic
-        keyboard.append([
-            InlineKeyboardButton(f"Manage {topic_id}", callback_data=f"topic_manage:{topic_id}")
-        ])
-
-    markup = InlineKeyboardMarkup(keyboard)
-    return await update.message.reply_text(text, parse_mode="HTML", reply_markup=markup)
-
-
-async def admin_manage_topic(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    query = update.callback_query
-    await query.answer()
-
-    topic_id = int(query.data.split(":")[1])
-
-    async with aiosqlite.connect(DB_FILE, timeout=30) as db:
-        cur = await db.execute("""
-            SELECT topic_name, mode, approved
-            FROM topics WHERE topic_id=?
-        """, (topic_id,))
-        row = await cur.fetchone()
-
-    if not row:
-        return await query.edit_message_text("❌ Topic no longer exists.")
-
-    name, mode, approved = row
-
-    text = (
-        f"🧵 <b>Manage Topic {topic_id}</b>\n"
-        f"Name: {name}\n"
-        f"Mode: <b>{mode}</b>\n"
-        f"Status: {'🟢 Approved' if approved else '🔴 Pending'}"
-    )
-
-    keyboard = [
-        [
-            InlineKeyboardButton("Approve", callback_data=f"topic_approve:{topic_id}"),
-            InlineKeyboardButton("Unapprove", callback_data=f"topic_unapprove:{topic_id}")
-        ],
-        [
-            InlineKeyboardButton("Set Session Mode", callback_data=f"topic_mode:{topic_id}:session"),
-        ],
-        [
-            InlineKeyboardButton("Set Links Mode", callback_data=f"topic_set_links:{topic_id}")
-        ],
-        [
-            InlineKeyboardButton("Set Signout Topic", callback_data=f"topic_set_signout:{topic_id}")
-        ]
-    ]
-
-    await query.edit_message_text(
-        text, parse_mode="HTML",
-        reply_markup=InlineKeyboardMarkup(keyboard)
-    )
-
-async def admin_approve_topic(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    q = update.callback_query
-    await q.answer()
-    topic_id = int(q.data.split(":")[1])
-
-    async with aiosqlite.connect(DB_FILE, timeout=30) as db:
-        await db.execute("UPDATE topics SET approved=1 WHERE topic_id=?", (topic_id,))
-        await db.commit()
-
-    # remove reply markup to reflect approval
-    await q.edit_message_reply_markup(None)
-
-async def admin_unapprove_topic(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    q = update.callback_query
-    await q.answer()
-    topic_id = int(q.data.split(":")[1])
-
-    async with aiosqlite.connect(DB_FILE, timeout=30) as db:
-        await db.execute("UPDATE topics SET approved=0 WHERE topic_id=?", (topic_id,))
-        await db.commit()
-
-    # remove reply markup to reflect unapproval
-    await q.edit_message_reply_markup(None)
-
-async def admin_set_topic_mode(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    q = update.callback_query
-    _, topic_id, mode = q.data.split(":")
-
-    async with aiosqlite.connect(DB_FILE, timeout=30) as db:
-        await db.execute("UPDATE topics SET mode=? WHERE topic_id=?", (mode, topic_id))
-        await db.commit()
-
-    await q.answer("Mode updated!")
-    await q.edit_message_reply_markup(None)
-
-
-async def admin_set_links_prompt(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    q = update.callback_query
-    topic_id = q.data.split(":")[1]
-
-    keyboard = []
-    for n in [10, 15, 20, 25, 30, 40, 50]:
-        keyboard.append([
-            InlineKeyboardButton(f"{n} links", callback_data=f"topic_mode:{topic_id}:links:{n}")
-        ])
-
-    await q.edit_message_text(
-        "Select required number of links:",
-        reply_markup=InlineKeyboardMarkup(keyboard)
-    )
-
-async def admin_confirm_links_mode(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    q = update.callback_query
-    parts = q.data.split(":")
-    topic_id = parts[1]
-    n = parts[3]
-
-    mode = f"links:{n}"
-
-    async with aiosqlite.connect(DB_FILE, timeout=30) as db:
-        await db.execute("UPDATE topics SET mode=? WHERE topic_id=?", (mode, topic_id))
-        await db.commit()
-    await q.answer(f"Mode set to links:{n}")
-    await q.edit_message_reply_markup(None)
-
-async def admin_set_signout_topic(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    q = update.callback_query
-    topic_id = int(q.data.split(":")[1])
-
-    # Save signout topic
-    async with aiosqlite.connect(DB_FILE, timeout=30) as db:
-        await db.execute("""
-            UPDATE topics 
-            SET signout_topic_id=?
-            WHERE topic_id=?
-        """, (topic_id, topic_id))
-        await db.commit()
-
-    await q.answer("Signout topic assigned!")
-    await q.edit_message_reply_markup(None)
-
-
-async def cmd_settopicname(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    chat = update.effective_chat
-    user = update.effective_user
-    if not is_admin(user.id):
-        return await update.message.reply_text("❌ Admin only.")
-
-    if len(context.args) < 2:
-        return await update.message.reply_text("Usage: /settopicname <topic-id> <new-name>")
-
-    topic_id = int(context.args[0])
-    name = " ".join(context.args[1:])
-    await update_topic_name(chat.id, topic_id, name)
-
-    await update.message.reply_text(f"✏️ Renamed topic {topic_id} to: {name}")
-
-
-async def cmd_deletetopic(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    user = update.effective_user
-    chat = update.effective_chat
-
-    if not is_admin(user.id):
-        return await update.message.reply_text("❌ Admin only.")
-
-    if not context.args:
-        return await update.message.reply_text("Usage: /deletetopic <topic-id>")
-
-    topic_id = int(context.args[0])
-
-    deleted = await delete_topic(chat.id, topic_id)
-
-    if deleted:
-        await update.message.reply_text(f"🗑 Topic {topic_id} deleted successfully.")
-    else:
-        await update.message.reply_text("⚠️ Topic not found for this group.")
-
-
-async def delete_topic(group_id: int, topic_id: int):
-    """Completely delete a topic and clean related data safely."""
-    async with aiosqlite.connect(DB_FILE, timeout=30) as db:
-        
-        # 1️⃣ Ensure topic exists and belongs to this group
-        cur = await db.execute(
-            "SELECT topic_id FROM topics WHERE topic_id=? AND group_id=?",
-            (topic_id, group_id)
-        )
-        row = await cur.fetchone()
-        if not row:
-            return False  # topic does not exist for this group
-
-        # 2️⃣ Delete reactions belonging to drops inside this topic
-        await db.execute("""
-            DELETE FROM reactions
-            WHERE drop_id IN (
-                SELECT id FROM drops WHERE topic_id=?
-            )
-        """, (topic_id,))
-
-        # 3️⃣ Delete drops belonging to this topic
-        await db.execute("DELETE FROM drops WHERE topic_id=?", (topic_id,))
-
-        # 4️⃣ Remove topic
-        await db.execute("DELETE FROM topics WHERE topic_id=?", (topic_id,))
-
-        await db.commit()
-
-    return True
-
-
 
 async def handle_member_update(update: Update, context: ContextTypes.DEFAULT_TYPE):
     data = update.chat_member
@@ -2733,10 +1937,10 @@ async def cmd_kickdefaulters(update: Update, context: ContextTypes.DEFAULT_TYPE)
                 group_id=chat_id
             )
 
-        except Forbidden as e:
+        except telegram.error.Forbidden as e:
             logger.warning(f"Bot lacks permission to kick {tg_id}: {e}")
             failed_count += 1
-        except BadRequest as e:
+        except telegram.error.BadRequest as e:
             # User might have already left
             if "user not found" in str(e).lower() or "chat not found" in str(e).lower():
                 logger.info(f"Skipped missing user {tg_id}")
@@ -2975,7 +2179,7 @@ async def cmd_banuser(update: Update, context: ContextTypes.DEFAULT_TYPE):
             group_id=chat_id
         )
 
-    except Forbidden:
+    except telegram.error.Forbidden:
         await update.message.reply_text("⚠️ Bot lacks permission to restrict this user.")
     except Exception as e:
         logger.error(f"Failed to restrict user {tg_target}: {e}")
@@ -3031,11 +2235,11 @@ async def cmd_kickuser(update: Update, context: ContextTypes.DEFAULT_TYPE):
         # ✅ Confirmation in group
         await update.message.reply_text(f"✅ User {tg_target} has been removed and banned from the group.")
 
-    except Forbidden as e:
+    except telegram.error.Forbidden as e:
         logger.warning(f"Bot lacks permission to kick user {tg_target}: {e}")
         await update.message.reply_text("⚠️ Bot lacks permission to remove this user.")
 
-    except BadRequest as e:
+    except telegram.error.BadRequest as e:
         if "user not found" in str(e).lower() or "chat not found" in str(e).lower():
             await update.message.reply_text("⚠️ User not found or already left the group.")
         else:
@@ -3419,8 +2623,8 @@ Sessions are <b>group-isolated</b> — drops, signouts, and data are per group.
 • /bandefaulters 7d — Temp ban defaulters  
 • /kickdefaulters — Permanent kick  
 • /export — CSV to your DM  
-• /leaderboard — (admin-only) Get the list of the first 10 members with highest points  
-• /getgroupid — (admin-only) Copy chat ID
+• /leaderboard — Get the list of the firsf 10 members with highest point  
+• /getgroupid — Copy chat ID
 """.strip(),
 
     """
@@ -3553,84 +2757,7 @@ async def manual_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
 # Message handlers (drops and done detection)
 # ----------------------------
 
-async def handle_session_drop(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """
-    Routes a topic message into your existing full session logic.
-    This avoids duplicating the entire old session rules.
-    """
-    # We simply reuse your existing session handler.
-    return await handle_old_session_logic(update, context)
-
-
-# ================================================================
-#  SIGNOUT-MODE TOPIC HANDLER
-#  Only handles "done" messages inside signout topic.
-# ================================================================
-async def handle_signout_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """
-    Handles 'done' messages inside a signout topic.
-    Behaves exactly like your existing signout logic.
-    """
-    message = update.message
-    if not message or not message.text:
-        return
-
-    chat = update.effective_chat
-    chat_id = chat.id
-    user = update.effective_user
-    text = message.text.strip()
-
-    # Signout must be active
-    signout_id = await get_signout_active_session_id(chat_id)
-    if not signout_id:
-        return  # Ignore messages when signout is off
-
-    # Accept only "done"
-    if not re.search(r"\bdone\b", text, re.IGNORECASE):
-        try:
-            await message.delete()
-        except:
-            pass
-        return
-
-    # User must have dropped earlier
-    has_drop = await user_has_drop_in_session(signout_id, chat_id, user.id)
-    if not has_drop:
-        return await message.reply_text("⚠ You didn't drop in this session.")
-
-    # Add done record
-    await add_done(
-        signout_id, chat_id,
-        user.id, user.username or ""
-    )
-
-    # +10 reputation
-    await increment_reputation(
-        user.id, 10, context=context, chat_id=chat_id
-    )
-
-    # Get X username for display
-    async with aiosqlite.connect(DB_FILE, timeout=30) as db:
-        cur = await db.execute(
-            "SELECT x_username FROM xid_map WHERE tg_id=?",
-            (user.id,)
-        )
-        row = await cur.fetchone()
-
-    xid = f"@{row[0].lstrip('@')}" if row and row[0] else "@unknown"
-
-    # Notify group
-    await message.reply_text(
-        f"✅ The user with the X ID {xid} has signed out!"
-    )
-
-    return
-
-async def handle_old_session_logic(update, context):
-    """
-    Your original session logic WITHOUT topic routing.
-    Used only when message is NOT inside a topic.
-    """
+async def handle_new_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     message = update.message
     if not message:
         return
@@ -3665,7 +2792,7 @@ async def handle_old_session_logic(update, context):
         except Exception as e:
             logger.error(f"Failed to record session message: {e}")
 
-    # --- 3️⃣ Handle 'done' message during signout ---
+    # --- 3️⃣ Handle 'done' messages during signout ---
     if re.search(r"\bdone\b", text, re.IGNORECASE) or text.strip().lower() == 'ad':
         signout_id = await get_signout_active_session_id(chat_id)
         if not signout_id:
@@ -3691,22 +2818,22 @@ async def handle_old_session_logic(update, context):
     if '?' in text and ('x.com' in text or 'twitter.com' in text):
         try:
             await message.delete()
-        except:
+        except Exception:
             pass
         await safe_send_dm(context, tg_id, f"❌ Your link in '{chat.title}' was deleted because tracking parameters were detected. Please share a clean link.")
         return
 
-    # --- 5️⃣ Handle X/Twitter drops ---
+    # --- 5️⃣ Handle X/Twitter links ---
     extracted = extract_x_from_link(text)
     if extracted:
         x_username, status_id = extracted
         if is_admin(tg_id):
             return
 
-        # --- Auto-register X ID ---
+        # --- Auto-register X ID if first drop ---
         try:
             async with aiosqlite.connect(DB_FILE, timeout=30) as db:
-                cur = await db.execute("SELECT x_username FROM xid_map WHERE tg_id=?", (tg_id,))
+                cur = await db.execute("SELECT x_username, pending_x FROM xid_map WHERE tg_id=?", (tg_id,))
                 row = await cur.fetchone()
                 if not row:
                     await db.execute(
@@ -3714,15 +2841,18 @@ async def handle_old_session_logic(update, context):
                         (tg_id, tg_username, x_username)
                     )
                     await db.commit()
-        except Exception:
-            pass
+                elif not row[0]:
+                    await db.execute("UPDATE xid_map SET x_username=? WHERE tg_id=?", (x_username, tg_id))
+                    await db.commit()
+        except Exception as e:
+            logger.error(f"Failed to ensure XID mapping for {tg_id}: {e}")
 
         # --- Session validation ---
         active_id = await get_active_session_id(chat_id)
         signout_id = await get_signout_active_session_id(chat_id)
         if signout_id or not active_id:
             await message.delete()
-            msg = "⚠ You can’t drop a link while signout is active." if signout_id else "⚠ No active session right now."
+            msg = f"⚠️ You can’t drop a link while *signout* is active." if signout_id else f"⚠️ No active session right now."
             await safe_send_dm(context, tg_id, msg, group_id=chat_id)
             return
 
@@ -3742,17 +2872,17 @@ async def handle_old_session_logic(update, context):
         # --- Check multiple drops ---
         existing_count = await get_drop_count(session_id, chat_id, tg_id)
         if existing_count > 0:
-            await safe_send_dm(context, tg_id, f"❌ Multiple drops are not allowed in '{chat.title}'. You were penalized -5 reputation.", group_id=chat_id)
+            await safe_send_dm(context, tg_id, f"❌ Multiple drops are not allowed in '{chat.title}'. Your new link was deleted and you were penalized -5 reputation.", group_id=chat_id)
             await increment_reputation(tg_id, -5, context=context, chat_id=chat_id, reason="multiple drops")
             await message.delete()
             return
 
-        # --- Duplicate drop ---
+        # --- Duplicate drop check ---
         async with aiosqlite.connect(DB_FILE, timeout=30) as db:
             cur = await db.execute("SELECT COUNT(*) FROM drops WHERE session_id=? AND chat_id=? AND link LIKE ?", (session_id, chat_id, f"%{status_id}%"))
             row = await cur.fetchone()
             if row and row[0] > 0:
-                await safe_send_dm(context, tg_id, "❌ Duplicate drop detected.", group_id=chat_id)
+                await safe_send_dm(context, tg_id, f"❌ Duplicate drop detected in '{chat.title}'. Your link was deleted because it matches another drop.", group_id=chat_id)
                 await increment_reputation(tg_id, -5, context=context, chat_id=chat_id, reason="duplicate drop")
                 await message.delete()
                 return
@@ -3762,7 +2892,7 @@ async def handle_old_session_logic(update, context):
             cur_conf = await db.execute("SELECT tg_id FROM xid_map WHERE x_username=? AND tg_id != ?", (x_username, tg_id))
             row_conf = await cur_conf.fetchone()
             if row_conf:
-                await safe_send_dm(context, tg_id, f"❌ The link for {x_username} is already associated with another account.", group_id=chat_id)
+                await safe_send_dm(context, tg_id, f"❌ The link for '{x_username}' is already associated with another Telegram account.", group_id=chat_id)
                 await increment_reputation(tg_id, -5, context=context, chat_id=chat_id, reason="ownership conflict")
                 await message.delete()
                 return
@@ -3770,8 +2900,10 @@ async def handle_old_session_logic(update, context):
         # --- Record drop ---
         try:
             await add_drop(session_id, chat_id, tg_id, tg_username, x_username, text, getattr(message, 'message_id', None))
-        except Exception:
-            await safe_send_dm(context, tg_id, "❌ Failed to register your drop.", group_id=chat_id)
+            logger.info(f"✅ Drop recorded successfully for {x_username}")
+        except Exception as e:
+            logger.error(f"Failed to record drop for {x_username}: {e}")
+            await safe_send_dm(context, tg_id, "❌ Failed to register your drop. Please try again.", group_id=chat_id)
             await message.delete()
         return
 
@@ -3785,55 +2917,6 @@ async def handle_old_session_logic(update, context):
             await message.delete()
     except Exception:
         pass
-   
-
-
-async def handle_new_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    message = update.message
-    if not message:
-        return
-
-    chat = update.effective_chat
-    chat_id = chat.id
-    tg_id = message.from_user.id
-    text = message.text or message.caption or ""
-
-    # THREAD / TOPIC detection
-    thread_id = getattr(message, "message_thread_id", None)
-
-    # If message is inside a topic → use new logic
-    if thread_id:
-        # Register if missing
-        await register_topic_if_missing(chat_id, thread_id, topic_name="")
-
-        topic = await get_topic(chat_id, thread_id)
-        if topic and topic["approved"]:
-
-            mode = (topic["mode"] or "session").lower()
-
-            # Signout topic
-            if mode.startswith("signout"):
-                return await handle_signout_message(update, context)
-
-            # Links:N
-            if "links" in mode or re.search(r"\d+", mode):
-                n = int(re.search(r"\d+", mode).group(1))
-                return await handle_links_drop(update, context, topic, n)
-
-            # Session mode inside topic
-            return await handle_session_drop(update, context)
-
-        # Topic not approved → reject drops
-        try:
-            await message.delete()
-        except:
-            pass
-        await safe_send_dm(context, tg_id, "This topic is NOT approved for drops.", group_id=chat_id)
-        return
-
-    # -------- Fallback: not inside topic --------
-    # Use your old classic logic
-    return await handle_old_session_logic(update, context)
 
 # ----------------------------
 # Chat member updates (register group when bot added)
@@ -4310,15 +3393,19 @@ async def handle_admin_text_input(update: Update, context: ContextTypes.DEFAULT_
 
                 restricted_count += 1
                 await safe_send_dm(
-                        context,
-                        tg_id,
-                        f"🚫 You have been restricted in the group for {days} day{'s' if days != 1 else ''} for being a defaulter.",
-                        group_id=chat_id,
-                    )
+                    context,
+                    tg_id,
+                    f"🚫 You have been restricted in the group for {days} day{'s' if days != 1 else ''} for being a defaulter.",
+                    group_id=chat_id,
+                )
 
-            except BadRequest as e:
-                if "not found" in str(e).lower() or "user not in group" in str(e).lower():
-                    logger.warning(f"Cannot restrict {tg_id} in {chat_id}: user not in group.")
+            except telegram.error.BadRequest as e:
+                if "not found" in str(e).lower() or "user not in chat" in str(e).lower():
+                    logger.info(f"User {tg_id} not in chat, skipping restriction.")
+                else:
+                    logger.error(f"Failed to restrict user {tg_id} in {chat_id}: {e}")
+                failed_count += 1
+
             except Exception as e:
                 logger.error(f"Unexpected error restricting {tg_id} in {chat_id}: {e}")
                 failed_count += 1
@@ -4493,7 +3580,7 @@ async def show_audit_inline(update: Update, context: ContextTypes.DEFAULT_TYPE, 
             [InlineKeyboardButton("⬅ Back", callback_data="nav:back"),
              InlineKeyboardButton("❌ Exit", callback_data="nav:exit")]
         ])
-        await update.callback_query.edit_message_text(f"⚠ Error showing audit: {e}", reply_markup=reply_markup)
+        await query.edit_message_text(f"⚠ Error showing audit: {e}", reply_markup=reply_markup)
 
 async def show_droplist_inline(update: Update, context: ContextTypes.DEFAULT_TYPE, chat_id: int):
     try:
@@ -4590,11 +3677,6 @@ def build_app():
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND & filters.ChatType.PRIVATE, handle_admin_text_input))  
     app.add_handler(CallbackQueryHandler(manual_button, pattern="^manual_"))
     app.add_handler(CallbackQueryHandler(manual_button, pattern="^manual_close$"))
-
-    app.add_handler(CallbackQueryHandler(handle_nreaction_callback, pattern=r"^nreact:"))
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, admin_confirm_links_mode))
-
-
     app.add_handler(CommandHandler("adminmenu", cmd_adminmenu))
     app.add_handler(CallbackQueryHandler(handle_admin_menu_callback))
     app.add_handler(CommandHandler("start", cmd_start))
@@ -4638,40 +3720,11 @@ def build_app():
     app.add_handler(CommandHandler("clearsession", cmd_clearsession))
     app.add_handler(CommandHandler("bandefaulters", cmd_bandefaulters))
     app.add_handler(CommandHandler("fakedone", cmd_fakedone))
-
-    app.add_handler(CommandHandler("settopicmode", cmd_settopicmode))
-    # Topic admin command
-    app.add_handler(CommandHandler("topics", cmd_topics))
-
-    # Topic admin controls
-    # Topic management commands (admin-only)
-    app.add_handler(CommandHandler("approvetopic", cmd_approve_topic))
-    app.add_handler(CommandHandler("unapprovetopic", cmd_unapprove_topic))
-    app.add_handler(CommandHandler("topicmode", cmd_topic_mode))
-    app.add_handler(CommandHandler("setsignouttopic", cmd_set_signout_topic))
-    app.add_handler(CommandHandler("deletetopic", cmd_deletetopic))
-
-
-    app.add_handler(CallbackQueryHandler(admin_manage_topic, pattern=r"^topic_manage:"))
-    app.add_handler(CallbackQueryHandler(admin_approve_topic, pattern=r"^topic_approve:"))
-    app.add_handler(CallbackQueryHandler(admin_unapprove_topic, pattern=r"^topic_unapprove:"))
-    app.add_handler(CallbackQueryHandler(admin_set_topic_mode, pattern=r"^topic_mode:"))
-    app.add_handler(CallbackQueryHandler(admin_set_links_prompt, pattern=r"^topic_set_links:"))
-    app.add_handler(CallbackQueryHandler(admin_confirm_links_mode, pattern=r"^topic_mode:\d+:links:"))
-    app.add_handler(CallbackQueryHandler(admin_set_signout_topic, pattern=r"^topic_set_signout:"))
-    app.add_handler(CommandHandler("settopicname", cmd_settopicname))
-    app.add_handler(CommandHandler("deletetopic", cmd_deletetopic))
-    app.add_handler(CommandHandler("setdefaultmode", cmd_setdefaultmode))
-
-
-
     # Message handler for drops & done
     app.add_handler(MessageHandler(filters.ALL & (~filters.COMMAND), handle_new_message))
     # Chat member updates to detect being added to groups 
     app.add_handler(ChatMemberHandler(my_chat_member_update, ChatMemberHandler.MY_CHAT_MEMBER))
     app.add_handler(ChatMemberHandler(handle_member_update, ChatMemberHandler.CHAT_MEMBER))
-
-    
     
     # --- Startup callback ---
     app.post_init = on_startup

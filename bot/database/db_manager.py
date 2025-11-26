@@ -396,7 +396,7 @@ class DatabaseManager:
         try:
             async with aiosqlite.connect(self.db_path) as db:
                 async with db.execute(
-                    "SELECT COUNT(*) FROM drops WHERE chat_id = ? AND topic_id = ? AND status = 'accepted'",
+                    "SELECT COUNT(*) FROM drops WHERE chat_id = ? AND topic_id = ? AND accepted = 1",
                     (chat_id, topic_id)
                 ) as cursor:
                     row = await cursor.fetchone()
@@ -410,7 +410,7 @@ class DatabaseManager:
         try:
             async with aiosqlite.connect(self.db_path) as db:
                 async with db.execute(
-                    "SELECT COUNT(*) FROM drops WHERE chat_id = ? AND (topic_id IS NULL OR topic_id = 0) AND status = 'accepted'",
+                    "SELECT COUNT(*) FROM drops WHERE chat_id = ? AND (topic_id IS NULL OR topic_id = 0) AND accepted = 1",
                     (chat_id,)
                 ) as cursor:
                     row = await cursor.fetchone()
@@ -1100,3 +1100,44 @@ class DatabaseManager:
         except Exception as e:
             logger.error(f"Error updating drop {drop_id}: {e}")
             raise
+
+    async def get_user_drop_count(self, session_id: int, chat_id: int, tg_id: int) -> int:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                async with db.execute(
+                    "SELECT COUNT(*) FROM drops WHERE session_id = ? AND chat_id = ? AND tg_id = ?",
+                    (session_id, chat_id, tg_id)
+                ) as cursor:
+                    row = await cursor.fetchone()
+                    return row[0] if row else 0
+        except Exception as e:
+            logger.error(f"Error counting user drops: {e}")
+            return 0
+
+    async def get_signout_active_session(self, chat_id: int) -> Optional[Dict[str, Any]]:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                db.row_factory = aiosqlite.Row
+                async with db.execute(
+                    "SELECT * FROM sessions WHERE chat_id = ? AND signout_active = 1 ORDER BY signout_start DESC LIMIT 1",
+                    (chat_id,)
+                ) as cursor:
+                    row = await cursor.fetchone()
+                    return dict(row) if row else None
+        except Exception as e:
+            logger.error(f"Error getting signout-active session: {e}")
+            return None
+
+    async def get_signout_active_session_obj(self, chat_id: int) -> Optional[SessionModel]:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                db.row_factory = aiosqlite.Row
+                async with db.execute(
+                    "SELECT * FROM sessions WHERE chat_id = ? AND signout_active = 1 ORDER BY signout_start DESC LIMIT 1",
+                    (chat_id,)
+                ) as cursor:
+                    row = await cursor.fetchone()
+                    return self._row_to_session(row) if row else None
+        except Exception as e:
+            logger.error(f"Error getting signout-active session object: {e}")
+            return None

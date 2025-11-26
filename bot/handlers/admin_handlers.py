@@ -732,11 +732,14 @@ class AdminHandlers:
             chat_id = chat.id
             session = await self.session_service.get_active_session(chat_id)
             if not session:
-                if hasattr(self.db_manager, 'get_last_concluded_session_obj'):
-                    session = await self.db_manager.get_last_concluded_session_obj(chat_id)
-                else:
-                    sid = await self.db_manager.get_last_concluded_session(chat_id)
-                    session = None
+                if hasattr(self.db_manager, 'get_signout_active_session_obj'):
+                    session = await self.db_manager.get_signout_active_session_obj(chat_id)
+                if not session:
+                    if hasattr(self.db_manager, 'get_last_concluded_session_obj'):
+                        session = await self.db_manager.get_last_concluded_session_obj(chat_id)
+                    else:
+                        sid = await self.db_manager.get_last_concluded_session(chat_id)
+                        session = None
 
             if not session and 'sid' not in locals():
                 return await update.message.reply_text("⚠️ No session found to list droppers.")

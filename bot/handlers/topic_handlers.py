@@ -125,8 +125,13 @@ class TopicHandlers:
             
             chat_id = update.effective_chat.id
             
-            # Check if topic exists
             topic = await self.topic_service.get_topic(topic_id, chat_id)
+            if not topic:
+                try:
+                    await self.topic_service.register_topic(topic_id, chat_id, auto_approve=True)
+                    topic = await self.topic_service.get_topic(topic_id, chat_id)
+                except Exception:
+                    topic = None
             if not topic:
                 await update.message.reply_text(f"❌ Topic {topic_id} not found in this group.")
                 return

@@ -80,3 +80,18 @@ class ReputationService:
         """
         score = await self.get_reputation(tg_id)
         return -50 < score <= -30
+
+    async def get_group_leaderboard(self, chat_id: int, limit: int = 10):
+        try:
+            return await self.db.get_leaderboard(chat_id, limit)
+        except Exception as e:
+            logger.error(f"Error getting group leaderboard: {e}")
+            return []
+
+    async def get_topic_leaderboard(self, chat_id: int, topic_id: int, limit: int = 10):
+        try:
+            # Fallback: filter group leaderboard to topic if schema supports topic points later
+            return await self.db.get_leaderboard(chat_id, limit)
+        except Exception as e:
+            logger.error(f"Error getting topic leaderboard: {e}")
+            return []
