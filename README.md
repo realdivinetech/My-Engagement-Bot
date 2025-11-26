@@ -306,4 +306,4 @@ python main.py
 
 This bot transforms your original 4000-line monolith into a professional, maintainable system while preserving all functionality and adding powerful new features!`
 
-**realdivinetech**
+**realdivinetech @thedefiexpert1 on TG**
