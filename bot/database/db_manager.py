@@ -697,6 +697,78 @@ class DatabaseManager:
             logger.error(f"Error getting leaderboard: {e}")
             return []
 
+    async def get_user_total_drops(self, chat_id: int, tg_id: int) -> int:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                async with db.execute(
+                    "SELECT COUNT(*) FROM drops WHERE chat_id = ? AND tg_id = ?",
+                    (chat_id, tg_id)
+                ) as cursor:
+                    row = await cursor.fetchone()
+                    return row[0] if row else 0
+        except Exception as e:
+            logger.error(f"Error getting user total drops: {e}")
+            return 0
+
+    async def get_user_total_reactions(self, chat_id: int, tg_id: int) -> int:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                async with db.execute(
+                    """
+                    SELECT COUNT(*) FROM reactions r
+                    JOIN drops d ON r.drop_id = d.id
+                    WHERE d.chat_id = ? AND r.reacted_by_tg_id = ?
+                    """,
+                    (chat_id, tg_id)
+                ) as cursor:
+                    row = await cursor.fetchone()
+                    return row[0] if row else 0
+        except Exception as e:
+            logger.error(f"Error getting user total reactions: {e}")
+            return 0
+
+    async def get_active_bans(self, chat_id: int) -> List[Dict[str, Any]]:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                db.row_factory = aiosqlite.Row
+                async with db.execute(
+                    "SELECT tg_id, tg_username, reason, timestamp FROM bans WHERE chat_id = ? AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP)",
+                    (chat_id,)
+                ) as cursor:
+                    rows = await cursor.fetchall()
+                    return [dict(row) for row in rows]
+        except Exception as e:
+            logger.error(f"Error getting active bans: {e}")
+            return []
+
+    async def get_ban_history(self, chat_id: int, limit: int = 50) -> List[Dict[str, Any]]:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                db.row_factory = aiosqlite.Row
+                async with db.execute(
+                    "SELECT tg_id, tg_username, reason, timestamp FROM bans WHERE chat_id = ? ORDER BY timestamp DESC LIMIT ?",
+                    (chat_id, limit)
+                ) as cursor:
+                    rows = await cursor.fetchall()
+                    return [dict(row) for row in rows]
+        except Exception as e:
+            logger.error(f"Error getting ban history: {e}")
+            return []
+
+    async def get_payment_history(self, chat_id: int, limit: int = 25) -> List[Dict[str, Any]]:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                db.row_factory = aiosqlite.Row
+                async with db.execute(
+                    "SELECT id, amount, currency, status, gateway, invoice_id, created_at FROM payments WHERE chat_id = ? ORDER BY created_at DESC LIMIT ?",
+                    (chat_id, limit)
+                ) as cursor:
+                    rows = await cursor.fetchall()
+                    return [dict(row) for row in rows]
+        except Exception as e:
+            logger.error(f"Error getting payment history: {e}")
+            return []
+
     # Session/query helpers used by admin summary/export
     async def get_last_concluded_session(self, chat_id: int) -> Optional[int]:
         """Return the most recent concluded (inactive) session id for the chat, or None."""

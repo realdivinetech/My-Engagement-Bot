@@ -240,6 +240,31 @@ Select an option to manage payments:
                     reply_markup=reply_markup,
                     parse_mode='Markdown'
                 )
+            elif callback_data == 'set_fine':
+                context.user_data['awaiting_set_fine'] = True
+                await query.edit_message_text("Enter new fine amount in USD (e.g., 6.00)")
+            elif callback_data == 'set_drop_payment':
+                context.user_data['awaiting_set_drop'] = True
+                await query.edit_message_text("Enter new paid drop amount in USD (e.g., 6.00)")
+            elif callback_data == 'pending_payments':
+                rows = await self.db_manager.get_pending_payments()
+                if not rows:
+                    await query.edit_message_text("No pending payments.")
+                else:
+                    lines = ["⏳ Pending payments:"]
+                    for r in rows[:25]:
+                        lines.append(f"- {r.get('invoice_id') or r.get('id')} | ${float(r.get('amount') or 0):.2f} {r.get('currency') or 'USD'} | {r.get('gateway')}")
+                    await query.edit_message_text("\n".join(lines)[:4000], reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="admin_payments")]]))
+            elif callback_data == 'payment_history':
+                gid = context.user_data.get('target_group') or update.effective_chat.id
+                rows = await self.db_manager.get_payment_history(gid, limit=25)
+                if not rows:
+                    await query.edit_message_text("No payment history.")
+                else:
+                    lines = ["📊 Payment history:"]
+                    for r in rows:
+                        lines.append(f"- {r.get('invoice_id') or r.get('id')} | ${float(r.get('amount') or 0):.2f} {r.get('currency') or 'USD'} | {r.get('gateway')} | {r.get('status')}")
+                    await query.edit_message_text("\n".join(lines)[:4000], reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="admin_payments")]]))
             elif callback_data == 'admin_sessions':
                 context.user_data.pop('awaiting_ban_days', None)
                 context.user_data.pop('awaiting_autocheck', None)
@@ -278,6 +303,34 @@ Select an option to manage bans:
                     reply_markup=reply_markup,
                     parse_mode='Markdown'
                 )
+            elif callback_data == 'view_active_bans':
+                gid = context.user_data.get('target_group') or update.effective_chat.id
+                rows = await self.db_manager.get_active_bans(gid)
+                if not rows:
+                    await query.edit_message_text("No active bans.")
+                else:
+                    lines = ["🚫 Active bans:"]
+                    for r in rows[:50]:
+                        lines.append(f"- @{r.get('tg_username') or r.get('tg_id')} | {r.get('reason')}")
+                    await query.edit_message_text("\n".join(lines)[:4000], reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="admin_bans")]]))
+            elif callback_data == 'ban_history':
+                gid = context.user_data.get('target_group') or update.effective_chat.id
+                rows = await self.db_manager.get_ban_history(gid, limit=50)
+                if not rows:
+                    await query.edit_message_text("No ban history.")
+                else:
+                    lines = ["🧾 Ban history:"]
+                    for r in rows:
+                        lines.append(f"- @{r.get('tg_username') or r.get('tg_id')} | {r.get('reason')} | {str(r.get('timestamp') or '')[:16]}")
+                    await query.edit_message_text("\n".join(lines)[:4000], reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="admin_bans")]]))
+            elif callback_data == 'admin_leaderboard':
+                gid = context.user_data.get('target_group') or update.effective_chat.id
+                from ..services.reputation_service import ReputationService
+                rep = ReputationService(self.db_manager)
+                lb = await rep.get_group_leaderboard(gid)
+                from ..utils.formatters import format_leaderboard
+                text = format_leaderboard(lb)
+                await query.edit_message_text(text, reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="admin_menu")]]), parse_mode='Markdown')
                 
         except Exception as e:
             logger.error(f"Error in _handle_admin_callback: {e}")

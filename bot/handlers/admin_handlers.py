@@ -140,6 +140,34 @@ class AdminHandlers:
                 await update.message.reply_text(f"✅ Restricted {restricted} defaulter(s) for {days} day(s).")
                 return
 
+            if context.user_data.get('awaiting_set_fine'):
+                context.user_data.pop('awaiting_set_fine', None)
+                if not chat_id:
+                    await update.message.reply_text("⚠️ No group selected.")
+                    return
+                try:
+                    amount = float(text)
+                except Exception:
+                    await update.message.reply_text("❌ Invalid amount format.")
+                    return
+                await self.db_manager.update_group_settings(chat_id, {'fine_amount': amount})
+                await update.message.reply_text(f"✅ Fine amount set to ${amount:.2f}")
+                return
+
+            if context.user_data.get('awaiting_set_drop'):
+                context.user_data.pop('awaiting_set_drop', None)
+                if not chat_id:
+                    await update.message.reply_text("⚠️ No group selected.")
+                    return
+                try:
+                    amount = float(text)
+                except Exception:
+                    await update.message.reply_text("❌ Invalid amount format.")
+                    return
+                await self.db_manager.update_group_settings(chat_id, {'drop_payment_amount': amount})
+                await update.message.reply_text(f"✅ Paid drop amount set to ${amount:.2f}")
+                return
+
             # Autocheck paste
             if context.user_data.get('awaiting_autocheck'):
                 context.user_data.pop('awaiting_autocheck', None)
@@ -620,6 +648,25 @@ class AdminHandlers:
         except Exception as e:
             logger.error(f"Error in set_drop_payment: {e}")
             await update.message.reply_text("❌ Error setting drop payment amount.")
+
+    async def set_fine(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        try:
+            if not await admin_only(update, context):
+                return
+            if len(context.args) < 1:
+                await update.message.reply_text("Usage: /setfine <amount>")
+                return
+            try:
+                amount = float(context.args[0])
+            except Exception:
+                await update.message.reply_text("❌ Invalid amount format.")
+                return
+            chat_id = update.effective_chat.id
+            await self.db_manager.update_group_settings(chat_id, {'fine_amount': amount})
+            await update.message.reply_text(f"✅ Fine amount set to ${amount:.2f}")
+        except Exception as e:
+            logger.error(f"Error in set_fine: {e}")
+            await update.message.reply_text("❌ Error setting fine amount.")
 
     async def handle_summary(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /summary - show a summary of the relevant session (admin/group)."""

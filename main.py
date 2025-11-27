@@ -174,10 +174,10 @@ class EngagementBot:
             self.application.add_handler(CommandHandler("getid", self.handlers['admin'].handle_getid))
             self.application.add_handler(CommandHandler("points", self.handlers['user'].handle_points))
             self.application.add_handler(CommandHandler("drops", self.handlers['user'].handle_drops))
-            self.application.add_handler(CommandHandler("xid", self.handlers['user'].handle_xid))
+            
             self.application.add_handler(CommandHandler("myxid", self.handlers['user'].handle_myxid))
             self.application.add_handler(CommandHandler("leaderboard", self.handlers['user'].handle_leaderboard))
-            self.application.add_handler(CommandHandler("changexid", self.handlers['user'].handle_xid))
+            self.application.add_handler(CommandHandler("changexid", self.handlers['user'].handle_changexid))
             self.application.add_handler(CommandHandler("manual", self.handlers['user'].handle_manual))
             self.application.add_handler(CommandHandler("rules", self.handlers['user'].handle_rules))
             # User commands overview

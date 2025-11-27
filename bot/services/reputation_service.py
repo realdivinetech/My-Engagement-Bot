@@ -39,7 +39,13 @@ class ReputationService:
         Returns:
             New reputation score
         """
-        new_score = await self.db.update_reputation(tg_id, delta)
+        try:
+            if hasattr(self.db, 'update_reputation'):
+                new_score = await self.db.update_reputation(tg_id, delta)
+            else:
+                new_score = await self.db.add_reputation_points(tg_id, delta)
+        except Exception:
+            new_score = await self.db.add_reputation_points(tg_id, delta)
         logger.info(f"Updated reputation for {tg_id}: {delta:+d} ({reason}), new score: {new_score}")
         return new_score
     
@@ -53,7 +59,13 @@ class ReputationService:
         Returns:
             Reputation score
         """
-        return await self.db.get_reputation(tg_id)
+        try:
+            if hasattr(self.db, 'get_reputation'):
+                return await self.db.get_reputation(tg_id)
+            else:
+                return await self.db.get_reputation_score(tg_id)
+        except Exception:
+            return await self.db.get_reputation_score(tg_id)
     
     async def should_global_ban(self, tg_id: int) -> bool:
         """
@@ -95,3 +107,20 @@ class ReputationService:
         except Exception as e:
             logger.error(f"Error getting topic leaderboard: {e}")
             return []
+
+    async def get_user_reputation(self, chat_id: int, tg_id: int):
+        try:
+            user = await self.db.get_user_by_id(tg_id)
+            username = (user or {}).get('tg_username') or str(tg_id)
+            points = await self.db.get_reputation_score(tg_id)
+            drops = await self.db.get_user_total_drops(chat_id, tg_id)
+            reactions = await self.db.get_user_total_reactions(chat_id, tg_id)
+            return {
+                'username': username,
+                'points': points,
+                'drops': drops,
+                'reactions': reactions
+            }
+        except Exception as e:
+            logger.error(f"Error getting user reputation: {e}")
+            return None

@@ -61,8 +61,7 @@ class UserHandlers:
                 )
                 return
             
-            # Format user stats
-            stats_text = await format_user_stats(user_stats)
+            stats_text = format_user_stats(user_stats)
             
             # Show leaderboard button only to admins
             try:
@@ -142,59 +141,25 @@ class UserHandlers:
             logger.error(f"Error in handle_drops: {e}")
             await update.message.reply_text("❌ Error loading your drops.")
     
-    async def handle_xid(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-        """Handle /xid command - set or request change of Twitter handle."""
+    async def handle_changexid(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Handle /changexid command - request change of Twitter handle for admin approval."""
         try:
-            user_id = update.effective_user.id
-            chat_id = update.effective_chat.id
-            
-            if len(context.args) == 0:
-                # Show current XID
-                user_data = await self.db_manager.get_user_data(chat_id, user_id)
-                current_xid = user_data.get('twitter_handle') if user_data else None
-                
-                if current_xid:
-                    keyboard = [[InlineKeyboardButton("✏️ Change XID", callback_data="change_xid")]]
-                    reply_markup = InlineKeyboardMarkup(keyboard)
-                    
-                    await update.message.reply_text(
-                        f"🐦 **Your Twitter Handle**\n\n@{current_xid}",
-                        reply_markup=reply_markup,
-                        parse_mode='Markdown'
-                    )
-                else:
-                    await update.message.reply_text(
-                        "🐦 **Set Your Twitter Handle**\n\n"
-                        "Usage: `/xid @your_handle`\n"
-                        "Example: `/xid @johndoe`",
-                        parse_mode='Markdown'
-                    )
+            if not context.args:
+                await update.message.reply_text("Usage: /changexid @newxid")
                 return
-            
-            # Set new XID (request approval)
-            new_handle = context.args[0].strip()
-            
-            # Clean up handle format
-            if new_handle.startswith('@'):
-                new_handle = new_handle[1:]
-            
-            if not validate_twitter_handle(new_handle):
-                await update.message.reply_text(
-                    "❌ Invalid Twitter handle format.\n"
-                    "Handle should contain only letters, numbers, and underscores."
-                )
+            user = update.effective_user
+            new_xid = context.args[0].lstrip('@')
+            if not validate_twitter_handle(new_xid):
+                await update.message.reply_text("❌ Invalid Twitter handle format.")
                 return
-            
-            await self.db_manager.set_pending_xid(user_id, update.effective_user.username or "", new_handle)
+            await self.db_manager.set_pending_xid(user.id, user.username or "", new_xid)
             await update.message.reply_text(
-                f"✅ Change request recorded: **@{new_handle}**\nAwaiting admin approval.",
-                parse_mode='Markdown'
+                f"✅ Your change request to '@{new_xid}' has been recorded and awaits admin approval.\nYour TG ID: {user.id}"
             )
             try:
-                await safe_send_dm(context.bot, user_id, f"📝 Your XID change request has been received: @{new_handle}\nYou'll be notified when approved.")
+                await safe_send_dm(context.bot, user.id, "Your XID change request is pending approval.")
             except Exception:
                 pass
-            
         except Exception as e:
             logger.error(f"Error in handle_xid: {e}")
             await update.message.reply_text("❌ Error recording XID change.")
@@ -202,11 +167,15 @@ class UserHandlers:
     async def handle_myxid(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         try:
             user_id = update.effective_user.id
+            try:
+                await self.db_manager.ensure_xid_pending_column()
+            except Exception:
+                pass
             async with aiosqlite.connect(self.db_manager.db_path) as db:
                 async with db.execute("SELECT x_username, pending_x FROM xid_map WHERE tg_id = ?", (user_id,)) as cursor:
                     row = await cursor.fetchone()
             if not row:
-                await update.message.reply_text("No XID set. Use /xid @handle to set.")
+                await update.message.reply_text("No XID set. Drop a link to auto-save, or use /changexid @handle.")
                 return
             cur = row[0] or "-"
             pen = row[1] or ""
@@ -244,8 +213,7 @@ class UserHandlers:
                 )
                 return
             
-            # Format leaderboard
-            leaderboard_text = await format_leaderboard(leaderboard, context.bot)
+            leaderboard_text = format_leaderboard(leaderboard)
             
             keyboard = [
                 [
@@ -280,8 +248,7 @@ class UserHandlers:
 **Basic Commands:**
 • /points — View your reputation points
 • /drops — See your recent drops
-• /xid @handle — Set or change your X/Twitter handle
-• /changexid @handle — Alias to request XID change
+• /changexid @handle — Request to change your X/Twitter handle
 • /rules — Engagement rules
 
 **How to Engage:**
