@@ -6,6 +6,7 @@ Handles all database operations using aiosqlite.
 import aiosqlite
 import logging
 from typing import Dict, List, Optional, Any
+import random
 from .models import Session as SessionModel
 from datetime import datetime
 import json
@@ -1091,14 +1092,19 @@ class DatabaseManager:
         """Create a new session."""
         try:
             async with aiosqlite.connect(self.db_path) as db:
-                cursor = await db.execute(
-                    """INSERT INTO sessions (chat_id, chat_title, topic_id) 
-                       VALUES (?, ?, ?)""",
-                    (chat_id, chat_title, topic_id)
+                while True:
+                    sid = random.randint(10000000, 99999999)
+                    async with db.execute("SELECT 1 FROM sessions WHERE id = ?", (sid,)) as cursor:
+                        row = await cursor.fetchone()
+                        if not row:
+                            break
+                await db.execute(
+                    """INSERT INTO sessions (id, chat_id, chat_title, active, topic_id) 
+                       VALUES (?, ?, ?, 1, ?)""",
+                    (sid, chat_id, chat_title or "", topic_id)
                 )
-                session_id = cursor.lastrowid
                 await db.commit()
-                return session_id
+                return sid
         except Exception as e:
             logger.error(f"Error creating session: {e}")
             raise
@@ -1216,4 +1222,32 @@ class DatabaseManager:
                     return self._row_to_session(row) if row else None
         except Exception as e:
             logger.error(f"Error getting signout-active session object: {e}")
+            return None
+
+    async def get_last_concluded_session(self, chat_id: int) -> Optional[Dict[str, Any]]:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                db.row_factory = aiosqlite.Row
+                async with db.execute(
+                    "SELECT * FROM sessions WHERE chat_id = ? AND active = 0 ORDER BY end_time DESC LIMIT 1",
+                    (chat_id,)
+                ) as cursor:
+                    row = await cursor.fetchone()
+                    return dict(row) if row else None
+        except Exception as e:
+            logger.error(f"Error getting last concluded session: {e}")
+            return None
+
+    async def get_last_concluded_session_obj(self, chat_id: int) -> Optional[SessionModel]:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                db.row_factory = aiosqlite.Row
+                async with db.execute(
+                    "SELECT * FROM sessions WHERE chat_id = ? AND active = 0 ORDER BY end_time DESC LIMIT 1",
+                    (chat_id,)
+                ) as cursor:
+                    row = await cursor.fetchone()
+                    return self._row_to_session(row) if row else None
+        except Exception as e:
+            logger.error(f"Error getting last concluded session object: {e}")
             return None

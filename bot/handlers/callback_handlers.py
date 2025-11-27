@@ -294,7 +294,8 @@ Select an option to manage bans:
 
             if callback_data == 'start_session':
                 topic_id = getattr(update.effective_message, 'message_thread_id', None)
-                success = await self.session_service.start_session(chat_id, update.effective_user.id, topic_id)
+                title = getattr(update.effective_chat, 'title', None) or ''
+                success = await self.session_service.start_session(chat_id, title, topic_id)
                 if success:
                     await query.edit_message_text(
                         "✅ **Session Started**\n\nUsers can now drop their links!",
@@ -305,14 +306,20 @@ Select an option to manage bans:
 
             elif callback_data == 'end_session':
                 topic_id = getattr(update.effective_message, 'message_thread_id', None)
-                success = await self.session_service.end_session(chat_id, update.effective_user.id, topic_id)
-                if success:
-                    await query.edit_message_text(
-                        "🔚 **Session Ended**\n\nNo more drops accepted.",
-                        parse_mode='Markdown'
-                    )
+                session = await self.session_service.get_active_session(chat_id, topic_id)
+                if not session:
+                    await query.answer("⚠️ No active session.")
                 else:
-                    await query.answer("❌ Failed to end session.")
+                    sid = session.id if hasattr(session, 'id') else (session.get('id') if isinstance(session, dict) else None)
+                    if sid:
+                        await self.session_service.end_session(sid, chat_id)
+                        await self.db_manager.set_session_signout_active(sid, chat_id, True)
+                        await query.edit_message_text(
+                            "🔚 **Session Ended**\n\nSignout period started.",
+                            parse_mode='Markdown'
+                        )
+                    else:
+                        await query.answer("❌ Failed to determine session id.")
 
             elif callback_data == 'session_summary':
                 session_id = None

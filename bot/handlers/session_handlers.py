@@ -112,9 +112,8 @@ class SessionHandlers:
             except Exception:
                 return await update.message.reply_text("❌ Unable to determine session id.")
 
-        # End session
         await self.session_service.end_session(sid, chat.id)
-        
+        await self.db.set_session_signout_active(sid, chat.id, True)
         await update.message.reply_text(
             "📢 Session ended. Signout period started! Say 'done' to sign out and earn +10 rep."
         )
@@ -159,9 +158,9 @@ class SessionHandlers:
             return await update.message.reply_text("❌ This command must be used in a group.")
 
         thread_id = getattr(update.message, "message_thread_id", None)
-        session = await self.session_service.get_active_session(chat.id, thread_id)
+        session, stype = await self.session_service.get_relevant_session(chat.id, thread_id)
         if not session:
-            return await update.message.reply_text("⚠️ No active session to start signout for.")
+            return await update.message.reply_text("⚠️ No session available to start signout for.")
 
         # Resolve session id from SessionModel, dict, or int
         if hasattr(session, 'id'):
@@ -195,9 +194,9 @@ class SessionHandlers:
             return await update.message.reply_text("❌ This command must be used in a group.")
 
         thread_id = getattr(update.message, "message_thread_id", None)
-        session = await self.session_service.get_active_session(chat.id, thread_id)
+        session = await self.db.get_signout_active_session_obj(chat.id)
         if not session:
-            return await update.message.reply_text("⚠️ No active session to stop signout for.")
+            return await update.message.reply_text("⚠️ No signout period is active.")
 
         if hasattr(session, 'id'):
             session_id = session.id

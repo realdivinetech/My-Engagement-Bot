@@ -91,6 +91,33 @@ class SessionService:
         session = await self.get_active_session(chat_id, topic_id)
         return session is not None
 
+    async def get_relevant_session(self, chat_id: int, topic_id: Optional[int] = None) -> Tuple[Optional[SessionModel], Optional[str]]:
+        try:
+            s = await self.get_active_session(chat_id, topic_id)
+            if s:
+                return s, "current session"
+            try:
+                if hasattr(self.db, 'get_signout_active_session_obj'):
+                    s2 = await self.db.get_signout_active_session_obj(chat_id)
+                else:
+                    s2 = await self.db.get_signout_active_session(chat_id)
+            except Exception:
+                s2 = None
+            if s2:
+                return s2, "signout period"
+            try:
+                if hasattr(self.db, 'get_last_concluded_session_obj'):
+                    s3 = await self.db.get_last_concluded_session_obj(chat_id)
+                else:
+                    s3 = await self.db.get_last_concluded_session(chat_id)
+            except Exception:
+                s3 = None
+            if s3:
+                return s3, "last concluded session"
+            return None, None
+        except Exception:
+            return None, None
+
     async def record_signout(self, chat_id: int, user_id: int, session_id: Union[int, SessionModel], topic_id: Optional[int] = None) -> bool:
         """Record that a user has signed out (done) for a session.
 

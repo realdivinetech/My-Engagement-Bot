@@ -72,19 +72,18 @@ class AdminHandlers:
             # Normalize
             if username.startswith('@'):
                 username = username[1:]
-            # Verify availability
             try:
-                chat = await context.bot.get_chat(f"@{username}")
-                if chat is None:
-                    await update.message.reply_text("❌ Admin account not found.")
-                    return
+                _ = await context.bot.get_chat(f"@{username}")
+                verified = True
             except Exception:
-                await update.message.reply_text("❌ Unable to verify admin account. Check the username and try again.")
-                return
+                verified = False
 
             ok = await self.db_manager.set_support_username(username)
             if ok:
-                await update.message.reply_text(f"✅ Support username set to @{username}.")
+                if verified:
+                    await update.message.reply_text(f"✅ Support username set to @{username}.")
+                else:
+                    await update.message.reply_text(f"✅ Support username set to @{username}. Verification skipped due to bot permissions.")
             else:
                 await update.message.reply_text("❌ Failed to save support username.")
         except Exception as e:
