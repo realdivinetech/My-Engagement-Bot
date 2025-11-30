@@ -95,38 +95,11 @@ class DatabaseManager:
             logger.error(f"Error initializing database via migrations: {e}")
             raise
 
-    async def ensure_xid_pending_column(self) -> None:
-        """Ensure xid_map table exists and has pending_x column."""
-        try:
-            async with aiosqlite.connect(self.db_path) as db:
-                # Create xid_map if missing (compatible with legacy monolith)
-                await db.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS xid_map (
-                        tg_id INTEGER PRIMARY KEY,
-                        tg_username TEXT,
-                        x_username TEXT,
-                        pending_x TEXT
-                    )
-                    """
-                )
-                # Add pending_x if missing
-                async with db.execute("PRAGMA table_info(xid_map)") as cursor:
-                    cols = await cursor.fetchall()
-                    names = {c[1] for c in cols}
-                    if "pending_x" not in names:
-                        try:
-                            await db.execute("ALTER TABLE xid_map ADD COLUMN pending_x TEXT")
-                        except Exception:
-                            pass
-                await db.commit()
-        except Exception as e:
-            logger.error(f"Error ensuring xid_map pending_x: {e}")
+
 
     async def get_pending_xid_changes(self) -> List[Dict[str, Any]]:
         """Return list of users with pending XID changes."""
         try:
-            await self.ensure_xid_pending_column()
             async with aiosqlite.connect(self.db_path) as db:
                 db.row_factory = aiosqlite.Row
                 async with db.execute(
@@ -141,7 +114,6 @@ class DatabaseManager:
     async def approve_xid_change(self, tg_id: int) -> Optional[str]:
         """Approve pending XID for a user; returns new xid or None if none pending."""
         try:
-            await self.ensure_xid_pending_column()
             async with aiosqlite.connect(self.db_path) as db:
                 async with db.execute("SELECT pending_x FROM xid_map WHERE tg_id = ?", (tg_id,)) as cursor:
                     row = await cursor.fetchone()
@@ -161,7 +133,6 @@ class DatabaseManager:
     async def deny_xid_change(self, tg_id: int) -> Optional[str]:
         """Deny pending XID change; returns denied xid or None."""
         try:
-            await self.ensure_xid_pending_column()
             async with aiosqlite.connect(self.db_path) as db:
                 async with db.execute("SELECT pending_x FROM xid_map WHERE tg_id = ?", (tg_id,)) as cursor:
                     row = await cursor.fetchone()
@@ -180,7 +151,6 @@ class DatabaseManager:
         try:
             if not x_username:
                 return None
-            await self.ensure_xid_pending_column()
             handle = x_username.strip().lstrip('@')
             async with aiosqlite.connect(self.db_path) as db:
                 async with db.execute(
@@ -557,7 +527,6 @@ class DatabaseManager:
 
     async def set_pending_xid(self, tg_id: int, tg_username: str, new_xid: str) -> None:
         try:
-            await self.ensure_xid_pending_column()
             new_xid = new_xid.lstrip('@') if new_xid else new_xid
             async with aiosqlite.connect(self.db_path) as db:
                 await db.execute("INSERT OR IGNORE INTO xid_map (tg_id, tg_username, x_username, pending_x) VALUES (?, ?, ?, ?)", (tg_id, tg_username or "", None, f"@{new_xid}"))
@@ -569,7 +538,6 @@ class DatabaseManager:
 
     async def approve_pending_xid(self, tg_id: int) -> Optional[str]:
         try:
-            await self.ensure_xid_pending_column()
             async with aiosqlite.connect(self.db_path) as db:
                 async with db.execute("SELECT pending_x FROM xid_map WHERE tg_id = ?", (tg_id,)) as cursor:
                     row = await cursor.fetchone()
@@ -585,7 +553,6 @@ class DatabaseManager:
 
     async def deny_pending_xid(self, tg_id: int) -> Optional[str]:
         try:
-            await self.ensure_xid_pending_column()
             async with aiosqlite.connect(self.db_path) as db:
                 async with db.execute("SELECT pending_x FROM xid_map WHERE tg_id = ?", (tg_id,)) as cursor:
                     row = await cursor.fetchone()
@@ -601,7 +568,6 @@ class DatabaseManager:
 
     async def list_pending_xid(self) -> List[Dict[str, Any]]:
         try:
-            await self.ensure_xid_pending_column()
             async with aiosqlite.connect(self.db_path) as db:
                 db.row_factory = aiosqlite.Row
                 async with db.execute("SELECT tg_id, tg_username, pending_x FROM xid_map WHERE pending_x IS NOT NULL AND pending_x != '' ORDER BY tg_id") as cursor:
@@ -854,29 +820,10 @@ class DatabaseManager:
             return 0
 
     # Signout / done table helpers
-    async def ensure_done_table(self) -> None:
-        try:
-            async with aiosqlite.connect(self.db_path) as db:
-                await db.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS done (
-                        id INTEGER PRIMARY KEY AUTOINCREMENT,
-                        session_id INTEGER,
-                        chat_id INTEGER,
-                        tg_id INTEGER,
-                        tg_username TEXT,
-                        timestamp TEXT,
-                        UNIQUE(session_id, chat_id, tg_id)
-                    )
-                    """
-                )
-                await db.commit()
-        except Exception as e:
-            logger.error(f"Error ensuring done table: {e}")
+
 
     async def get_user_signout(self, session_id: int, chat_id: int, tg_id: int) -> Optional[Dict[str, Any]]:
         try:
-            await self.ensure_done_table()
             async with aiosqlite.connect(self.db_path) as db:
                 db.row_factory = aiosqlite.Row
                 async with db.execute(
@@ -891,7 +838,6 @@ class DatabaseManager:
 
     async def add_signout(self, session_id: int, chat_id: int, tg_id: int, tg_username: str = None) -> bool:
         try:
-            await self.ensure_done_table()
             async with aiosqlite.connect(self.db_path) as db:
                 await db.execute(
                     "INSERT OR IGNORE INTO done (session_id, chat_id, tg_id, tg_username, timestamp) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)",
@@ -905,7 +851,6 @@ class DatabaseManager:
 
     async def get_session_signouts(self, session_id: int, chat_id: int) -> List[Dict[str, Any]]:
         try:
-            await self.ensure_done_table()
             async with aiosqlite.connect(self.db_path) as db:
                 db.row_factory = aiosqlite.Row
                 async with db.execute(
@@ -928,7 +873,6 @@ class DatabaseManager:
 
     async def delete_signouts_by_session(self, session_id: int, chat_id: int) -> None:
         try:
-            await self.ensure_done_table()
             async with aiosqlite.connect(self.db_path) as db:
                 await db.execute("DELETE FROM done WHERE session_id = ? AND chat_id = ?", (session_id, chat_id))
                 await db.commit()
@@ -1103,7 +1047,6 @@ class DatabaseManager:
     async def set_config_value(self, key: str, value: str) -> bool:
         try:
             async with aiosqlite.connect(self.db_path) as db:
-                await db.execute("CREATE TABLE IF NOT EXISTS bot_config (key TEXT PRIMARY KEY, value TEXT)")
                 await db.execute(
                     "INSERT INTO bot_config (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                     (key, value)
@@ -1117,7 +1060,6 @@ class DatabaseManager:
     async def get_config_value(self, key: str) -> Optional[str]:
         try:
             async with aiosqlite.connect(self.db_path) as db:
-                await db.execute("CREATE TABLE IF NOT EXISTS bot_config (key TEXT PRIMARY KEY, value TEXT)")
                 async with db.execute("SELECT value FROM bot_config WHERE key = ?", (key,)) as cursor:
                     row = await cursor.fetchone()
                     return row[0] if row else None
@@ -1147,7 +1089,7 @@ class DatabaseManager:
         try:
             async with aiosqlite.connect(self.db_path) as db:
                 async with db.execute(
-                    "SELECT COUNT(*) FROM drops WHERE session_id = ? AND chat_id = ? AND INSTR(link, ?) > 0",
+                    "SELECT COUNT(*) FROM drops WHERE session_id = ? AND chat_id = ? AND link LIKE '%' || ?",
                     (session_id, chat_id, status_id)
                 ) as cursor:
                     row = await cursor.fetchone()

@@ -859,23 +859,42 @@ Need help? Contact group admins.
                 rs = ReactionService(self.db_manager)
                 await rs.record_reaction(drop_id, user_id, username, '✔')
                 count = await rs.get_reaction_count(drop_id)
-                reactors = await rs.get_reactors(drop_id, limit=50)
                 drop = await self.db_manager.get_drop(drop_id)
                 if not drop:
                     await query.answer("Updated")
                     return
                 tg_display = f"@{drop.get('tg_username')}" if drop.get('tg_username') else str(drop.get('tg_id'))
                 link = drop.get('link') or ''
-                names = []
-                for r in reactors:
-                    uname = r.get('reacted_by_tg_username') or str(r.get('reacted_by_tg_id'))
-                    if uname and uname not in names:
-                        names.append(uname)
-                names_text = ", ".join(f"@{n}" if isinstance(n, str) and not str(n).isdigit() else str(n) for n in names) if names else "None"
-                text = f"📣 Drop by {tg_display}\n{link}\n\n✅ Reactions: {count}\n👥 Reacted: {names_text}"
-                keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("✔ I engaged", callback_data=f"nreact:{drop_id}")]])
+                text = f"📣 Drop by {tg_display}\n{link}\n\n✅ Reactions: {count}"
+                keyboard = InlineKeyboardMarkup([[
+                    InlineKeyboardButton("✔ I engaged", callback_data=f"nreact:{drop_id}"),
+                    InlineKeyboardButton("👥 View reactors", callback_data=f"view_reactors:{drop_id}")
+                ]])
                 await query.edit_message_text(text, reply_markup=keyboard, disable_web_page_preview=True)
                 await query.answer("Recorded")
+
+            elif callback_data.startswith('view_reactors:'):
+                try:
+                    drop_id_str = callback_data.split(':', 1)[1]
+                    drop_id = int(drop_id_str)
+                except Exception:
+                    await query.answer("❌ Invalid request")
+                    return
+                rs = ReactionService(self.db_manager)
+                reactors = await rs.get_reactors(drop_id, limit=50)
+                if not reactors:
+                    await query.answer("No reactions yet", show_alert=True)
+                    return
+                parts = []
+                for r in reactors:
+                    uname = r.get('reacted_by_tg_username')
+                    uid = r.get('reacted_by_tg_id')
+                    emoji = r.get('emoji') or '✔'
+                    ts = r.get('reacted_at')
+                    who = f"@{uname}" if uname else str(uid)
+                    parts.append(f"{emoji} {who} — {ts}")
+                text = "\n".join(parts[:50])
+                await query.answer(text, show_alert=True)
             elif callback_data == 'show_rules':
                 rules_text = """
 📋 **Engagement Rules**
