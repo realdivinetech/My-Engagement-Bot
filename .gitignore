@@ -81,6 +81,6 @@ pylint.log
 
 # Other
 *.DS_Store
-
+engagement_bot.egg-info/
 issuesandfixes.txt
 .env
