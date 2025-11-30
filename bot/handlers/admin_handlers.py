@@ -35,6 +35,12 @@ class AdminHandlers:
         self.session_service = SessionService(db_manager)
         self.payment_service = PaymentService(db_manager)
     
+    async def _reply(self, update: Update, text: str, **kwargs) -> None:
+        message = update.effective_message
+        if not message:
+            return
+        await message.reply_text(text, **kwargs)
+    
     async def admin_menu(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """DM-only entry: show group selection first, then group admin panel."""
         try:
@@ -45,17 +51,17 @@ class AdminHandlers:
             # Show group selection list
             groups = await self.db_manager.get_all_groups()
             if not groups:
-                await update.message.reply_text("⚠️ No groups registered yet. Use bot in a group first.")
+                await self._reply(update, "⚠️ No groups registered yet. Use bot in a group first.")
                 return
 
             keyboard = [[InlineKeyboardButton(g.get('title') or str(g.get('chat_id')), callback_data=f"group_select:{g.get('chat_id')}")]
                         for g in groups]
             reply_markup = InlineKeyboardMarkup(keyboard)
-            await update.message.reply_text("🧩 Select a group to manage:", reply_markup=reply_markup)
+            await self._reply(update, "🧩 Select a group to manage:", reply_markup=reply_markup)
             
         except Exception as e:
             logger.error(f"Error in admin_menu: {e}")
-            await update.message.reply_text("❌ Error loading admin menu.")
+            await self._reply(update, "❌ Error loading admin menu.")
 
     async def setsupport_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Admin command to set support username: /setsupport @username"""
@@ -105,19 +111,19 @@ class AdminHandlers:
             if context.user_data.get('awaiting_ban_days'):
                 context.user_data.pop('awaiting_ban_days', None)
                 if not chat_id:
-                    await update.message.reply_text("⚠️ No group selected.")
+                    await self._reply(update, "⚠️ No group selected.")
                     return
                 try:
                     days = int(text)
                     if days < 1 or days > 365:
                         raise ValueError()
                 except Exception:
-                    await update.message.reply_text("❌ Invalid days. Enter 1-365.")
+                    await self._reply(update, "❌ Invalid days. Enter 1-365.")
                     return
 
                 session = await self.db_manager.get_last_concluded_session_obj(chat_id)
                 if not session:
-                    await update.message.reply_text("⚠️ No concluded session.")
+                    await self._reply(update, "⚠️ No concluded session.")
                     return
                 sid = session.id
                 drops = await self.db_manager.get_drops_by_session(sid, chat_id)
@@ -137,52 +143,52 @@ class AdminHandlers:
                         restricted += 1
                     except Exception:
                         pass
-                await update.message.reply_text(f"✅ Restricted {restricted} defaulter(s) for {days} day(s).")
+                await self._reply(update, f"✅ Restricted {restricted} defaulter(s) for {days} day(s).")
                 return
 
             if context.user_data.get('awaiting_set_fine'):
                 context.user_data.pop('awaiting_set_fine', None)
                 if not chat_id:
-                    await update.message.reply_text("⚠️ No group selected.")
+                    await self._reply(update, "⚠️ No group selected.")
                     return
                 try:
                     amount = float(text)
                 except Exception:
-                    await update.message.reply_text("❌ Invalid amount format.")
+                    await self._reply(update, "❌ Invalid amount format.")
                     return
                 await self.db_manager.update_group_settings(chat_id, {'fine_amount': amount})
-                await update.message.reply_text(f"✅ Fine amount set to ${amount:.2f}")
+                await self._reply(update, f"✅ Fine amount set to ${amount:.2f}")
                 return
 
             if context.user_data.get('awaiting_set_drop'):
                 context.user_data.pop('awaiting_set_drop', None)
                 if not chat_id:
-                    await update.message.reply_text("⚠️ No group selected.")
+                    await self._reply(update, "⚠️ No group selected.")
                     return
                 try:
                     amount = float(text)
                 except Exception:
-                    await update.message.reply_text("❌ Invalid amount format.")
+                    await self._reply(update, "❌ Invalid amount format.")
                     return
                 await self.db_manager.update_group_settings(chat_id, {'drop_payment_amount': amount})
-                await update.message.reply_text(f"✅ Paid drop amount set to ${amount:.2f}")
+                await self._reply(update, f"✅ Paid drop amount set to ${amount:.2f}")
                 return
 
             # Autocheck paste
             if context.user_data.get('awaiting_autocheck'):
                 context.user_data.pop('awaiting_autocheck', None)
                 if not chat_id:
-                    await update.message.reply_text("⚠️ No group selected.")
+                    await self._reply(update, "⚠️ No group selected.")
                     return
                 import re
                 pasted_usernames = set(u.lower().lstrip('@') for u in re.findall(r"\b@?([a-zA-Z0-9_]{1,15})\b", text or ''))
                 if not pasted_usernames:
-                    await update.message.reply_text("⚠️ No usernames found in pasted text.")
+                    await self._reply(update, "⚠️ No usernames found in pasted text.")
                     return
 
                 session = await self.db_manager.get_last_concluded_session_obj(chat_id)
                 if not session:
-                    await update.message.reply_text("⚠️ No concluded session.")
+                    await self._reply(update, "⚠️ No concluded session.")
                     return
                 sid = session.id
                 done = await self.db_manager.get_session_signouts(sid, chat_id)
@@ -201,7 +207,7 @@ class AdminHandlers:
                             if x_user not in pasted_usernames:
                                 fake.append((tg_id, tg_username, row[0]))
                     if not fake:
-                        await update.message.reply_text("✅ No fake done users found.")
+                        await self._reply(update, "✅ No fake done users found.")
                         return
                     # Penalize and remove
                     for tg_id, tg_username, x_user in fake:
@@ -220,11 +226,11 @@ class AdminHandlers:
                 # summary
                 lines = ["❌ Fake Done Users Penalized (-20):"]
                 lines += [f"- @{u} ({x})" for _, u, x in fake if u]
-                await update.message.reply_text("\n".join(lines))
+                await self._reply(update, "\n".join(lines))
         except Exception as e:
             logger.error(f"Error in handle_admin_text_input: {e}")
             try:
-                await update.message.reply_text("❌ Error processing input.")
+                await self._reply(update, "❌ Error processing input.")
             except Exception:
                 pass
     

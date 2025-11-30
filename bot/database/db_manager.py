@@ -848,7 +848,7 @@ class DatabaseManager:
             logger.error(f"Error getting user signout: {e}")
             return None
 
-    async def add_signout(self, session_id: int, chat_id: int, tg_id: int, tg_username: Optional[str] = None) -> bool:
+    async def add_signout(self, session_id: int, chat_id: int, tg_id: int, tg_username: str = None) -> bool:
         try:
             async with aiosqlite.connect(self.db_path) as db:
                 await db.execute(
@@ -892,7 +892,7 @@ class DatabaseManager:
             logger.error(f"Error deleting signouts by session: {e}")
 
     # Session lookup helpers
-    async def get_active_session(self, chat_id: int, topic_id: Optional[int] = None) -> Optional[Dict[str, Any]]:
+    async def get_active_session(self, chat_id: int, topic_id: int = None) -> Optional[Dict[str, Any]]:
         try:
             async with aiosqlite.connect(self.db_path) as db:
                 db.row_factory = aiosqlite.Row
@@ -919,10 +919,10 @@ class DatabaseManager:
             return None
         data = dict(row)
         return SessionModel(
-            id=data.get('id') or 0,
-            chat_id=data.get('chat_id') or 0,
+            id=data.get('id'),
+            chat_id=data.get('chat_id'),
             chat_title=data.get('chat_title') or data.get('title') or "",
-            start_time=data.get('start_time') or '',
+            start_time=data.get('start_time'),
             end_time=data.get('end_time'),
             active=bool(data.get('active')),
             signout_active=bool(data.get('signout_active')),
@@ -932,7 +932,7 @@ class DatabaseManager:
             topic_id=data.get('topic_id')
         )
 
-    async def get_active_session_obj(self, chat_id: int, topic_id: Optional[int] = None) -> Optional[SessionModel]:
+    async def get_active_session_obj(self, chat_id: int, topic_id: int = None) -> Optional[SessionModel]:
         """Return an active session as a `Session` dataclass (or None)."""
         try:
             async with aiosqlite.connect(self.db_path) as db:
@@ -1135,7 +1135,7 @@ class DatabaseManager:
             return False
     
     # Session methods
-    async def create_session(self, chat_id: int, chat_title: str, topic_id: Optional[int] = None) -> int:
+    async def create_session(self, chat_id: int, chat_title: str, topic_id: int = None) -> int:
         """Create a new session."""
         try:
             async with aiosqlite.connect(self.db_path) as db:
@@ -1172,7 +1172,7 @@ class DatabaseManager:
     # Drop methods
     async def add_drop(self, session_id: int, chat_id: int, tg_id: int, 
                       tg_username: str, x_username: str, link: str, 
-                      topic_id: Optional[int] = None) -> int:
+                      topic_id: int = None) -> int:
         """Add a new drop."""
         try:
             if not self._migrated:
@@ -1206,7 +1206,7 @@ class DatabaseManager:
                 )
                 drop_id = cursor.lastrowid
                 await db.commit()
-                return drop_id or 0
+                return drop_id
         except Exception as e:
             logger.error(f"Error adding drop: {e}")
             raise
@@ -1222,7 +1222,7 @@ class DatabaseManager:
                 )
                 drop_id = cursor.lastrowid
                 await db.commit()
-                return drop_id or 0
+                return drop_id
         except Exception as e:
             logger.error(f"Error adding simple drop: {e}")
             raise
@@ -1305,4 +1305,32 @@ class DatabaseManager:
                     return self._row_to_session(row) if row else None
         except Exception as e:
             logger.error(f"Error getting signout-active session object: {e}")
+            return None
+
+    async def get_last_concluded_session(self, chat_id: int) -> Optional[Dict[str, Any]]:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                db.row_factory = aiosqlite.Row
+                async with db.execute(
+                    "SELECT * FROM sessions WHERE chat_id = ? AND active = 0 ORDER BY end_time DESC LIMIT 1",
+                    (chat_id,)
+                ) as cursor:
+                    row = await cursor.fetchone()
+                    return dict(row) if row else None
+        except Exception as e:
+            logger.error(f"Error getting last concluded session: {e}")
+            return None
+
+    async def get_last_concluded_session_obj(self, chat_id: int) -> Optional[SessionModel]:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                db.row_factory = aiosqlite.Row
+                async with db.execute(
+                    "SELECT * FROM sessions WHERE chat_id = ? AND active = 0 ORDER BY end_time DESC LIMIT 1",
+                    (chat_id,)
+                ) as cursor:
+                    row = await cursor.fetchone()
+                    return self._row_to_session(row) if row else None
+        except Exception as e:
+            logger.error(f"Error getting last concluded session object: {e}")
             return None
