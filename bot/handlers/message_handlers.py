@@ -162,7 +162,7 @@ class MessageHandlers:
                     except Exception:
                         pass
                     return
-                await self._process_drop(update, context, text, topic_id=topic_id, delete_original=False, resend_structured=False, session_id=session.id if hasattr(session, 'id') else (session.get('id') if isinstance(session, dict) else None))
+                await self._process_drop(update, context, text, topic_id=topic_id, delete_original=False, resend_structured=False, session_id=session.id if hasattr(session, 'id') else (session.get('id') if isinstance(session, dict) else None), reject_tracking=True)
                 
         except Exception as e:
             logger.error(f"Error in _handle_session_topic_message: {e}")
@@ -196,7 +196,7 @@ class MessageHandlers:
                 accepted_so_far = await self.db_manager.get_accepted_drops_in_topic(chat_id, topic_id)
 
                 if accepted_so_far < bootstrap_count:
-                    await self._process_drop(update, context, text, topic_id=topic_id, delete_original=True, resend_structured=True)
+                    await self._process_drop(update, context, text, topic_id=topic_id, delete_original=True, resend_structured=True, clean_tracking=True, add_reaction_button=True, required_reactions=required_reactions)
                     await self.reaction_service.reset_user_reactions(chat_id, user_id, topic_id)
                     return
 
@@ -204,7 +204,7 @@ class MessageHandlers:
                 user_reactions = await self.reaction_service.get_user_reaction_count(chat_id, user_id, topic_id)
                 
                 if user_reactions >= required_reactions:
-                    await self._process_drop(update, context, text, topic_id=topic_id, delete_original=True, resend_structured=True)
+                    await self._process_drop(update, context, text, topic_id=topic_id, delete_original=True, resend_structured=True, clean_tracking=True, add_reaction_button=True, required_reactions=required_reactions)
                     # Reset reaction count after successful drop
                     await self.reaction_service.reset_user_reactions(chat_id, user_id, topic_id)
                 else:
@@ -237,7 +237,7 @@ class MessageHandlers:
                 has_permission = await self.db_manager.check_paid_drop_permission(chat_id, user_id, topic_id)
                 
                 if has_permission:
-                    await self._process_drop(update, context, text, topic_id)
+                    await self._process_drop(update, context, text, topic_id, clean_tracking=True, add_reaction_button=True)
                     # Remove permission after use
                     await self.db_manager.use_paid_drop_permission(chat_id, user_id, topic_id)
                 else:
@@ -329,7 +329,7 @@ class MessageHandlers:
                 bootstrap_count = ceil(required_reactions * 1.2)
                 accepted_so_far = await self.db_manager.get_accepted_drops_in_group(chat_id)
                 if accepted_so_far < bootstrap_count:
-                    await self._process_drop(update, context, text, delete_original=True, resend_structured=True)
+                    await self._process_drop(update, context, text, delete_original=True, resend_structured=True, clean_tracking=True, add_reaction_button=True, required_reactions=required_reactions)
                     await self.reaction_service.reset_user_reactions(chat_id, user_id)
                     return
 
@@ -337,7 +337,7 @@ class MessageHandlers:
                 user_reactions = await self.reaction_service.get_user_reaction_count(chat_id, user_id)
                 
                 if user_reactions >= required_reactions:
-                    await self._process_drop(update, context, text, delete_original=True, resend_structured=True)
+                    await self._process_drop(update, context, text, delete_original=True, resend_structured=True, clean_tracking=True, add_reaction_button=True, required_reactions=required_reactions)
                     # Reset reaction count after successful drop
                     await self.reaction_service.reset_user_reactions(chat_id, user_id)
                 else:
@@ -392,7 +392,7 @@ class MessageHandlers:
         except Exception as e:
             logger.error(f"Error in _handle_paid_group_message: {e}")
     
-    async def _process_drop(self, update: Update, context: ContextTypes.DEFAULT_TYPE, link: str, topic_id: Optional[int] = None, delete_original: bool = True, resend_structured: bool = True, session_id: Optional[int] = None) -> None:
+    async def _process_drop(self, update: Update, context: ContextTypes.DEFAULT_TYPE, link: str, topic_id: Optional[int] = None, delete_original: bool = True, resend_structured: bool = True, session_id: Optional[int] = None, reject_tracking: bool = False, clean_tracking: bool = False, add_reaction_button: bool = False, required_reactions: Optional[int] = None) -> None:
         """Process a Twitter link drop."""
         try:
             message = update.message
@@ -412,26 +412,28 @@ class MessageHandlers:
                 # If admin check fails, proceed normally
                 pass
 
-            # Reject links with tracking parameters
             try:
-                from urllib.parse import urlparse, parse_qs
+                from urllib.parse import urlparse, urlunparse
                 parsed = urlparse(link.strip())
                 if parsed.query:
-                    try:
-                        await message.delete()
-                    except Exception:
-                        pass
-                    try:
-                        await safe_send_dm(
-                            context.bot,
-                            user_id,
-                            "❌ Your link contains tracking parameters and was removed. Please share a clean X/Twitter link.",
-                            group_id=chat_id,
-                            mention_username=(f"@{message.from_user.username}" if message.from_user.username else None)
-                        )
-                    except Exception:
-                        pass
-                    return
+                    if reject_tracking:
+                        try:
+                            await message.delete()
+                        except Exception:
+                            pass
+                        try:
+                            await safe_send_dm(
+                                context.bot,
+                                user_id,
+                                "❌ Your link contains tracking parameters and was removed. Please share a clean X/Twitter link.",
+                                group_id=chat_id,
+                                mention_username=(f"@{message.from_user.username}" if message.from_user.username else None)
+                            )
+                        except Exception:
+                            pass
+                        return
+                    if clean_tracking:
+                        link = urlunparse((parsed.scheme, parsed.netloc, parsed.path, parsed.params, '', parsed.fragment))
             except Exception:
                 pass
 
@@ -602,14 +604,20 @@ class MessageHandlers:
                 'link': link,
                 'topic_id': topic_id,
             }
-            # Send structured message only when requested
             if resend_structured:
                 formatted_message = format_drop_message(drop_data)
+                keyboard = None
+                if add_reaction_button:
+                    btn = InlineKeyboardButton("✔ I engaged", callback_data=f"nreact:{drop_id}")
+                    keyboard = InlineKeyboardMarkup([[btn]])
+                    if required_reactions is not None:
+                        formatted_message = f"{formatted_message}\n\nNeeded: {required_reactions} engagements"
                 if topic_id:
                     sent_message = await context.bot.send_message(
                         chat_id=chat_id,
                         message_thread_id=topic_id,
                         text=formatted_message,
+                        reply_markup=keyboard,
                         parse_mode='Markdown',
                         disable_web_page_preview=True
                     )
@@ -617,12 +625,11 @@ class MessageHandlers:
                     sent_message = await context.bot.send_message(
                         chat_id=chat_id,
                         text=formatted_message,
+                        reply_markup=keyboard,
                         parse_mode='Markdown',
                         disable_web_page_preview=True
                     )
-                await self.db_manager.update_drop(drop_id, {
-                    'bot_message_id': sent_message.message_id
-                })
+                await self.db_manager.update_drop(drop_id, {'bot_message_id': sent_message.message_id})
             
             logger.info(f"Processed drop from user {user_id} in chat {chat_id}, topic {topic_id}")
 

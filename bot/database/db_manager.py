@@ -1255,6 +1255,20 @@ class DatabaseManager:
             logger.error(f"Error updating drop {drop_id}: {e}")
             raise
 
+    async def get_drop(self, drop_id: int) -> Optional[Dict[str, Any]]:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                db.row_factory = aiosqlite.Row
+                async with db.execute(
+                    "SELECT id, chat_id, topic_id, tg_id, tg_username, x_username, link, accepted, accepted_at FROM drops WHERE id = ?",
+                    (drop_id,)
+                ) as cursor:
+                    row = await cursor.fetchone()
+                    return dict(row) if row else None
+        except Exception as e:
+            logger.error(f"Error getting drop {drop_id}: {e}")
+            return None
+
     async def get_user_drop_count(self, session_id: int, chat_id: int, tg_id: int) -> int:
         try:
             async with aiosqlite.connect(self.db_path) as db:

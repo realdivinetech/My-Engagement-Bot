@@ -847,6 +847,28 @@ Need help? Contact group admins.
                 ]
                 await query.edit_message_text(manual_text, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode='Markdown')
                 
+            elif callback_data.startswith('nreact:'):
+                try:
+                    drop_id_str = callback_data.split(':', 1)[1]
+                    drop_id = int(drop_id_str)
+                except Exception:
+                    await query.answer("❌ Invalid react action")
+                    return
+                user_id = update.effective_user.id
+                username = update.effective_user.username or ""
+                rs = ReactionService(self.db_manager)
+                await rs.record_reaction(drop_id, user_id, username, '✔')
+                count = await rs.get_reaction_count(drop_id)
+                drop = await self.db_manager.get_drop(drop_id)
+                if not drop:
+                    await query.answer("Updated")
+                    return
+                tg_display = f"@{drop.get('tg_username')}" if drop.get('tg_username') else str(drop.get('tg_id'))
+                link = drop.get('link') or ''
+                text = f"📣 Drop by {tg_display}\n{link}\n\n✅ Engagements: {count}"
+                keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("✔ I engaged", callback_data=f"nreact:{drop_id}")]])
+                await query.edit_message_text(text, reply_markup=keyboard, disable_web_page_preview=True)
+                await query.answer("Recorded")
             elif callback_data == 'show_rules':
                 rules_text = """
 📋 **Engagement Rules**
