@@ -506,7 +506,7 @@ Select an option to manage bans:
                 reputation_service = ReputationService(self.db_manager)
                 
                 user_stats = await reputation_service.get_user_reputation(chat_id, user_id)
-                stats_text = await format_user_stats(user_stats) if user_stats else "No data available yet."
+                stats_text = format_user_stats(user_stats) if user_stats else "No data available yet."
                 
                 # Show leaderboard button only to admins
                 try:
@@ -550,7 +550,7 @@ Select an option to manage bans:
                 
                 reputation_service = ReputationService(self.db_manager)
                 leaderboard = await reputation_service.get_group_leaderboard(chat_id)
-                leaderboard_text = await format_leaderboard(leaderboard, context.bot) if leaderboard else "No leaderboard data yet."
+                leaderboard_text = format_leaderboard(leaderboard) if leaderboard else "No leaderboard data yet."
                 
                 keyboard = [
                     [

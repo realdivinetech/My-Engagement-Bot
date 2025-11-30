@@ -330,7 +330,7 @@ Need help? Use /support to contact support.
                 [
                     InlineKeyboardButton("📋 Rules", callback_data="show_rules"),
                     InlineKeyboardButton("📊 My Stats", callback_data="user_stats")
-                ] + ([support_button_row] if support_button_row else [])
+                ] + (support_button_row if support_button_row else [])
             ]
             reply_markup = InlineKeyboardMarkup(keyboard)
             
