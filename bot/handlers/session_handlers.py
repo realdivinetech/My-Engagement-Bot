@@ -224,8 +224,8 @@ class SessionHandlers:
         """
         try:
             while True:
-                # Check session still has signout active (resolve via SessionService)
-                session_obj = await self.session_service.get_active_session(chat_id)
+                # Check signout-active session rather than active session
+                session_obj = await self.db.get_signout_active_session_obj(chat_id)
                 if not session_obj:
                     break
                 # Resolve id and signout flag

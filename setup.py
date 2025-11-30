@@ -46,7 +46,7 @@ setup(
     },
     entry_points={
         "console_scripts": [
-            "engagement-bot=main:main",
+            "engagement-bot=main:run",
         ],
     },
 )

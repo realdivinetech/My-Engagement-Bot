@@ -7,8 +7,11 @@ __pycache__/
 
 # Virtual environment
 venv/
-env/
+.env/
+env
 .venv/
+former/
+.qodo/
 
 
 # Distribution / packaging

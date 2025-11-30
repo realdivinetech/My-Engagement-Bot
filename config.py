@@ -104,12 +104,12 @@ def validate_config():
     
     if not ADMIN_IDS:
         errors.append("ADMIN_IDS is not set or empty in environment variables")
-    
-    if not SECRET_KEY:
-        errors.append("SECRET_KEY is not set")
 
+    # SECRET_KEY is optional; recommended for production but not required for startup
+    # Keep a gentle check for default value if provided
     if SECRET_KEY == 'your_secret_key_change_this':
-        errors.append("SECRET_KEY must be changed from default value")    
+        errors.append("SECRET_KEY must be changed from default value")
+
     if errors:
         error_msg = "\n".join(errors)
         raise ValueError(f"Configuration validation failed:\n{error_msg}")
