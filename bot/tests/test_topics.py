@@ -3,9 +3,7 @@ Tests for topic management functionality.
 """
 
 import pytest
-import asyncio
-from unittest.mock import AsyncMock, MagicMock
-from datetime import datetime
+from unittest.mock import AsyncMock
 from bot.services.topic_service import TopicService
 from bot.database.db_manager import DatabaseManager
 from bot.utils.constants import MODE_SESSION

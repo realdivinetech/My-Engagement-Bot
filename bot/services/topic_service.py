@@ -4,9 +4,9 @@ Topic management service.
 
 
 import logging
-from typing import Optional, Dict, List
+from typing import Optional, Dict
 from ..database.db_manager import DatabaseManager
-from ..utils.constants import MODE_SESSION, MODE_LINKS_20, MODE_LINKS_30
+from ..utils.constants import MODE_SESSION
 
 logger = logging.getLogger(__name__)
 

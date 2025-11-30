@@ -5,16 +5,13 @@ Handles user commands like points, drops, xid, etc.
 
 import logging
 import aiosqlite
-from typing import Dict, Any, Optional
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ContextTypes
 from ..database.db_manager import DatabaseManager
 from ..services.reputation_service import ReputationService
-from ..utils.constants import REPUTATION_VALUES
 from ..utils.formatters import format_user_stats, format_leaderboard
 from ..utils.admin_check import admin_only, is_admin
 from ..utils.validators import validate_twitter_handle
-from ..utils.validators import validate_telegram_username
 from ..utils.messaging import safe_send_dm
 
 logger = logging.getLogger(__name__)

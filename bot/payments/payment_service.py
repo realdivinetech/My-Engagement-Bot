@@ -61,7 +61,7 @@ class PaymentService:
         # Initialize gateway with admin-configured credentials
         if gateway_name == GATEWAY_CRYPTOMUS:
             if not config.get('api_key') or not config.get('merchant_id'):
-                raise ValueError(f"Cryptomus gateway is missing required credentials.")
+                raise ValueError("Cryptomus gateway is missing required credentials.")
             
             return CryptomusGateway(
                 api_key=config['api_key'],
@@ -70,7 +70,7 @@ class PaymentService:
         
         elif gateway_name == GATEWAY_HELEKET:
             if not config.get('api_key') or not config.get('shop_id'):
-                raise ValueError(f"Heleket gateway is missing required credentials.")
+                raise ValueError("Heleket gateway is missing required credentials.")
             
             return HeleketGateway(
                 api_key=config['api_key'],

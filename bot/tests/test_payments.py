@@ -3,13 +3,10 @@ Tests for payment functionality.
 """
 
 import pytest
-import asyncio
-from unittest.mock import AsyncMock, MagicMock, patch
-from datetime import datetime
+from unittest.mock import AsyncMock, patch
 from bot.payments.payment_service import PaymentService
 from bot.payments.cryptomus import CryptomusGateway
 from bot.payments.heleket import HeleketGateway
-from bot.database.db_manager import DatabaseManager
 
 
 class TestPaymentService:

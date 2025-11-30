@@ -5,13 +5,12 @@ Completely rebuilt and modularized system.
 
 import logging
 import asyncio
-from typing import Dict, Any
 import warnings
 from telegram.ext import Application, CommandHandler, MessageHandler, CallbackQueryHandler, filters, ConversationHandler
 from telegram.warnings import PTBUserWarning
 
 # Import configuration from config.py (single source of truth)
-from config import BOT_TOKEN, DATABASE_PATH, WEBHOOK_URL, WEBHOOK_PORT, validate_config, ADMIN_IDS, ENABLE_PAYMENTS
+from config import BOT_TOKEN, DATABASE_PATH, WEBHOOK_PORT, validate_config, ADMIN_IDS, ENABLE_PAYMENTS
 
 # Import all handlers and services
 from bot.database.db_manager import DatabaseManager

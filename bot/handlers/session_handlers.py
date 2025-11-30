@@ -8,7 +8,6 @@ from telegram.ext import ContextTypes
 from ..services.session_service import SessionService
 from ..services.topic_service import TopicService
 from ..database.db_manager import DatabaseManager
-from ..utils.constants import MODE_SESSION
 import asyncio
 
 

@@ -5,14 +5,13 @@ Orchestrates ban workflow and payment processing.
 
 
 import logging
-from typing import Dict, Any, Optional, List
+from typing import Dict, Any, Optional
 from datetime import datetime, timedelta, timezone
 from telegram import Bot
 
 from ..database.db_manager import DatabaseManager
 from ..payments.payment_service import PaymentService
 from ..services.notification_service import NotificationService
-from ..utils.constants import BAN_REASONS
 from ..utils.validators import validate_ban_duration
 
 logger = logging.getLogger(__name__)

@@ -4,7 +4,6 @@ Provides comprehensive admin menu and management commands.
 """
 
 import logging
-from typing import Dict, Any, Optional
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup, ChatPermissions
 from telegram.ext import ContextTypes
 
@@ -13,14 +12,11 @@ from ..services.topic_service import TopicService
 from ..services.session_service import SessionService
 from ..payments.payment_service import PaymentService
 from ..utils.constants import (
-    TOPIC_MODES, SESSION_MODE, REACTION_20_MODE, REACTION_30_MODE,
-    PAID_MODE, ADMIN_COMMANDS, DEFAULT_LINKS_COUNT, MIN_LINKS_COUNT, MAX_LINKS_COUNT
+    DEFAULT_LINKS_COUNT, MIN_LINKS_COUNT, MAX_LINKS_COUNT
 )
-from ..utils.formatters import format_admin_stats, format_topic_list
-from ..utils.validators import validate_topic_id, validate_amount
+from ..utils.validators import validate_amount
 from ..utils.admin_check import admin_only, admin_only_dm
 from ..utils.validators import validate_telegram_username
-from ..utils.admin_check import is_admin
 from ..utils.messaging import safe_send_dm
 import config
 
@@ -69,11 +65,11 @@ class AdminHandlers:
             if not await admin_only(update, context):
                 return
             if not context.args:
-                await update.message.reply_text("Usage: /setsupport @username")
+                await self._reply(update, "Usage: /setsupport @username")
                 return
             username = context.args[0].strip()
             if not validate_telegram_username(username):
-                await update.message.reply_text("❌ Invalid username. Provide a valid Telegram @username (5–32 chars).")
+                await self._reply(update, "❌ Invalid username. Provide a valid Telegram @username (5–32 chars).")
                 return
             # Normalize
             if username.startswith('@'):
@@ -87,14 +83,14 @@ class AdminHandlers:
             ok = await self.db_manager.set_support_username(username)
             if ok:
                 if verified:
-                    await update.message.reply_text(f"✅ Support username set to @{username}.")
+                    await self._reply(update, f"✅ Support username set to @{username}.")
                 else:
-                    await update.message.reply_text(f"✅ Support username set to @{username}. Verification skipped due to bot permissions.")
+                    await self._reply(update, f"✅ Support username set to @{username}. Verification skipped due to bot permissions.")
             else:
-                await update.message.reply_text("❌ Failed to save support username.")
+                await self._reply(update, "❌ Failed to save support username.")
         except Exception as e:
             logger.error(f"Error in setsupport_cmd: {e}")
-            await update.message.reply_text("❌ Error setting support username.")
+            await self._reply(update, "❌ Error setting support username.")
 
     async def handle_admin_text_input(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """DM-only admin text flows: ban days and autocheck defaulters paste."""
@@ -104,7 +100,10 @@ class AdminHandlers:
             if not await admin_only_dm(update, context):
                 return
 
-            text = (update.message.text or '').strip()
+            msg_obj = update.effective_message
+            if not msg_obj:
+                return
+            text = (msg_obj.text or '').strip()
             chat_id = context.user_data.get('target_group')
 
             # Ban days input
@@ -246,7 +245,7 @@ class AdminHandlers:
             topics = await self.db_manager.get_group_topics(chat_id)
             
             if not topics:
-                await update.message.reply_text(
+                await self._reply(update,
                     "📋 **No Topics Found**\n\n"
                     "This group doesn't have any topics yet. Topics are created automatically "
                     "when users post in forum threads.\n\n"
@@ -295,11 +294,11 @@ class AdminHandlers:
             topics_text += "• `/setlinkscount 123 25` - Require 25 reactions\n"
             topics_text += "• `/setlinkscount 456 50` - Require 50 reactions"
             
-            await update.message.reply_text(topics_text, parse_mode='Markdown')
+            await self._reply(update, topics_text, parse_mode='Markdown')
             
         except Exception as e:
             logger.error(f"Error in handle_topics_command: {e}")
-            await update.message.reply_text("❌ Error loading topics list.")
+            await self._reply(update, "❌ Error loading topics list.")
     
     async def set_topic_mode(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /settopicmode command."""
@@ -308,7 +307,7 @@ class AdminHandlers:
                 return
             
             if len(context.args) < 2:
-                await update.message.reply_text(
+                await self._reply(update,
                     "**Usage:** `/settopicmode <topic_id> <mode>`\n\n"
                     "**Available Modes:**\n"
                     "• `session` - Users can drop links during active sessions\n"
@@ -325,11 +324,11 @@ class AdminHandlers:
                 topic_id = int(context.args[0])
                 mode = context.args[1].lower()
             except ValueError:
-                await update.message.reply_text("❌ Invalid topic ID. Must be a number.")
+                await self._reply(update, "❌ Invalid topic ID. Must be a number.")
                 return
             
             if mode not in ['session', 'links']:
-                await update.message.reply_text(
+                await self._reply(update,
                     "❌ Invalid mode. Use `session` or `links`.",
                     parse_mode='Markdown'
                 )
@@ -340,13 +339,13 @@ class AdminHandlers:
             # Check if topic exists
             topic = await self.topic_service.get_topic(topic_id, chat_id)
             if not topic:
-                await update.message.reply_text(f"❌ Topic {topic_id} not found in this group.")
+                await self._reply(update, f"❌ Topic {topic_id} not found in this group.")
                 return
             
             # Set the mode
             if mode == 'session':
                 await self.topic_service.set_topic_mode(topic_id, chat_id, 'session')
-                await update.message.reply_text(
+                await self._reply(update,
                     f"✅ Topic **{topic_id}** set to **Session Mode**\n\n"
                     "Users can now drop links during active sessions.",
                     parse_mode='Markdown'
@@ -363,7 +362,7 @@ class AdminHandlers:
                 
                 new_mode = f"links:{links_count}"
                 await self.topic_service.set_topic_mode(topic_id, chat_id, new_mode)
-                await update.message.reply_text(
+                await self._reply(update,
                     f"✅ Topic **{topic_id}** set to **Links Mode**\n\n"
                     f"Users need **{links_count} reactions** before they can drop links.\n\n"
                     f"Use `/setlinkscount {topic_id} <number>` to change the reaction count.",
@@ -372,7 +371,7 @@ class AdminHandlers:
             
         except Exception as e:
             logger.error(f"Error in set_topic_mode: {e}")
-            await update.message.reply_text("❌ Error setting topic mode.")
+            await self._reply(update, "❌ Error setting topic mode.")
     
     async def set_fine_amount(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /setfine command."""
@@ -381,7 +380,7 @@ class AdminHandlers:
                 return
             
             if len(context.args) < 1:
-                await update.message.reply_text(
+                await self._reply(update,
                     "Usage: `/setfine <amount_usd>`\n\nExample: `/setfine 5.00`",
                     parse_mode='Markdown'
                 )
@@ -392,7 +391,7 @@ class AdminHandlers:
                 if not validate_amount(amount):
                     raise ValueError("Invalid amount")
             except ValueError:
-                await update.message.reply_text("❌ Invalid amount format.")
+                await self._reply(update, "❌ Invalid amount format.")
                 return
             
             chat_id = update.effective_chat.id
@@ -400,14 +399,14 @@ class AdminHandlers:
             # Update group fine amount
             await self.db_manager.update_group_settings(chat_id, {'fine_amount': amount})
             
-            await update.message.reply_text(
+            await self._reply(update,
                 f"✅ Fine amount set to **${amount:.2f}**",
                 parse_mode='Markdown'
             )
             
         except Exception as e:
             logger.error(f"Error in set_fine_amount: {e}")
-            await update.message.reply_text("❌ Error setting fine amount.")
+            await self._reply(update, "❌ Error setting fine amount.")
 
     async def handle_getid(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /getid <username> - admin only: lookup a user's TG id by username."""
@@ -416,7 +415,7 @@ class AdminHandlers:
                 return
 
             if not context.args:
-                await update.message.reply_text("Usage: /getid <username or @username>")
+                await self._reply(update, "Usage: /getid <username or @username>")
                 return
 
             query = context.args[0].lstrip('@')
@@ -424,16 +423,16 @@ class AdminHandlers:
             if user_record:
                 tg_id = user_record.get('tg_id')
                 tg_username = user_record.get('tg_username')
-                await update.message.reply_text(
+                await self._reply(update,
                     f"👤 User: @{tg_username}\n🆔 TG ID: <code>{tg_id}</code>",
                     parse_mode='HTML'
                 )
             else:
-                await update.message.reply_text("User not found in database.")
+                await self._reply(update, "User not found in database.")
 
         except Exception as e:
             logger.error(f"Error in handle_getid: {e}")
-            await update.message.reply_text("❌ Error running /getid.")
+            await self._reply(update, "❌ Error running /getid.")
 
     async def approve_topic_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /approve <topic_id> - approve a topic for drops (admin only)."""
@@ -442,20 +441,20 @@ class AdminHandlers:
                 return
 
             if not context.args:
-                await update.message.reply_text("Usage: /approve <topic_id>")
+                await self._reply(update, "Usage: /approve <topic_id>")
                 return
 
             try:
                 topic_id = int(context.args[0])
             except ValueError:
-                await update.message.reply_text("❌ Invalid topic id. Must be a number.")
+                await self._reply(update, "❌ Invalid topic id. Must be a number.")
                 return
 
             await self.topic_service.approve_topic(topic_id, True)
-            await update.message.reply_text(f"✅ Topic {topic_id} approved.")
+            await self._reply(update, f"✅ Topic {topic_id} approved.")
         except Exception as e:
             logger.error(f"Error in approve_topic_cmd: {e}")
-            await update.message.reply_text("❌ Error approving topic.")
+            await self._reply(update, "❌ Error approving topic.")
 
     async def approve_group_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /approvegroup - approve/register the current group for bot usage (admin-only)."""
@@ -465,7 +464,7 @@ class AdminHandlers:
 
             chat = update.effective_chat
             if chat.type not in ['group', 'supergroup']:
-                await update.message.reply_text("❌ Use this command in the target group.")
+                await self._reply(update, "❌ Use this command in the target group.")
                 return
 
             chat_id = chat.id
@@ -474,14 +473,14 @@ class AdminHandlers:
             # Approve and set default mode to session
             await self.db_manager.set_group_approved(chat_id, True)
 
-            await update.message.reply_text(
+            await self._reply(update,
                 "✅ Group approved for bot usage. Default mode set to Session.\n"
                 "Use /topics to manage topics, \n/setsignout <topic_id> to set signout topic, \n"
                 "/setlinkscount <topic_id> <count> for Links Mode requirements."
             )
         except Exception as e:
             logger.error(f"Error in approve_group_cmd: {e}")
-            await update.message.reply_text("❌ Error approving group.")
+            await self._reply(update, "❌ Error approving group.")
 
     async def unapprove_topic_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /unapprove <topic_id> - revoke topic approval (admin only)."""
@@ -490,20 +489,20 @@ class AdminHandlers:
                 return
 
             if not context.args:
-                await update.message.reply_text("Usage: /unapprove <topic_id>")
+                await self._reply(update, "Usage: /unapprove <topic_id>")
                 return
 
             try:
                 topic_id = int(context.args[0])
             except ValueError:
-                await update.message.reply_text("❌ Invalid topic id. Must be a number.")
+                await self._reply(update, "❌ Invalid topic id. Must be a number.")
                 return
 
             await self.topic_service.approve_topic(topic_id, False)
-            await update.message.reply_text(f"✅ Topic {topic_id} unapproved.")
+            await self._reply(update, f"✅ Topic {topic_id} unapproved.")
         except Exception as e:
             logger.error(f"Error in unapprove_topic_cmd: {e}")
-            await update.message.reply_text("❌ Error unapproving topic.")
+            await self._reply(update, "❌ Error unapproving topic.")
     
     async def audit_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /audit - show signed-out users and defaulters for relevant session."""
@@ -514,7 +513,8 @@ class AdminHandlers:
             chat = update.effective_chat
             user = update.effective_user
             if chat.type not in ['group', 'supergroup']:
-                return await update.message.reply_text("❌ This command must be used in a group.")
+                await self._reply(update, "❌ This command must be used in a group.")
+                return
 
             chat_id = chat.id
             # Prefer active session, then last concluded
@@ -527,7 +527,8 @@ class AdminHandlers:
                     session = None
 
             if not session and 'sid' not in locals():
-                return await update.message.reply_text("⚠️ No active or concluded session found for this group.")
+                await self._reply(update, "⚠️ No active or concluded session found for this group.")
+                return
 
             session_id = session.id if session and hasattr(session, 'id') else locals().get('sid')
 
@@ -561,11 +562,11 @@ class AdminHandlers:
             else:
                 lines.append("- None")
 
-            await update.message.reply_text("\n".join(lines)[:4000])
+            await self._reply(update, "\n".join(lines)[:4000])
 
         except Exception as e:
             logger.error(f"Error in audit_cmd: {e}")
-            await update.message.reply_text("❌ Error generating audit report.")
+            await self._reply(update, "❌ Error generating audit report.")
 
     async def session_history_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /sessionhistory [limit] - list recent concluded sessions with basic stats."""
@@ -575,7 +576,8 @@ class AdminHandlers:
 
             chat = update.effective_chat
             if chat.type not in ['group', 'supergroup']:
-                return await update.message.reply_text("❌ This command must be used in a group.")
+                await self._reply(update, "❌ This command must be used in a group.")
+                return
 
             chat_id = chat.id
             # parse optional limit
@@ -599,10 +601,12 @@ class AdminHandlers:
                         rows = await cursor.fetchall()
             except Exception as e:
                 logger.error(f"Error fetching session history: {e}")
-                return await update.message.reply_text("❌ Error fetching session history.")
+                await self._reply(update, "❌ Error fetching session history.")
+                return
 
             if not rows:
-                return await update.message.reply_text("⚠️ No concluded sessions found for this group.")
+                await self._reply(update, "⚠️ No concluded sessions found for this group.")
+                return
 
             lines = [f"📜 Last {len(rows)} concluded sessions:"]
             for r in rows:
@@ -614,11 +618,11 @@ class AdminHandlers:
                 accepted = await self.db_manager.get_accepted_count_by_session(sid, chat_id)
                 lines.append(f"- {sid} | {title} | {started or 'unknown'} → {ended or 'unknown'} | drops: {len(drops)} | accepted: {accepted}")
 
-            await update.message.reply_text("\n".join(lines)[:4000])
+            await self._reply(update, "\n".join(lines)[:4000])
 
         except Exception as e:
             logger.error(f"Error in session_history_cmd: {e}")
-            await update.message.reply_text("❌ Error generating session history.")
+            await self._reply(update, "❌ Error generating session history.")
     
     async def set_drop_payment(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /setdroppayment command."""
@@ -627,7 +631,7 @@ class AdminHandlers:
                 return
             
             if len(context.args) < 1:
-                await update.message.reply_text(
+                await self._reply(update,
                     "Usage: `/setdroppayment <amount_usd>`\n\nExample: `/setdroppayment 6.00`",
                     parse_mode='Markdown'
                 )
@@ -638,7 +642,7 @@ class AdminHandlers:
                 if not validate_amount(amount):
                     raise ValueError("Invalid amount")
             except ValueError:
-                await update.message.reply_text("❌ Invalid amount format.")
+                await self._reply(update, "❌ Invalid amount format.")
                 return
             
             chat_id = update.effective_chat.id
@@ -646,33 +650,33 @@ class AdminHandlers:
             # Update group drop payment amount
             await self.db_manager.update_group_settings(chat_id, {'drop_payment_amount': amount})
             
-            await update.message.reply_text(
+            await self._reply(update,
                 f"✅ Paid drop amount set to **${amount:.2f}**",
                 parse_mode='Markdown'
             )
             
         except Exception as e:
             logger.error(f"Error in set_drop_payment: {e}")
-            await update.message.reply_text("❌ Error setting drop payment amount.")
+            await self._reply(update, "❌ Error setting drop payment amount.")
 
     async def set_fine(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         try:
             if not await admin_only(update, context):
                 return
             if len(context.args) < 1:
-                await update.message.reply_text("Usage: /setfine <amount>")
+                await self._reply(update, "Usage: /setfine <amount>")
                 return
             try:
                 amount = float(context.args[0])
             except Exception:
-                await update.message.reply_text("❌ Invalid amount format.")
+                await self._reply(update, "❌ Invalid amount format.")
                 return
             chat_id = update.effective_chat.id
             await self.db_manager.update_group_settings(chat_id, {'fine_amount': amount})
-            await update.message.reply_text(f"✅ Fine amount set to ${amount:.2f}")
+            await self._reply(update, f"✅ Fine amount set to ${amount:.2f}")
         except Exception as e:
             logger.error(f"Error in set_fine: {e}")
-            await update.message.reply_text("❌ Error setting fine amount.")
+            await self._reply(update, "❌ Error setting fine amount.")
 
     async def handle_summary(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /summary - show a summary of the relevant session (admin/group)."""
@@ -682,7 +686,8 @@ class AdminHandlers:
 
             chat = update.effective_chat
             if chat.type not in ['group', 'supergroup']:
-                return await update.message.reply_text("❌ This command must be used in a group to view that group's session summary.")
+                await self._reply(update, "❌ This command must be used in a group to view that group's session summary.")
+                return
 
             chat_id = chat.id
             # Prefer active session object, else last concluded session object
@@ -696,7 +701,8 @@ class AdminHandlers:
                     session = None
 
             if not session and 'sid' not in locals():
-                return await update.message.reply_text("⚠️ No session found for this group.")
+                await self._reply(update, "⚠️ No session found for this group.")
+                return
 
             session_id = session.id if session and hasattr(session, 'id') else locals().get('sid')
 
@@ -712,11 +718,11 @@ class AdminHandlers:
                 f"Accepted / Done: {accepted}\n"
                 f"Defaulters: {defaulters}\n"
             )
-            await update.message.reply_text(message)
+            await self._reply(update, message)
 
         except Exception as e:
             logger.error(f"Error in handle_summary: {e}")
-            await update.message.reply_text("❌ Error generating session summary.")
+            await self._reply(update, "❌ Error generating session summary.")
 
     async def handle_getdroplist(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /getdroplist - list droppers for the last or active session."""
@@ -738,13 +744,15 @@ class AdminHandlers:
                         session = None
 
             if not session and 'sid' not in locals():
-                return await update.message.reply_text("⚠️ No session found to list droppers.")
+                await self._reply(update, "⚠️ No session found to list droppers.")
+                return
 
             session_id = session.id if session and hasattr(session, 'id') else locals().get('sid')
 
             drops = await self.db_manager.get_drops_by_session(session_id, chat_id)
             if not drops:
-                return await update.message.reply_text("No drops found for this session.")
+                await self._reply(update, "No drops found for this session.")
+                return
 
             text = "📋 Droppers list:\n\n"
             for i, d in enumerate(drops, 1):
@@ -758,13 +766,13 @@ class AdminHandlers:
                 bio = StringIO(text)
                 bio.seek(0)
                 await update.effective_user.send_document(document=bio, filename=f"droplist_{session_id}.txt")
-                await update.message.reply_text("✅ Droplist sent to your DM.")
+                await self._reply(update, "✅ Droplist sent to your DM.")
             else:
-                await update.message.reply_text(text)
+                await self._reply(update, text)
 
         except Exception as e:
             logger.error(f"Error in handle_getdroplist: {e}")
-            await update.message.reply_text("❌ Error fetching droplist.")
+            await self._reply(update, "❌ Error fetching droplist.")
 
     async def handle_export(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /export - export concluded session drops as CSV to admin DM."""
@@ -781,11 +789,13 @@ class AdminHandlers:
                 session_id = session.id
 
             if not session_id:
-                return await update.message.reply_text("⚠️ No concluded session to export in this group.")
+                await self._reply(update, "⚠️ No concluded session to export in this group.")
+                return
 
             drops = await self.db_manager.get_drops_by_session(session_id, chat_id)
             if not drops:
-                return await update.message.reply_text("No drops to export for this session.")
+                await self._reply(update, "No drops to export for this session.")
+                return
 
             import csv
             from io import StringIO
@@ -800,11 +810,11 @@ class AdminHandlers:
 
             output.seek(0)
             await update.effective_user.send_document(document=output, filename=f"export_session_{session_id}.csv")
-            await update.message.reply_text("✅ Export sent to your DM.")
+            await self._reply(update, "✅ Export sent to your DM.")
 
         except Exception as e:
             logger.error(f"Failed to export/send CSV: {e}")
-            await update.message.reply_text(f"❌ Failed to send export: {e}")
+            await self._reply(update, f"❌ Failed to send export: {e}")
 
     async def handle_clearsession(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Admin command /clearsession - delete drops and signouts for the active or last session."""
@@ -826,17 +836,18 @@ class AdminHandlers:
                     session_id = await self.db_manager.get_last_concluded_session(chat_id)
 
             if not session_id:
-                return await update.message.reply_text("⚠️ No session found to clear.")
+                await self._reply(update, "⚠️ No session found to clear.")
+                return
 
             # Delete drops and signouts for the session
             await self.db_manager.delete_drops_by_session(session_id, chat_id)
             await self.db_manager.delete_signouts_by_session(session_id, chat_id)
 
-            await update.message.reply_text(f"✅ Cleared session data for session {session_id}.")
+            await self._reply(update, f"✅ Cleared session data for session {session_id}.")
 
         except Exception as e:
             logger.error(f"Error in handle_clearsession: {e}")
-            await update.message.reply_text("❌ Error clearing session data.")
+            await self._reply(update, "❌ Error clearing session data.")
     
     async def set_max_drops(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /setmaxdrops command."""
@@ -845,7 +856,7 @@ class AdminHandlers:
                 return
             
             if len(context.args) < 1:
-                await update.message.reply_text(
+                await self._reply(update,
                     "Usage: `/setmaxdrops <number>`\n\nExample: `/setmaxdrops 2`",
                     parse_mode='Markdown'
                 )
@@ -856,7 +867,7 @@ class AdminHandlers:
                 if max_drops < 1 or max_drops > 10:
                     raise ValueError("Invalid number")
             except ValueError:
-                await update.message.reply_text("❌ Invalid number. Use 1-10.")
+                await self._reply(update, "❌ Invalid number. Use 1-10.")
                 return
             
             chat_id = update.effective_chat.id
@@ -864,14 +875,14 @@ class AdminHandlers:
             # Update group max drops per session
             await self.db_manager.update_group_settings(chat_id, {'max_drops_per_session': max_drops})
             
-            await update.message.reply_text(
+            await self._reply(update,
                 f"✅ Max drops per session set to **{max_drops}**",
                 parse_mode='Markdown'
             )
             
         except Exception as e:
             logger.error(f"Error in set_max_drops: {e}")
-            await update.message.reply_text("❌ Error setting max drops.")
+            await self._reply(update, "❌ Error setting max drops.")
     
     async def pending_payments(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /pendingpayments command."""
@@ -883,7 +894,7 @@ class AdminHandlers:
             payments = await self.db_manager.get_pending_payments()
             
             if not payments:
-                await update.message.reply_text(
+                await self._reply(update,
                     "💰 **No Pending Payments**\n\n"
                     "All payments have been processed or there are no payments yet.",
                     parse_mode='Markdown'
@@ -904,11 +915,11 @@ class AdminHandlers:
                 payments_text += f"**Purpose:** {purpose}\n"
                 payments_text += f"**Created:** {created_at}\n\n"
             
-            await update.message.reply_text(payments_text, parse_mode='Markdown')
+            await self._reply(update, payments_text, parse_mode='Markdown')
             
         except Exception as e:
             logger.error(f"Error in pending_payments: {e}")
-            await update.message.reply_text("❌ Error loading pending payments.")
+            await self._reply(update, "❌ Error loading pending payments.")
 
     async def set_reminder(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /setreminder <seconds> - set reminder interval for signout reminders."""
@@ -917,7 +928,7 @@ class AdminHandlers:
                 return
 
             if len(context.args) < 1:
-                await update.message.reply_text("Usage: /setreminder <seconds>")
+                await self._reply(update, "Usage: /setreminder <seconds>")
                 return
 
             try:
@@ -925,16 +936,16 @@ class AdminHandlers:
                 if secs < 5 or secs > 86400:
                     raise ValueError()
             except Exception:
-                await update.message.reply_text("❌ Invalid value. Provide seconds (5-86400).")
+                await self._reply(update, "❌ Invalid value. Provide seconds (5-86400).")
                 return
 
             chat_id = update.effective_chat.id
             await self.db_manager.update_group_settings(chat_id, {'reminder_interval': secs})
-            await update.message.reply_text(f"✅ Reminder interval set to {secs} seconds.")
+            await self._reply(update, f"✅ Reminder interval set to {secs} seconds.")
 
         except Exception as e:
             logger.error(f"Error in set_reminder: {e}")
-            await update.message.reply_text("❌ Error setting reminder interval.")
+            await self._reply(update, "❌ Error setting reminder interval.")
     
     async def payment_settings(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /paymentsettings command."""
@@ -967,11 +978,11 @@ class AdminHandlers:
 Use `/setupgateway` to configure Cryptomus or Heleket payment gateways.
             """
             
-            await update.message.reply_text(settings_text, parse_mode='Markdown')
+            await self._reply(update, settings_text, parse_mode='Markdown')
             
         except Exception as e:
             logger.error(f"Error in payment_settings: {e}")
-            await update.message.reply_text("❌ Error loading payment settings.")
+            await self._reply(update, "❌ Error loading payment settings.")
 
     async def handle_admin_commands(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /admincommands - list admin-only commands and guidance."""
@@ -1012,10 +1023,10 @@ Use `/setupgateway` to configure Cryptomus or Heleket payment gateways.
                 "• /userpoint <tg_id> — View a user’s points\n"
                 "• /addpoints <tg_id> <delta> — Add points to a user\n"
             )
-            await update.message.reply_text(text, parse_mode='Markdown')
+            await self._reply(update, text, parse_mode='Markdown')
         except Exception as e:
             logger.error(f"Error in handle_admin_commands: {e}")
-            await update.message.reply_text("❌ Error loading admin commands.")
+            await self._reply(update, "❌ Error loading admin commands.")
 
     async def stats_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /stats - show bot statistics (admin only)."""
@@ -1036,51 +1047,51 @@ Use `/setupgateway` to configure Cryptomus or Heleket payment gateways.
                 f"Registered Users: {total_users}\n"
                 f"Pending Payments: {pending_payments}"
             )
-            await update.message.reply_text(msg, parse_mode='Markdown')
+            await self._reply(update, msg, parse_mode='Markdown')
         except Exception as e:
             logger.error(f"Error in stats_cmd: {e}")
-            await update.message.reply_text("❌ Error loading stats.")
+            await self._reply(update, "❌ Error loading stats.")
 
     async def userpoint_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         try:
             if not await admin_only(update, context):
                 return
             if not context.args:
-                await update.message.reply_text("Usage: /userpoint <tg_id>")
+                await self._reply(update, "Usage: /userpoint <tg_id>")
                 return
             try:
                 tg_target = int(context.args[0])
             except Exception:
-                await update.message.reply_text("❌ Provide a valid numeric Telegram ID.")
+                await self._reply(update, "❌ Provide a valid numeric Telegram ID.")
                 return
             score = await self.db_manager.get_reputation_score(tg_target)
-            await update.message.reply_text(f"User {tg_target} reputation: {score} pts")
+            await self._reply(update, f"User {tg_target} reputation: {score} pts")
         except Exception as e:
             logger.error(f"Error in userpoint_cmd: {e}")
-            await update.message.reply_text("❌ Error fetching user points.")
+            await self._reply(update, "❌ Error fetching user points.")
 
     async def addpoints_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         try:
             if not await admin_only(update, context):
                 return
             if len(context.args) < 2:
-                await update.message.reply_text("Usage: /addpoints <tg_id> <points>")
+                await self._reply(update, "Usage: /addpoints <tg_id> <points>")
                 return
             try:
                 tg_target = int(context.args[0])
                 points = int(context.args[1])
             except Exception:
-                await update.message.reply_text("❌ Provide numeric Telegram ID and points.")
+                await self._reply(update, "❌ Provide numeric Telegram ID and points.")
                 return
             new_score = await self.db_manager.add_reputation_points(tg_target, points)
-            await update.message.reply_text(f"✅ Updated reputation for {tg_target}: {new_score} pts")
+            await self._reply(update, f"✅ Updated reputation for {tg_target}: {new_score} pts")
             try:
                 await safe_send_dm(context.bot, tg_target, f"✅ An admin adjusted your reputation by {points:+d}. New score: {new_score}")
             except Exception:
                 pass
         except Exception as e:
             logger.error(f"Error in addpoints_cmd: {e}")
-            await update.message.reply_text("❌ Error updating points.")
+            await self._reply(update, "❌ Error updating points.")
 
     async def sr_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         try:
@@ -1088,15 +1099,15 @@ Use `/setupgateway` to configure Cryptomus or Heleket payment gateways.
                 return
             chat = update.effective_chat
             if chat.type not in ["group", "supergroup"]:
-                await update.message.reply_text("❌ This command must be used in a group.")
+                await self._reply(update, "❌ This command must be used in a group.")
                 return
             try:
                 bot_member = await context.bot.get_chat_member(chat.id, context.bot.id)
                 if bot_member.status not in ["administrator", "creator"]:
-                    await update.message.reply_text("❌ Bot must be an admin.")
+                    await self._reply(update, "❌ Bot must be an admin.")
                     return
             except Exception:
-                await update.message.reply_text("❌ Unable to verify bot permissions.")
+                await self._reply(update, "❌ Unable to verify bot permissions.")
                 return
             perms = ChatPermissions(
                 can_send_messages=False,
@@ -1113,10 +1124,10 @@ Use `/setupgateway` to configure Cryptomus or Heleket payment gateways.
                 can_add_web_page_previews=False,
             )
             await context.bot.set_chat_permissions(chat.id, perms)
-            await update.message.reply_text("✅ Media-only mode enabled.")
+            await self._reply(update, "✅ Media-only mode enabled.")
         except Exception as e:
             logger.error(f"Error in sr_cmd: {e}")
-            await update.message.reply_text("❌ Failed to enable media-only mode.")
+            await self._reply(update, "❌ Failed to enable media-only mode.")
 
     async def er_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         try:
@@ -1124,15 +1135,15 @@ Use `/setupgateway` to configure Cryptomus or Heleket payment gateways.
                 return
             chat = update.effective_chat
             if chat.type not in ["group", "supergroup"]:
-                await update.message.reply_text("❌ This command must be used in a group.")
+                await self._reply(update, "❌ This command must be used in a group.")
                 return
             try:
                 bot_member = await context.bot.get_chat_member(chat.id, context.bot.id)
                 if bot_member.status not in ["administrator", "creator"]:
-                    await update.message.reply_text("❌ Bot must be an admin.")
+                    await self._reply(update, "❌ Bot must be an admin.")
                     return
             except Exception:
-                await update.message.reply_text("❌ Unable to verify bot permissions.")
+                await self._reply(update, "❌ Unable to verify bot permissions.")
                 return
             perms = ChatPermissions(
                 can_send_messages=True,
@@ -1149,10 +1160,10 @@ Use `/setupgateway` to configure Cryptomus or Heleket payment gateways.
                 can_add_web_page_previews=True,
             )
             await context.bot.set_chat_permissions(chat.id, perms)
-            await update.message.reply_text("✅ Permissions restored.")
+            await self._reply(update, "✅ Permissions restored.")
         except Exception as e:
             logger.error(f"Error in er_cmd: {e}")
-            await update.message.reply_text("❌ Failed to restore permissions.")
+            await self._reply(update, "❌ Failed to restore permissions.")
 
     async def viewpending_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         try:
@@ -1160,7 +1171,7 @@ Use `/setupgateway` to configure Cryptomus or Heleket payment gateways.
                 return
             pending = await self.db_manager.get_pending_xid_changes()
             if not pending:
-                await update.message.reply_text("No pending XID changes.")
+                await self._reply(update, "No pending XID changes.")
                 return
             lines = []
             for r in pending:
@@ -1169,60 +1180,60 @@ Use `/setupgateway` to configure Cryptomus or Heleket payment gateways.
                 cur_x = r.get('x_username') or ''
                 pen = r.get('pending_x') or ''
                 lines.append(f"@{tg_username} ({tg_id}) — current: {cur_x or '-'} → pending: {pen}")
-            await update.message.reply_text("\n".join(lines)[:4000])
+            await self._reply(update, "\n".join(lines)[:4000])
         except Exception as e:
             logger.error(f"Error in viewpending_cmd: {e}")
-            await update.message.reply_text("❌ Error loading pending changes.")
+            await self._reply(update, "❌ Error loading pending changes.")
 
     async def approve_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         try:
             if not await admin_only(update, context):
                 return
             if not context.args:
-                await update.message.reply_text("Usage: /approve <tg_id>")
+                await self._reply(update, "Usage: /approve <tg_id>")
                 return
             try:
                 tg_target = int(context.args[0])
             except Exception:
-                await update.message.reply_text("❌ Provide a valid numeric Telegram ID.")
+                await self._reply(update, "❌ Provide a valid numeric Telegram ID.")
                 return
             new_x = await self.db_manager.approve_xid_change(tg_target)
             if not new_x:
-                await update.message.reply_text("No pending XID change for that user.")
+                await self._reply(update, "No pending XID change for that user.")
                 return
-            await update.message.reply_text(f"✅ Approved XID change for {tg_target} → {new_x}")
+            await self._reply(update, f"✅ Approved XID change for {tg_target} → {new_x}")
             try:
                 await safe_send_dm(context.bot, tg_target, f"✅ Your XID change has been approved. New XID: {new_x}")
             except Exception:
                 pass
         except Exception as e:
             logger.error(f"Error in approve_cmd: {e}")
-            await update.message.reply_text("❌ Error approving XID change.")
+            await self._reply(update, "❌ Error approving XID change.")
 
     async def unapprove_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         try:
             if not await admin_only(update, context):
                 return
             if not context.args:
-                await update.message.reply_text("Usage: /unapprove <tg_id>")
+                await self._reply(update, "Usage: /unapprove <tg_id>")
                 return
             try:
                 tg_target = int(context.args[0])
             except Exception:
-                await update.message.reply_text("❌ Provide a valid numeric Telegram ID.")
+                await self._reply(update, "❌ Provide a valid numeric Telegram ID.")
                 return
             denied = await self.db_manager.deny_xid_change(tg_target)
             if not denied:
-                await update.message.reply_text("No pending XID change for that user.")
+                await self._reply(update, "No pending XID change for that user.")
                 return
-            await update.message.reply_text(f"✅ Denied XID change for {tg_target} (was: {denied})")
+            await self._reply(update, f"✅ Denied XID change for {tg_target} (was: {denied})")
             try:
                 await safe_send_dm(context.bot, tg_target, f"❌ Your XID change request ({denied}) was denied.")
             except Exception:
                 pass
         except Exception as e:
             logger.error(f"Error in unapprove_cmd: {e}")
-            await update.message.reply_text("❌ Error denying XID change.")
+            await self._reply(update, "❌ Error denying XID change.")
     async def warn_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /warn <@username> [reason] - add a warning, auto-ban at 3."""
         try:
@@ -1230,7 +1241,7 @@ Use `/setupgateway` to configure Cryptomus or Heleket payment gateways.
                 return
 
             if not context.args:
-                await update.message.reply_text("Usage: /warn <@username> [reason]")
+                await self._reply(update, "Usage: /warn <@username> [reason]")
                 return
 
             username = context.args[0].lstrip('@')
@@ -1239,14 +1250,14 @@ Use `/setupgateway` to configure Cryptomus or Heleket payment gateways.
 
             user_record = await self.db_manager.get_user_by_username(username)
             if not user_record:
-                await update.message.reply_text(f"User @{username} not found.")
+                await self._reply(update, f"User @{username} not found.")
                 return
 
             tg_id = user_record.get('tg_id')
             count = await self.db_manager.add_warning(chat_id, tg_id, reason)
 
             if count >= 3:
-                await update.message.reply_text(f"🚫 User @{username} has reached 3 warnings and will be banned.")
+                await self._reply(update, f"🚫 User @{username} has reached 3 warnings and will be banned.")
                 try:
                     from ..handlers.ban_handlers import BanHandlers
                     ban_handler = BanHandlers(self.db_manager, self.db_manager.db_path)
@@ -1256,13 +1267,13 @@ Use `/setupgateway` to configure Cryptomus or Heleket payment gateways.
 
             keyboard = [[InlineKeyboardButton("Remove Warning", callback_data=f"removewarn:{tg_id}")]]
             reply_markup = InlineKeyboardMarkup(keyboard)
-            await update.message.reply_text(
+            await self._reply(update,
                 f"⚠️ Warning added for @{username} (now {count}).\nReason: {reason if reason else 'No reason provided.'}",
                 reply_markup=reply_markup
             )
         except Exception as e:
             logger.error(f"Error in warn_cmd: {e}")
-            await update.message.reply_text("❌ Error adding warning.")
+            await self._reply(update, "❌ Error adding warning.")
 
     async def removewarn_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /removewarn <@username> - remove one warning (admin-only)."""
@@ -1270,20 +1281,20 @@ Use `/setupgateway` to configure Cryptomus or Heleket payment gateways.
             if not await admin_only(update, context):
                 return
             if not context.args:
-                await update.message.reply_text("Usage: /removewarn <@username>")
+                await self._reply(update, "Usage: /removewarn <@username>")
                 return
             username = context.args[0].lstrip('@')
             chat_id = update.effective_chat.id
             user_record = await self.db_manager.get_user_by_username(username)
             if not user_record:
-                await update.message.reply_text(f"User @{username} not found.")
+                await self._reply(update, f"User @{username} not found.")
                 return
             tg_id = user_record.get('tg_id')
             count = await self.db_manager.remove_warning(chat_id, tg_id)
-            await update.message.reply_text(f"✅ Removed one warning for @{username}. Now at {count}.")
+            await self._reply(update, f"✅ Removed one warning for @{username}. Now at {count}.")
         except Exception as e:
             logger.error(f"Error in removewarn_cmd: {e}")
-            await update.message.reply_text("❌ Error removing warning.")
+            await self._reply(update, "❌ Error removing warning.")
 
     async def removewarn_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Callback handler for inline 'Remove Warning' button (admin-only)."""

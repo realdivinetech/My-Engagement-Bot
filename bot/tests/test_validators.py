@@ -1,4 +1,3 @@
-import pytest
 
 from bot.utils.validators import validate_telegram_username
 

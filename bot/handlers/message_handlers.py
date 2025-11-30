@@ -4,10 +4,8 @@ Handles drop processing, reaction detection, and message routing.
 """
  
 import logging
-import re
-from typing import Dict, Any, Optional, List
-from datetime import datetime
-from telegram import Update, Message, InlineKeyboardButton, InlineKeyboardMarkup
+from typing import Dict, Any, Optional
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ContextTypes
 from ..database.db_manager import DatabaseManager
 from ..services.session_service import SessionService

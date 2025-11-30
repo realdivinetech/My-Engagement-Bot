@@ -3,9 +3,7 @@ Tests for session management functionality.
 """
 
 import pytest
-import asyncio
-from unittest.mock import AsyncMock, MagicMock
-from datetime import datetime
+from unittest.mock import AsyncMock
 from bot.services.session_service import SessionService
 from bot.database.db_manager import DatabaseManager
 

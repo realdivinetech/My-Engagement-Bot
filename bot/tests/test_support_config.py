@@ -1,5 +1,3 @@
-import os
-import asyncio
 import pytest
 
 from bot.database.db_manager import DatabaseManager

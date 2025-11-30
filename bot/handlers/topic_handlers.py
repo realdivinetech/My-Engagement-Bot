@@ -4,8 +4,7 @@ Manages topic creation, configuration, and mode settings.
 """
 
 import logging
-from typing import Dict, Any, Optional
-from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
+from telegram import Update
 from telegram.ext import ContextTypes
 
 from ..database.db_manager import DatabaseManager
@@ -13,7 +12,6 @@ from ..services.topic_service import TopicService
 from ..utils.constants import (
     MODE_SESSION, DEFAULT_LINKS_COUNT, MIN_LINKS_COUNT, MAX_LINKS_COUNT
 )
-from ..utils.validators import validate_topic_id
 from ..utils.admin_check import admin_only
 
 logger = logging.getLogger(__name__)

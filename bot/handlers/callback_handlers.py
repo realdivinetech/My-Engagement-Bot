@@ -4,8 +4,7 @@ Handles all inline keyboard button callbacks.
 """
  
 import logging
-import re
-from typing import Dict, Any, Optional
+from typing import Optional
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ContextTypes
 from ..database.db_manager import DatabaseManager
@@ -13,7 +12,7 @@ from ..services.session_service import SessionService
 from ..services.topic_service import TopicService
 from ..payments.payment_service import PaymentService
 from ..handlers.ban_handlers import BanHandlers
-from ..utils.constants import TOPIC_MODES, PAYMENT_GATEWAYS
+from ..utils.constants import TOPIC_MODES
 from ..utils.formatters import format_admin_stats, format_topic_list, format_user_stats
 
 logger = logging.getLogger(__name__)
@@ -106,7 +105,7 @@ class CallbackHandlers:
             except Exception:
                 logger.exception(f"Error dispatching callback token={token} data={callback_data}")
                 
-        except Exception as e:
+        except Exception:
             # Log full exception with stack trace for diagnostics
             logger.exception("Unhandled error in handle_callback")
             try:

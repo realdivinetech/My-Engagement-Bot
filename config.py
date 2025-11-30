@@ -6,7 +6,6 @@ Contains all bot settings and admin configurations.
 
 from dotenv import load_dotenv
 import os
-from typing import List, Dict, Any
 
 # Load environment variables from .env file
 load_dotenv()

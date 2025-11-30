@@ -18,7 +18,6 @@ Setup:
 
 """
 
-import os
 import re
 import csv
 import asyncio
@@ -28,10 +27,8 @@ import random
 import time
 import html
 from datetime import datetime, timedelta, timezone, time
-from dotenv import load_dotenv
-from typing import Optional, Tuple, List
+from typing import Optional, Tuple
 from io import StringIO
-from urllib.parse import urlparse
 from collections import defaultdict
 from telegram import (
     Update, ChatPermissions, ChatMemberUpdated, Bot,
@@ -42,7 +39,7 @@ from telegram.constants import ParseMode
 from telegram.helpers import escape_markdown
 from telegram.ext import (
     ApplicationBuilder, CommandHandler, CallbackQueryHandler, MessageHandler,
-    filters, ContextTypes, ChatMemberHandler, JobQueue, AIORateLimiter,
+    filters, ContextTypes, ChatMemberHandler, AIORateLimiter,
 )
 
 from config import BOT_TOKEN, ADMIN_IDS
@@ -626,7 +623,7 @@ async def handle_links_drop(update: Update, context: ContextTypes.DEFAULT_TYPE, 
         except Exception:
             pass
 
-        await safe_send_dm(context, user.id, f"✅ Your drop has been accepted in topic. Thank you!", group_id=chat_id)
+        await safe_send_dm(context, user.id, "✅ Your drop has been accepted in topic. Thank you!", group_id=chat_id)
         return
 
     # If not enough reactions: record a pending drop (accepted=0), post bot repost with inline button so others can react

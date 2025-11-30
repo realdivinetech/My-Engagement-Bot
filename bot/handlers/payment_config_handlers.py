@@ -8,7 +8,6 @@ from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ContextTypes, ConversationHandler
 from ..database.payment_config import PaymentConfigManager
 from ..utils.admin_check import admin_only
-import config
 
 logger = logging.getLogger(__name__)
 
@@ -427,7 +426,7 @@ Note: In many cases, KYC may not be required to obtain an API key.
                 )
             else:
                 await update.message.reply_text(
-                    f"❌ Failed to toggle gateway status."
+                    "❌ Failed to toggle gateway status."
                 )
         
         except Exception as e:
@@ -474,7 +473,7 @@ Note: In many cases, KYC may not be required to obtain an API key.
                 )
             else:
                 await update.message.reply_text(
-                    f"❌ Failed to delete gateway configuration."
+                    "❌ Failed to delete gateway configuration."
                 )
         
         except Exception as e:

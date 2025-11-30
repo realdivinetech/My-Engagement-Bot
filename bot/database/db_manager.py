@@ -9,8 +9,6 @@ from typing import Dict, List, Optional, Any
 import random
 from .models import Session as SessionModel
 import os
-from datetime import datetime
-import json
 from .db import migrate_db
 
 logger = logging.getLogger(__name__)

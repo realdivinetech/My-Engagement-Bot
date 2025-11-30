@@ -4,16 +4,14 @@ Handles ban management and payment workflows.
 """
  
 import logging
-from typing import Dict, Any, Optional
-from datetime import datetime, timedelta, timezone
-from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup, ChatMember, ChatPermissions
+from typing import Dict, Optional
+from datetime import datetime, timedelta
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup, ChatPermissions
 from telegram.ext import ContextTypes
 from ..database.db_manager import DatabaseManager
 from ..payments.payment_service import PaymentService
 from ..services.notification_service import NotificationService
-from ..utils.constants import BAN_REASONS, PAYMENT_GATEWAYS
-from ..utils.formatters import format_ban_message, format_payment_options
-from ..utils.validators import validate_ban_duration
+from ..utils.formatters import format_ban_message
 
 logger = logging.getLogger(__name__)
 
@@ -720,7 +718,7 @@ After payment, you'll be automatically unbanned and receive a group invite link.
                     else:
                         failed_count += 1
 
-                except Exception as e:
+                except Exception:
                     # user not found or other issue
                     failed_count += 1
 
@@ -800,7 +798,7 @@ After payment, you'll be automatically unbanned and receive a group invite link.
                     else:
                         failed_count += 1
 
-                except Exception as e:
+                except Exception:
                     failed_count += 1
 
             msg = f"✅ Kicked {kicked_count} defaulter(s)."

@@ -3,9 +3,8 @@ Formatting utilities for the engagement bot.
 """
 
 import logging
-from typing import Dict, Any, List, Optional, Union
+from typing import Dict, Any, List, Union
 from ..database.models import Session as SessionModel
-from datetime import datetime, timedelta
 
 logger = logging.getLogger(__name__)
 

@@ -6,8 +6,7 @@ import logging
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ContextTypes
 from ..payments.payment_service import PaymentService
-from ..utils.constants import GATEWAY_CRYPTOMUS, GATEWAY_HELEKET
-from ..utils.formatters import format_amount, format_payment_invoice
+from ..utils.formatters import format_amount
 
 
 logger = logging.getLogger(__name__)
@@ -91,8 +90,8 @@ class PaymentHandlers:
         """Show fine payment options."""
         keyboard = [
             [
-                InlineKeyboardButton("💳 Cryptomus", callback_data=f"pay:gateway:fine:cryptomus"),
-                InlineKeyboardButton("💰 Heleket", callback_data=f"pay:gateway:fine:heleket")
+                InlineKeyboardButton("💳 Cryptomus", callback_data="pay:gateway:fine:cryptomus"),
+                InlineKeyboardButton("💰 Heleket", callback_data="pay:gateway:fine:heleket")
             ],
             [InlineKeyboardButton("⬅️ Back", callback_data="pay:back")]
         ]
@@ -109,8 +108,8 @@ class PaymentHandlers:
         """Show paid drop options."""
         keyboard = [
             [
-                InlineKeyboardButton("💳 Cryptomus", callback_data=f"pay:gateway:drop:cryptomus"),
-                InlineKeyboardButton("💰 Heleket", callback_data=f"pay:gateway:drop:heleket")
+                InlineKeyboardButton("💳 Cryptomus", callback_data="pay:gateway:drop:cryptomus"),
+                InlineKeyboardButton("💰 Heleket", callback_data="pay:gateway:drop:heleket")
             ],
             [InlineKeyboardButton("⬅️ Back", callback_data="pay:back")]
         ]
@@ -197,8 +196,8 @@ class PaymentHandlers:
         """Handle /buydrop command - show drop payment options."""
         try:
             keyboard = [
-                [InlineKeyboardButton("💳 Cryptomus", callback_data=f"pay:gateway:drop:cryptomus"),
-                 InlineKeyboardButton("💰 Heleket", callback_data=f"pay:gateway:drop:heleket")],
+                [InlineKeyboardButton("💳 Cryptomus", callback_data="pay:gateway:drop:cryptomus"),
+                 InlineKeyboardButton("💰 Heleket", callback_data="pay:gateway:drop:heleket")],
                 [InlineKeyboardButton("🔍 Pending", callback_data="pay:pending")]
             ]
 

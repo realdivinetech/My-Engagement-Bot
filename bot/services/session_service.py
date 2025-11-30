@@ -2,13 +2,10 @@
 Session management service.
 """
 
-import random
 import logging
 from typing import Optional, Tuple, List, Dict, Any, Union
-from datetime import datetime, timezone
 from ..database.db_manager import DatabaseManager
 from ..database.models import Session as SessionModel
-from ..utils.constants import MODE_SESSION
 
 
 logger = logging.getLogger(__name__)

@@ -4,12 +4,7 @@ Reputation management service.
 
 
 import logging
-from typing import Optional
 from ..database.db_manager import DatabaseManager
-from ..utils.constants import (
-    REP_SIGNOUT, REP_NO_SIGNOUT, REP_FAKE_DONE,
-    REP_MULTIPLE_LINKS, REP_CONFLICT, REP_WARNING, REP_GLOBAL_BAN
-)
 
 logger = logging.getLogger(__name__)
 
