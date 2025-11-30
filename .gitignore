@@ -74,7 +74,8 @@ dmypy.json
 
 # Pyre type checker
 .pyre/
-
+file
+pytest.ini
 # Pylint
 pylint.log
 

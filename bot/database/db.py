@@ -21,7 +21,8 @@ async def migrate_db(db_path: str) -> None:
     try:
         os.makedirs(MIGRATIONS_DIR, exist_ok=True)
 
-        async with aiosqlite.connect(db_path) as db:
+        use_uri = isinstance(db_path, str) and db_path.startswith('file:')
+        async with aiosqlite.connect(db_path, uri=use_uri) as db:
             await db.execute("PRAGMA foreign_keys = ON")
             # Ensure migration tracking table
             await db.execute("""

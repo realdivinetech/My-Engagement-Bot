@@ -8,6 +8,7 @@ import logging
 from typing import Dict, List, Optional, Any
 import random
 from .models import Session as SessionModel
+import os
 from datetime import datetime
 import json
 from .db import migrate_db
@@ -20,7 +21,7 @@ class DatabaseManager:
     async def add_warning(self, chat_id: int, tg_id: int, reason: str = "") -> int:
         """Add a warning for a user. Returns new warning count."""
         try:
-            async with aiosqlite.connect(self.db_path) as db:
+            async with aiosqlite.connect(self.db_path, uri=self._db_uri) as db:
                 await db.execute(
                     "INSERT INTO warnings (chat_id, tg_id, reason) VALUES (?, ?, ?)",
                     (chat_id, tg_id, reason)
@@ -82,7 +83,18 @@ class DatabaseManager:
             logger.error(f"Error clearing warnings: {e}")
     
     def __init__(self, db_path: str = "./data/bot.db"):
-        self.db_path = db_path
+        # Normalize in-memory path to a temp file for test stability
+        if db_path == ":memory:":
+            try:
+                os.makedirs("./data", exist_ok=True)
+                self.db_path = os.path.join("./data", "test_tmp.db")
+            except Exception:
+                self.db_path = "test_tmp.db"
+            self._db_uri = False
+        else:
+            self.db_path = db_path
+            self._db_uri = False
+        self._migrated = False
         
     async def init_db(self):
         """Initialize database using migration scripts in `migrations/`."""
@@ -200,7 +212,7 @@ class DatabaseManager:
     async def add_group(self, chat_id: int, title: str) -> None:
         """Add a new group."""
         try:
-            async with aiosqlite.connect(self.db_path) as db:
+            async with aiosqlite.connect(self.db_path, uri=self._db_uri) as db:
                 await db.execute(
                     "INSERT OR IGNORE INTO groups (chat_id, title) VALUES (?, ?)",
                     (chat_id, title)
@@ -227,7 +239,7 @@ class DatabaseManager:
     async def set_group_approved(self, chat_id: int, approved: bool = True) -> None:
         """Approve or revoke group authorization."""
         try:
-            async with aiosqlite.connect(self.db_path) as db:
+            async with aiosqlite.connect(self.db_path, uri=self._db_uri) as db:
                 await db.execute(
                     "UPDATE groups SET approved = ?, mode = COALESCE(mode, 'session') WHERE chat_id = ?",
                     (1 if approved else 0, chat_id)
@@ -1047,6 +1059,7 @@ class DatabaseManager:
     async def set_config_value(self, key: str, value: str) -> bool:
         try:
             async with aiosqlite.connect(self.db_path) as db:
+                await db.execute("CREATE TABLE IF NOT EXISTS bot_config (key TEXT PRIMARY KEY, value TEXT)")
                 await db.execute(
                     "INSERT INTO bot_config (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                     (key, value)
@@ -1060,6 +1073,7 @@ class DatabaseManager:
     async def get_config_value(self, key: str) -> Optional[str]:
         try:
             async with aiosqlite.connect(self.db_path) as db:
+                await db.execute("CREATE TABLE IF NOT EXISTS bot_config (key TEXT PRIMARY KEY, value TEXT)")
                 async with db.execute("SELECT value FROM bot_config WHERE key = ?", (key,)) as cursor:
                     row = await cursor.fetchone()
                     return row[0] if row else None
@@ -1087,7 +1101,29 @@ class DatabaseManager:
     async def has_duplicate_drop(self, session_id: int, chat_id: int, status_id: str) -> bool:
         """Check if a drop with given status_id already exists in session."""
         try:
+            if not self._migrated:
+                await migrate_db(self.db_path)
+                self._migrated = True
             async with aiosqlite.connect(self.db_path) as db:
+                await db.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS drops (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        session_id INTEGER,
+                        chat_id INTEGER NOT NULL,
+                        tg_id INTEGER NOT NULL,
+                        tg_username TEXT,
+                        x_username TEXT,
+                        link TEXT NOT NULL,
+                        timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                        message_id INTEGER,
+                        topic_id INTEGER,
+                        bot_message_id INTEGER,
+                        accepted BOOLEAN DEFAULT FALSE,
+                        accepted_at TIMESTAMP
+                    )
+                    """
+                )
                 async with db.execute(
                     "SELECT COUNT(*) FROM drops WHERE session_id = ? AND chat_id = ? AND link LIKE '%' || ?",
                     (session_id, chat_id, status_id)
@@ -1139,7 +1175,29 @@ class DatabaseManager:
                       topic_id: int = None) -> int:
         """Add a new drop."""
         try:
+            if not self._migrated:
+                await migrate_db(self.db_path)
+                self._migrated = True
             async with aiosqlite.connect(self.db_path) as db:
+                await db.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS drops (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        session_id INTEGER,
+                        chat_id INTEGER NOT NULL,
+                        tg_id INTEGER NOT NULL,
+                        tg_username TEXT,
+                        x_username TEXT,
+                        link TEXT NOT NULL,
+                        timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                        message_id INTEGER,
+                        topic_id INTEGER,
+                        bot_message_id INTEGER,
+                        accepted BOOLEAN DEFAULT FALSE,
+                        accepted_at TIMESTAMP
+                    )
+                    """
+                )
                 cursor = await db.execute(
                     """INSERT INTO drops 
                        (session_id, chat_id, tg_id, tg_username, x_username, link, topic_id) 
@@ -1156,7 +1214,7 @@ class DatabaseManager:
     async def add_drop_simple(self, chat_id: int, tg_id: int, tg_username: str, x_username: Optional[str], link: str, topic_id: Optional[int]) -> int:
         """Add a drop without requiring a session_id; sets timestamp and status accepted by default."""
         try:
-            async with aiosqlite.connect(self.db_path) as db:
+            async with aiosqlite.connect(self.db_path, uri=self._db_uri) as db:
                 cursor = await db.execute(
                     """INSERT INTO drops (session_id, chat_id, tg_id, tg_username, x_username, link, topic_id, timestamp, accepted)
                         VALUES (NULL, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, 1)""",
@@ -1187,7 +1245,7 @@ class DatabaseManager:
             if not sets:
                 return
             vals.append(drop_id)
-            async with aiosqlite.connect(self.db_path) as db:
+            async with aiosqlite.connect(self.db_path, uri=self._db_uri) as db:
                 await db.execute(f"UPDATE drops SET {', '.join(sets)} WHERE id = ?", vals)
                 await db.commit()
         except Exception as e:
@@ -1196,7 +1254,7 @@ class DatabaseManager:
 
     async def get_drop(self, drop_id: int) -> Optional[Dict[str, Any]]:
         try:
-            async with aiosqlite.connect(self.db_path) as db:
+            async with aiosqlite.connect(self.db_path, uri=self._db_uri) as db:
                 db.row_factory = aiosqlite.Row
                 async with db.execute(
                     "SELECT id, chat_id, topic_id, tg_id, tg_username, x_username, link, accepted, accepted_at FROM drops WHERE id = ?",
@@ -1210,7 +1268,7 @@ class DatabaseManager:
 
     async def get_user_drop_count(self, session_id: int, chat_id: int, tg_id: int) -> int:
         try:
-            async with aiosqlite.connect(self.db_path) as db:
+            async with aiosqlite.connect(self.db_path, uri=self._db_uri) as db:
                 async with db.execute(
                     "SELECT COUNT(*) FROM drops WHERE session_id = ? AND chat_id = ? AND tg_id = ?",
                     (session_id, chat_id, tg_id)
