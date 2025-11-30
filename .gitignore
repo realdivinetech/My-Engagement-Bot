@@ -84,3 +84,4 @@ pylint.log
 engagement_bot.egg-info/
 issuesandfixes.txt
 .env
+settings.json

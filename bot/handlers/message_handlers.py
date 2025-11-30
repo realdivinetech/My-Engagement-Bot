@@ -245,7 +245,7 @@ class MessageHandlers:
                     reply_markup = InlineKeyboardMarkup(keyboard)
                     
                     await message.reply_text(
-                        "❌ You need to purchase drop permission for this topic.\n"
+                        "❌ You need to purchase drop permission for Drops.\n"
                         "Click the button below to buy access.",
                         reply_markup=reply_markup,
                         quote=True
