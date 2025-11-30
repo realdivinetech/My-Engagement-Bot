@@ -714,7 +714,7 @@ Select an option to manage bans:
         """Handle topic-related callbacks."""
         try:
             query = update.callback_query
-            chat_id = update.effective_chat.id
+            chat_id = context.user_data.get('target_group') or update.effective_chat.id
             
             if callback_data == 'add_topic':
                 await query.edit_message_text(
@@ -726,7 +726,92 @@ Select an option to manage bans:
                     f"Available modes: {', '.join(TOPIC_MODES)}",
                     parse_mode='Markdown'
                 )
-                
+
+            elif callback_data == 'edit_topic':
+                topics = await self.db_manager.get_group_topics(chat_id)
+                if not topics:
+                    await query.edit_message_text("No topics found in this group.")
+                    return
+                lines = ["🎯 Select a topic to manage:"]
+                keyboard = []
+                for t in topics[:25]:
+                    tid = t.get('topic_id')
+                    tname = t.get('topic_name') or f"Topic {tid}"
+                    lines.append(f"• {tname} (ID: {tid})")
+                    keyboard.append([InlineKeyboardButton(f"Manage {tid}", callback_data=f"topic_manage:{tid}")])
+                keyboard.append([InlineKeyboardButton("⬅️ Back", callback_data="admin_topics")])
+                await query.edit_message_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(keyboard))
+
+            elif callback_data.startswith('topic_manage:'):
+                try:
+                    topic_id = int(callback_data.split(':')[1])
+                except Exception:
+                    await query.answer("Invalid topic id")
+                    return
+                topic = await self.topic_service.get_topic(topic_id, chat_id)
+                if not topic:
+                    await query.answer("Topic not found")
+                    return
+                mode = topic.get('mode', 'session')
+                approved = topic.get('approved', False)
+                name = topic.get('topic_name') or f"Topic {topic_id}"
+                status = 'Approved' if approved else 'Pending'
+                text = f"📌 {name} (ID: {topic_id})\nMode: {mode}\nStatus: {status}\n\nSelect an action:"
+                keyboard = [
+                    [InlineKeyboardButton("✅ Approve", callback_data=f"topic_approve:{topic_id}"), InlineKeyboardButton("🚫 Unapprove", callback_data=f"topic_unapprove:{topic_id}")],
+                    [InlineKeyboardButton("🧭 Session Mode", callback_data=f"topic_mode:{topic_id}:session"), InlineKeyboardButton("🔗 Links Mode", callback_data=f"topic_set_links:{topic_id}")],
+                    [InlineKeyboardButton("📝 Set Signout", callback_data=f"topic_set_signout:{topic_id}")],
+                    [InlineKeyboardButton("⬅️ Back", callback_data="edit_topic")]
+                ]
+                await query.edit_message_text(text, reply_markup=InlineKeyboardMarkup(keyboard))
+
+            elif callback_data.startswith('topic_approve:'):
+                tid = int(callback_data.split(':')[1])
+                await self.topic_service.approve_topic(tid, True)
+                await query.answer("Approved")
+                await query.edit_message_reply_markup(InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="edit_topic")]]))
+
+            elif callback_data.startswith('topic_unapprove:'):
+                tid = int(callback_data.split(':')[1])
+                await self.topic_service.approve_topic(tid, False)
+                await query.answer("Unapproved")
+                await query.edit_message_reply_markup(InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="edit_topic")]]))
+
+            elif callback_data.startswith('topic_mode:'):
+                parts = callback_data.split(':')
+                # Patterns: topic_mode:<id>:session OR topic_mode:<id>:links:<n>
+                if len(parts) >= 3:
+                    tid = int(parts[1])
+                    if parts[2] == 'session':
+                        await self.topic_service.set_topic_mode(tid, chat_id, 'session')
+                        await query.answer("Set to session")
+                        await self._handle_topic_callback(update, context, f"topic_manage:{tid}")
+                    elif parts[2] == 'links' and len(parts) == 4:
+                        try:
+                            count = int(parts[3])
+                        except Exception:
+                            count = DEFAULT_LINKS_COUNT
+                        await self.topic_service.set_topic_mode(tid, chat_id, f"links:{count}")
+                        await query.answer(f"Links:{count}")
+                        await self._handle_topic_callback(update, context, f"topic_manage:{tid}")
+                else:
+                    await query.answer("Invalid mode format")
+
+            elif callback_data.startswith('topic_set_links:'):
+                tid = int(callback_data.split(':')[1])
+                # Offer quick presets
+                options = [5, 10, 15, 20, 30, 50]
+                keyboard = [[InlineKeyboardButton(f"{n} links", callback_data=f"topic_mode:{tid}:links:{n}") for n in options[:3]],
+                            [InlineKeyboardButton(f"{n} links", callback_data=f"topic_mode:{tid}:links:{n}") for n in options[3:]]]
+                keyboard.append([InlineKeyboardButton("⬅️ Back", callback_data=f"topic_manage:{tid}")])
+                await query.edit_message_text("Select required reactions before drop:", reply_markup=InlineKeyboardMarkup(keyboard))
+
+            elif callback_data.startswith('topic_set_signout:'):
+                tid = int(callback_data.split(':')[1])
+                await self.db_manager.set_signout_topic(chat_id, tid)
+                await query.answer("Signout set")
+                await self._handle_topic_callback(update, context, f"topic_manage:{tid}")
+
             elif callback_data == 'refresh_topics':
                 topics = await self.db_manager.get_group_topics(chat_id)
                 topics_text = await format_topic_list(topics)
