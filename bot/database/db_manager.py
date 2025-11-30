@@ -22,9 +22,6 @@ class DatabaseManager:
         try:
             async with aiosqlite.connect(self.db_path) as db:
                 await db.execute(
-                    "CREATE TABLE IF NOT EXISTS warnings (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER, tg_id INTEGER, reason TEXT, timestamp TEXT DEFAULT CURRENT_TIMESTAMP)"
-                )
-                await db.execute(
                     "INSERT INTO warnings (chat_id, tg_id, reason) VALUES (?, ?, ?)",
                     (chat_id, tg_id, reason)
                 )

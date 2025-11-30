@@ -165,3 +165,23 @@ class ReactionService:
             )
             row = await cur.fetchone()
             return row[0] if row else 0
+
+    async def get_reactors(self, drop_id: int, limit: int = 50) -> List[Dict[str, Any]]:
+        try:
+            async with aiosqlite.connect(self.db_path, timeout=30) as db:
+                db.row_factory = aiosqlite.Row
+                cur = await db.execute(
+                    """
+                    SELECT reacted_by_tg_id, reacted_by_tg_username, emoji, reacted_at
+                    FROM reactions
+                    WHERE drop_id = ?
+                    ORDER BY reacted_at ASC
+                    LIMIT ?
+                    """,
+                    (drop_id, limit)
+                )
+                rows = await cur.fetchall()
+                return [dict(r) for r in rows]
+        except Exception as e:
+            logger.error(f"Failed to list reactors: {e}")
+            return []

@@ -859,13 +859,20 @@ Need help? Contact group admins.
                 rs = ReactionService(self.db_manager)
                 await rs.record_reaction(drop_id, user_id, username, '✔')
                 count = await rs.get_reaction_count(drop_id)
+                reactors = await rs.get_reactors(drop_id, limit=50)
                 drop = await self.db_manager.get_drop(drop_id)
                 if not drop:
                     await query.answer("Updated")
                     return
                 tg_display = f"@{drop.get('tg_username')}" if drop.get('tg_username') else str(drop.get('tg_id'))
                 link = drop.get('link') or ''
-                text = f"📣 Drop by {tg_display}\n{link}\n\n✅ Engagements: {count}"
+                names = []
+                for r in reactors:
+                    uname = r.get('reacted_by_tg_username') or str(r.get('reacted_by_tg_id'))
+                    if uname and uname not in names:
+                        names.append(uname)
+                names_text = ", ".join(f"@{n}" if isinstance(n, str) and not str(n).isdigit() else str(n) for n in names) if names else "None"
+                text = f"📣 Drop by {tg_display}\n{link}\n\n✅ Reactions: {count}\n👥 Reacted: {names_text}"
                 keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("✔ I engaged", callback_data=f"nreact:{drop_id}")]])
                 await query.edit_message_text(text, reply_markup=keyboard, disable_web_page_preview=True)
                 await query.answer("Recorded")

@@ -412,6 +412,57 @@ class MessageHandlers:
                 # If admin check fails, proceed normally
                 pass
 
+            # Reject messages containing multiple Twitter/X links
+            try:
+                text_full = (message.text or '').strip()
+                import re
+                matches = []
+                for pattern in TWITTER_URL_PATTERNS:
+                    matches.extend(re.findall(pattern, text_full))
+                # Deduplicate matches by string equality
+                unique = list({m for m in matches})
+                if len(unique) > 1:
+                    try:
+                        await message.delete()
+                    except Exception:
+                        pass
+                    try:
+                        await safe_send_dm(
+                            context.bot,
+                            user_id,
+                            "❌ Please send exactly one X/Twitter link per message.",
+                            group_id=chat_id,
+                            mention_username=(f"@{message.from_user.username}" if message.from_user.username else None)
+                        )
+                    except Exception:
+                        pass
+                    return
+            except Exception:
+                pass
+
+            # Block banned users from dropping
+            try:
+                active_bans = await self.db_manager.get_active_bans(chat_id)
+                banned_ids = {b.get('tg_id') for b in (active_bans or [])}
+                if int(user_id) in banned_ids:
+                    try:
+                        await message.delete()
+                    except Exception:
+                        pass
+                    try:
+                        await safe_send_dm(
+                            context.bot,
+                            user_id,
+                            "🚫 You are currently banned in this group. You cannot drop links.",
+                            group_id=chat_id,
+                            mention_username=(f"@{message.from_user.username}" if message.from_user.username else None)
+                        )
+                    except Exception:
+                        pass
+                    return
+            except Exception:
+                pass
+
             try:
                 from urllib.parse import urlparse, urlunparse
                 parsed = urlparse(link.strip())
@@ -608,10 +659,10 @@ class MessageHandlers:
                 formatted_message = format_drop_message(drop_data)
                 keyboard = None
                 if add_reaction_button:
-                    btn = InlineKeyboardButton("✔ I engaged", callback_data=f"nreact:{drop_id}")
-                    keyboard = InlineKeyboardMarkup([[btn]])
-                    if required_reactions is not None:
-                        formatted_message = f"{formatted_message}\n\nNeeded: {required_reactions} engagements"
+                    keyboard = InlineKeyboardMarkup([[
+                        InlineKeyboardButton("✔ I engaged", callback_data=f"nreact:{drop_id}"),
+                        InlineKeyboardButton("👥 View reactors", callback_data=f"view_reactors:{drop_id}")
+                    ]])
                 if topic_id:
                     sent_message = await context.bot.send_message(
                         chat_id=chat_id,
