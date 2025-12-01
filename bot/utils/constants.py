@@ -114,8 +114,6 @@ DB_TIMEOUT = 30
 TWITTER_URL_PATTERNS = [
     r"(?:https?://(?:www\.)?)?twitter\.com/[a-zA-Z0-9_]+/status/\d+",
     r"(?:https?://(?:www\.)?)?x\.com/[a-zA-Z0-9_]+/status/\d+",
-    r"(?:https?://(?:www\.)?)?twitter\.com/[a-zA-Z0-9_]+",
-    r"(?:https?://(?:www\.)?)?x\.com/[a-zA-Z0-9_]+",
 ]
 
 # Signout patterns for session signout detection
