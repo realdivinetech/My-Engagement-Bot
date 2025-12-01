@@ -10,8 +10,10 @@ import os
 # Load environment variables from .env file
 load_dotenv()
 
+
 # Bot Configuration
 BOT_TOKEN = os.getenv('BOT_TOKEN', '')
+
 
 # Admin Configuration
 def _parse_admin_ids() -> list:
@@ -25,10 +27,13 @@ def _parse_admin_ids() -> list:
                 pass
     return result
 
+
 ADMIN_IDS = _parse_admin_ids()
+
 
 # Database Configuration
 DATABASE_PATH = os.getenv('DATABASE_PATH', './data/bot.db')
+
 
 # ============================================================
 # PAYMENT GATEWAY CONFIGURATION - NOW MANAGED IN DATABASE
@@ -47,6 +52,7 @@ DATABASE_PATH = os.getenv('DATABASE_PATH', './data/bot.db')
 # and can be managed independently by each admin.
 # ============================================================
 
+
 # Webhook Configuration (optional for production)
 WEBHOOK_URL = os.getenv('WEBHOOK_URL', '')
 try:
@@ -54,26 +60,32 @@ try:
 except ValueError:
     WEBHOOK_PORT = 8443
 
+
 # Security Configuration
 SECRET_KEY = os.getenv('SECRET_KEY', '')
+
 
 # Feature Flags
 ENABLE_PAYMENTS = os.getenv('ENABLE_PAYMENTS', 'true').lower() == 'true'
 ENABLE_TOPICS = os.getenv('ENABLE_TOPICS', 'true').lower() == 'true'
 ENABLE_ANALYTICS = os.getenv('ENABLE_ANALYTICS', 'true').lower() == 'true'
 
+
 # Rate Limiting (Admin configurable)
 MAX_DROPS_PER_SESSION = int(os.getenv('MAX_DROPS_PER_SESSION', '1'))
 MAX_REACTIONS_PER_MINUTE = int(os.getenv('MAX_REACTIONS_PER_MINUTE', '10'))
 MAX_PAYMENTS_PER_USER_PER_DAY = int(os.getenv('MAX_PAYMENTS_PER_USER_PER_DAY', '5'))
 
+
 # Default Settings (Admin can override these)
 DEFAULT_FINE_AMOUNT = float(os.getenv('DEFAULT_FINE_AMOUNT', '5.00'))
 DEFAULT_DROP_PAYMENT = float(os.getenv('DEFAULT_DROP_PAYMENT', '6.00'))
 
+
 # Logging Configuration
 LOG_LEVEL = os.getenv('LOG_LEVEL', 'INFO')
 LOG_FILE = os.getenv('LOG_FILE', './logs/bot.log')
+
 
 # Bot Messages and Templates
 MESSAGES = {
@@ -87,19 +99,19 @@ MESSAGES = {
     'payment_failed': "❌ Payment failed. Please try again.",
 }
 
+
 # Admin check function
 def is_admin(user_id: int) -> bool:
     """Check if user is an admin."""
     return user_id in ADMIN_IDS
 
+
 # Validation function to ensure required config is set
 def validate_config():
     """Validate that all required configuration is present."""
     errors = []
-    
     if not BOT_TOKEN:
         errors.append("BOT_TOKEN is not set in environment variables")
-    
     if not ADMIN_IDS:
         errors.append("ADMIN_IDS is not set or empty in environment variables")
 
@@ -111,8 +123,8 @@ def validate_config():
     if errors:
         error_msg = "\n".join(errors)
         raise ValueError(f"Configuration validation failed:\n{error_msg}")
-    
     return True
+
 
 # Group settings that admins can modify
 GROUP_SETTINGS = {

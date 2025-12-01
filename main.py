@@ -31,6 +31,7 @@ from bot.handlers.payment_config_handlers import (
 )
 # Defaulter commands are implemented in modular handlers (BanHandlers)
 
+
 # Configure logging
 logging.basicConfig(
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
@@ -38,13 +39,15 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+
 # Suppress informational PTBUserWarning about mixing CallbackQueryHandler and MessageHandler
 # (the library warns when per_message/per_user settings could affect callback tracking).
 warnings.filterwarnings("ignore", category=PTBUserWarning, message=".*per_message.*")
 
+
 class EngagementBot:
     """Main bot class that orchestrates all components."""
-    
+
     def __init__(self, token: str, db_path: str = './data/bot.db'):
         self.token = token
         self.db_path = db_path
@@ -52,7 +55,7 @@ class EngagementBot:
         self.db_manager = None
         self.payment_config_manager = None
         self.handlers = {}
-        
+
     async def initialize(self):
         """Initialize database and all handlers."""
         try:
@@ -60,12 +63,12 @@ class EngagementBot:
             self.db_manager = DatabaseManager(self.db_path)
             await self.db_manager.init_db()
             logger.info("Database initialized successfully")
-            
+
             # Initialize payment config manager
             self.payment_config_manager = PaymentConfigManager(self.db_path)
             await self.payment_config_manager.init_payment_config_table()
             logger.info("Payment configuration table initialized")
-            
+
             # Initialize payment service
             from bot.payments.payment_service import PaymentService
             self.payment_service = PaymentService(self.db_manager, self.db_path)
@@ -89,19 +92,19 @@ class EngagementBot:
                 'payment': PaymentHandlers(self.payment_service),
                 'payment_config': PaymentConfigHandlers(self.db_path)
             }
-            
+
             logger.info("All handlers initialized successfully")
-            
+
         except Exception as e:
             logger.error(f"Error during initialization: {e}")
             raise
-    
+
     def setup_handlers(self):
         """Setup all command and message handlers."""
         try:
             # Create application
             self.application = Application.builder().token(self.token).build()
-            
+
             # Payment Gateway Configuration Conversation Handler
             payment_config_conv = ConversationHandler(
                 entry_points=[CommandHandler("setupgateway", self.handlers['payment_config'].setup_payment_gateway)],
@@ -118,12 +121,12 @@ class EngagementBot:
                 per_user=True
             )
             self.application.add_handler(payment_config_conv)
-            
+
             # Payment Gateway Management Commands
             self.application.add_handler(CommandHandler("viewgateways", self.handlers['payment_config'].view_gateways))
             self.application.add_handler(CommandHandler("togglegateway", self.handlers['payment_config'].toggle_gateway))
             self.application.add_handler(CommandHandler("deletegateway", self.handlers['payment_config'].delete_gateway))
-            
+
             # Admin commands
             self.application.add_handler(CommandHandler("admin", self.handlers['admin'].admin_menu))
             # Backwards-compatible alias from monolith: adminmenu
@@ -163,7 +166,7 @@ class EngagementBot:
             self.application.add_handler(CommandHandler("paymentsetting", self.handlers['admin'].payment_settings))
             # Admin stats
             self.application.add_handler(CommandHandler("stats", self.handlers['admin'].stats_cmd))
-            
+
             # User commands
             self.application.add_handler(CommandHandler("start", self.handlers['user'].handle_start))
             self.application.add_handler(CommandHandler("help", self.handlers['user'].handle_help))
@@ -173,7 +176,7 @@ class EngagementBot:
             self.application.add_handler(CommandHandler("getid", self.handlers['admin'].handle_getid))
             self.application.add_handler(CommandHandler("points", self.handlers['user'].handle_points))
             self.application.add_handler(CommandHandler("drops", self.handlers['user'].handle_drops))
-            
+
             self.application.add_handler(CommandHandler("myxid", self.handlers['user'].handle_myxid))
             self.application.add_handler(CommandHandler("leaderboard", self.handlers['user'].handle_leaderboard))
             self.application.add_handler(CommandHandler("changexid", self.handlers['user'].handle_changexid))
@@ -184,13 +187,13 @@ class EngagementBot:
             # Support system
             self.application.add_handler(CommandHandler("support", self.handlers['user'].handle_support))
             self.application.add_handler(CommandHandler("setsupport", self.handlers['admin'].setsupport_cmd))
-            
+
             # Session commands
             self.application.add_handler(CommandHandler("startsession", self.handlers['session'].start_session))
             self.application.add_handler(CommandHandler("endsession", self.handlers['session'].end_session))
             self.application.add_handler(CommandHandler("defaulters", self.handlers['session'].get_defaulters))
             self.application.add_handler(CommandHandler("sessionstats", self.handlers['session'].get_session_stats))
-            
+
             # Topic commands
             self.application.add_handler(CommandHandler("setsignout", self.handlers['topic'].set_signout_topic))
             self.application.add_handler(CommandHandler("removetopicmode", self.handlers['topic'].remove_topic_mode))
@@ -206,7 +209,7 @@ class EngagementBot:
             # Warning system
             self.application.add_handler(CommandHandler("warn", self.handlers['admin'].warn_cmd))
             self.application.add_handler(CommandHandler("removewarn", self.handlers['admin'].removewarn_cmd))
-            
+
             # Ban commands
             self.application.add_handler(CommandHandler("ban", self.handlers['ban'].ban_user))
             self.application.add_handler(CommandHandler("unban", self.handlers['ban'].unban_user))
@@ -214,11 +217,11 @@ class EngagementBot:
             self.application.add_handler(CommandHandler("mute", self.handlers['ban'].mute_user))
             self.application.add_handler(CommandHandler("unmute", self.handlers['ban'].unmute_user))
             self.application.add_handler(CommandHandler("appeal", self.handlers['ban'].handle_ban_appeal))
-            
+
             # Payment commands
             self.application.add_handler(CommandHandler("buydrop", self.handlers['payment'].buy_drop_permission))
             self.application.add_handler(CommandHandler("checkpayment", self.handlers['payment'].check_payment_status))
-            
+
             # Message handlers
             # Admin DM text flows (ban days / autocheck)
             self.application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND & filters.ChatType.PRIVATE, self.handlers['admin'].handle_admin_text_input))
@@ -232,34 +235,34 @@ class EngagementBot:
             # Bot lifecycle: added to group
             from telegram.ext import ChatMemberHandler
             self.application.add_handler(ChatMemberHandler(self.handlers['group_lifecycle'].on_my_chat_member, ChatMemberHandler.MY_CHAT_MEMBER))
-            
+
             logger.info("All handlers registered successfully")
-            
+
         except Exception as e:
             logger.error(f"Error setting up handlers: {e}")
             raise
-    
+
     async def start_polling(self):
         """Start the bot with polling."""
         try:
             await self.initialize()
             self.setup_handlers()
-            
+
             logger.info("Starting bot polling...")
             await self.application.run_polling(
                 allowed_updates=['message', 'callback_query', 'chat_member', 'my_chat_member']
             )
-            
+
         except Exception as e:
             logger.error(f"Error starting bot: {e}")
             raise
-    
+
     async def start_webhook(self, webhook_url: str, port: int = 8443):
         """Start the bot with webhook (for production)."""
         try:
             await self.initialize()
             self.setup_handlers()
-            
+
             logger.info(f"Starting bot webhook on {webhook_url}:{port}")
             await self.application.run_webhook(
                 listen="0.0.0.0",
@@ -267,10 +270,11 @@ class EngagementBot:
                 webhook_url=webhook_url,
                 allowed_updates=['message', 'callback_query', 'chat_member', 'my_chat_member']
             )
-            
+
         except Exception as e:
             logger.error(f"Error starting webhook: {e}")
             raise
+
 
 def run():
     """Run the bot with explicit event loop management.
@@ -312,6 +316,7 @@ def run():
             if ENABLE_PAYMENTS:
                 from aiohttp import web
                 from bot.server.webhook_server import create_webhook_app
+
                 def _start_web_server(app):
                     web.run_app(app, host="0.0.0.0", port=WEBHOOK_PORT, handle_signals=False)
                 app = create_webhook_app(bot.payment_service)
@@ -340,6 +345,7 @@ def run():
             loop.close()
         except Exception:
             pass
+
 
 if __name__ == '__main__':
     run()
