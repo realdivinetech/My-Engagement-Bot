@@ -85,3 +85,5 @@ engagement_bot.egg-info/
 issuesandfixes.txt
 .env
 settings.json
+.flake8/
+.flake8
