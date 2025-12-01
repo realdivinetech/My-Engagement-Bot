@@ -33,13 +33,36 @@ class UserHandlers:
     async def handle_start(
         self, update: Update, context: ContextTypes.DEFAULT_TYPE
     ) -> None:
-        """Handle /start command - show welcome/manual."""
+        """Handle /start command - show concise welcome with quick actions."""
         try:
-            # Reuse manual handler to show starting information
-            await self.handle_manual(update, context)
+            support_username = None
+            try:
+                support_username = await self.db_manager.get_support_username()
+            except Exception:
+                support_username = None
+
+            text = (
+                "👋 Welcome!\n\n"
+                "Tap the buttons below to get started."
+            )
+
+            buttons_row1 = [
+                InlineKeyboardButton("📖 Manual", callback_data="show_manual"),
+                InlineKeyboardButton("📋 Rules", callback_data="show_rules"),
+            ]
+
+            buttons = [buttons_row1]
+
+            if support_username:
+                url = f"https://t.me/{support_username.lstrip('@')}"
+                buttons.append([InlineKeyboardButton("🆘 Support", url=url)])
+
+            reply_markup = InlineKeyboardMarkup(buttons)
+
+            await self._reply(update, text, reply_markup=reply_markup)
         except Exception as e:
             logger.error(f"Error in handle_start: {e}")
-            await self._reply(update, "Welcome! Use /manual to get started.")
+            await self._reply(update, "👋 Welcome! Use /manual for the full guide.")
 
     async def handle_help(
         self, update: Update, context: ContextTypes.DEFAULT_TYPE
