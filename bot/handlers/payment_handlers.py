@@ -29,8 +29,6 @@ class PaymentHandlers:
         Show payment menu.
         Command: /pay
         """
-        user = update.effective_user
-        
         keyboard = [
             [
                 InlineKeyboardButton("💳 Pay Fine", callback_data="pay:fine"),

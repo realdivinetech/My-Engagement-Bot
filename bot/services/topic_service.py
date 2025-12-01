@@ -101,6 +101,6 @@ class TopicService:
         if "links:" in mode:
             try:
                 return int(mode.split(":")[1])
-            except:
+            except Exception:
                 pass
         return None

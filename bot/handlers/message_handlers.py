@@ -40,7 +40,6 @@ class MessageHandlers:
                 return
             
             chat_id = message.chat_id
-            user_id = message.from_user.id
             topic_id = getattr(message, 'message_thread_id', None)
             
             group_info = await self.db_manager.get_group(chat_id)
@@ -66,8 +65,6 @@ class MessageHandlers:
         try:
             message = update.message
             chat_id = message.chat_id
-            user_id = message.from_user.id
-            text = message.text.strip()
             
             # Get topic configuration
             topic_info = await self.db_manager.get_topic(chat_id, topic_id)
@@ -98,8 +95,6 @@ class MessageHandlers:
         try:
             message = update.message
             chat_id = message.chat_id
-            user_id = message.from_user.id
-            text = message.text.strip()
             
             # Get group configuration
             group_info = await self.db_manager.get_group(chat_id)
@@ -397,7 +392,7 @@ class MessageHandlers:
             chat_id = message.chat_id
             user_id = message.from_user.id
             tg_username = message.from_user.username or message.from_user.first_name
-            
+
             # Ignore admin drops entirely (do not record)
             try:
                 if await is_admin(user_id, chat_id, context):
@@ -485,7 +480,7 @@ class MessageHandlers:
                         link = urlunparse((parsed.scheme, parsed.netloc, parsed.path, parsed.params, '', parsed.fragment))
             except Exception:
                 pass
-
+            
             # Extract Twitter handle from link
             twitter_handle = extract_twitter_handle(link)
             try:

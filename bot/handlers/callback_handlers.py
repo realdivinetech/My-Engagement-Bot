@@ -12,7 +12,8 @@ from ..services.session_service import SessionService
 from ..services.topic_service import TopicService
 from ..payments.payment_service import PaymentService
 from ..handlers.ban_handlers import BanHandlers
-from ..utils.constants import TOPIC_MODES
+from ..utils.constants import TOPIC_MODES, DEFAULT_LINKS_COUNT
+from ..services.reaction_service import ReactionService
 from ..utils.formatters import format_admin_stats, format_topic_list, format_user_stats
 
 logger = logging.getLogger(__name__)
@@ -497,8 +498,8 @@ Select an option to manage bans:
         """Handle user-related callbacks."""
         try:
             query = update.callback_query
-            user_id = update.effective_user.id
             chat_id = update.effective_chat.id
+            user_id = update.effective_user.id if update.effective_user else None
             
             if callback_data == 'user_stats':
                 from ..services.reputation_service import ReputationService
@@ -599,7 +600,6 @@ Select an option to manage bans:
         """Handle payment-related callbacks."""
         try:
             query = update.callback_query
-            user_id = update.effective_user.id
             
             if callback_data.startswith('pay_fine_'):
                 # Extract gateway and ban_id from callback data

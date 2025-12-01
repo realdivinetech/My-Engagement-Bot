@@ -242,13 +242,7 @@ Thank you for participating!
                     message += f"\n\n**Requirements:**\n• Need {requirements['reactions_needed']} more reactions"
                 
                 if 'payment_required' in requirements:
-                    keyboard = [[InlineKeyboardButton("💰 Buy Drop Permission", callback_data="buy_drop")]]
-                    reply_markup = InlineKeyboardMarkup(keyboard)
                     message += f"\n\n**Payment Required:**\n• Price: ${requirements['payment_amount']:.2f}"
-                else:
-                    reply_markup = None
-            else:
-                reply_markup = None
             
             await safe_send_dm(
                 bot,
@@ -270,7 +264,6 @@ Thank you for participating!
     async def send_admin_alert(self, bot: Bot, admin_ids: List[int], alert_data: Dict[str, Any]) -> int:
         """Send alerts to admins."""
         try:
-            alert_type = alert_data.get('type', 'general')
             message = format_notification_message(alert_data)
             
             sent_count = 0

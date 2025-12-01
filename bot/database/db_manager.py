@@ -1305,30 +1305,6 @@ class DatabaseManager:
             logger.error(f"Error getting signout-active session object: {e}")
             return None
 
-    async def get_last_concluded_session(self, chat_id: int) -> Optional[Dict[str, Any]]:
-        try:
-            async with aiosqlite.connect(self.db_path) as db:
-                db.row_factory = aiosqlite.Row
-                async with db.execute(
-                    "SELECT * FROM sessions WHERE chat_id = ? AND active = 0 ORDER BY end_time DESC LIMIT 1",
-                    (chat_id,)
-                ) as cursor:
-                    row = await cursor.fetchone()
-                    return dict(row) if row else None
-        except Exception as e:
-            logger.error(f"Error getting last concluded session: {e}")
-            return None
 
-    async def get_last_concluded_session_obj(self, chat_id: int) -> Optional[SessionModel]:
-        try:
-            async with aiosqlite.connect(self.db_path) as db:
-                db.row_factory = aiosqlite.Row
-                async with db.execute(
-                    "SELECT * FROM sessions WHERE chat_id = ? AND active = 0 ORDER BY end_time DESC LIMIT 1",
-                    (chat_id,)
-                ) as cursor:
-                    row = await cursor.fetchone()
-                    return self._row_to_session(row) if row else None
-        except Exception as e:
-            logger.error(f"Error getting last concluded session object: {e}")
-            return None
+
+

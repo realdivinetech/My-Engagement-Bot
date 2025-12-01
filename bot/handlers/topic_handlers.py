@@ -61,7 +61,7 @@ class TopicHandlers:
                 if mode.startswith('links:'):
                     try:
                         links_count = int(mode.split(':')[1])
-                    except:
+                    except Exception:
                         links_count = DEFAULT_LINKS_COUNT
                 
                 status_emoji = "✅" if approved else "⏳"
@@ -149,7 +149,7 @@ class TopicHandlers:
                 if current_mode.startswith('links:'):
                     try:
                         links_count = int(current_mode.split(':')[1])
-                    except:
+                    except Exception:
                         links_count = DEFAULT_LINKS_COUNT
                 
                 new_mode = f"links:{links_count}"

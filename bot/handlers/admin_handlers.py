@@ -4,7 +4,6 @@ Provides comprehensive admin menu and management commands.
 """
 
 import logging
-from typing import Dict, Any, Optional
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup, ChatPermissions
 from telegram.ext import ContextTypes
 
@@ -13,14 +12,11 @@ from ..services.topic_service import TopicService
 from ..services.session_service import SessionService
 from ..payments.payment_service import PaymentService
 from ..utils.constants import (
-    TOPIC_MODES, SESSION_MODE, REACTION_20_MODE, REACTION_30_MODE,
-    PAID_MODE, ADMIN_COMMANDS, DEFAULT_LINKS_COUNT, MIN_LINKS_COUNT, MAX_LINKS_COUNT
+    DEFAULT_LINKS_COUNT, MIN_LINKS_COUNT, MAX_LINKS_COUNT
 )
-from ..utils.formatters import format_admin_stats, format_topic_list
-from ..utils.validators import validate_topic_id, validate_amount
+from ..utils.validators import validate_amount
 from ..utils.admin_check import admin_only, admin_only_dm
 from ..utils.validators import validate_telegram_username
-from ..utils.admin_check import is_admin
 from ..utils.messaging import safe_send_dm
 import config
 
@@ -275,7 +271,7 @@ class AdminHandlers:
                 if mode.startswith('links:'):
                     try:
                         links_count = int(mode.split(':')[1])
-                    except:
+                    except Exception:
                         links_count = DEFAULT_LINKS_COUNT
                 
                 status_emoji = "✅" if approved else "⏳"
@@ -361,7 +357,7 @@ class AdminHandlers:
                 if current_mode.startswith('links:'):
                     try:
                         links_count = int(current_mode.split(':')[1])
-                    except:
+                    except Exception:
                         links_count = DEFAULT_LINKS_COUNT
                 
                 new_mode = f"links:{links_count}"

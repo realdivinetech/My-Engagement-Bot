@@ -44,7 +44,6 @@ class SessionHandlers:
         Start a new engagement session.
         Command: /startsession [minutes]
         """
-        user = update.effective_user
         chat = update.effective_chat
         
         from ..utils.admin_check import admin_only
@@ -76,14 +75,14 @@ class SessionHandlers:
             f"✅ Session {session_id} started! Drop your X links now."
         )
         
-        logger.info(f"Session {session_id} started by {user.id} in chat {chat.id}, topic {thread_id}")
+        uid = update.effective_user.id if update.effective_user else "unknown"
+        logger.info(f"Session {session_id} started by {uid} in chat {chat.id}, topic {thread_id}")
     
     async def cmd_endsession(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """
         End the active session.
         Command: /endsession
         """
-        user = update.effective_user
         chat = update.effective_chat
         
         from ..utils.admin_check import admin_only
@@ -117,7 +116,8 @@ class SessionHandlers:
             "📢 Session ended. Signout period started! Say 'done' to sign out and earn +10 rep."
         )
         
-        logger.info(f"Session {sid} ended by {user.id} in chat {chat.id}")
+        uid = update.effective_user.id if update.effective_user else "unknown"
+        logger.info(f"Session {sid} ended by {uid} in chat {chat.id}")
 
     # Backwards-compatible wrappers expected by main.py
     async def start_session(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -192,7 +192,6 @@ class SessionHandlers:
         if chat.type not in ['group', 'supergroup']:
             return await update.message.reply_text("❌ This command must be used in a group.")
 
-        thread_id = getattr(update.message, "message_thread_id", None)
         session = await self.db.get_signout_active_session_obj(chat.id)
         if not session:
             return await update.message.reply_text("⚠️ No signout period is active.")

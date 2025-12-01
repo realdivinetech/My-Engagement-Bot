@@ -80,7 +80,6 @@ MESSAGES = {
     'welcome': "Welcome to the engagement group! Use /manual to get started.",
     'session_started': "🚀 Session started! Drop your X/Twitter links now!",
     'session_ended': "🔚 Session ended. Thank you for participating!",
-    'drop_accepted': "✅ Your drop has been accepted!",
     'drop_rejected': "❌ Your drop was rejected. Reason: {reason}",
     'ban_notification': "🚫 You have been banned. Reason: {reason}. You can appeal by paying ${amount}.",
     'unban_notification': "✅ Your ban has been lifted! Welcome back!",

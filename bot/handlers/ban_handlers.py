@@ -266,7 +266,6 @@ After payment, you'll be automatically unbanned and receive a group invite link.
             expires_at = None
             if duration_days:
                 expires_at = datetime.now() + timedelta(days=duration_days)
-                until_ts = int(expires_at.timestamp())            
             # Create ban record
             ban_data = {
                 'chat_id': chat_id,
@@ -514,7 +513,7 @@ After payment, you'll be automatically unbanned and receive a group invite link.
             warned = 0
             for tg_id in defaulters:
                 try:
-                    count = await self.db_manager.add_warning(chat_id, tg_id, "defaulter")
+                    await self.db_manager.add_warning(chat_id, tg_id, "defaulter")
                     warned += 1
                     # try DM
                     try:
@@ -568,8 +567,6 @@ After payment, you'll be automatically unbanned and receive a group invite link.
     async def _execute_mute(self, chat_id: int, user_id: int, admin_id: int, duration_days: int, context: ContextTypes.DEFAULT_TYPE) -> bool:
         """Apply mute (restrict sending messages) for the specified number of days."""
         try:
-            expires_at = datetime.now() + timedelta(days=duration_days)
-
             until_ts = int((datetime.now() + timedelta(days=duration_days)).timestamp())
 
             perms = ChatPermissions(

@@ -12,7 +12,6 @@ async def cryptomus_webhook(request: web.Request) -> web.Response:
         return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
 
     invoice_id = payload.get("uuid") or payload.get("payment_uuid") or payload.get("invoice_id")
-    status = payload.get("status")
 
     if not invoice_id:
         return web.json_response({"ok": False, "error": "missing_invoice_id"}, status=400)
@@ -33,7 +32,6 @@ async def heleket_webhook(request: web.Request) -> web.Response:
         return web.json_response({"ok": False, "error": "invalid_json"}, status=400)
 
     invoice_id = payload.get("invoice_id") or payload.get("uuid")
-    status = payload.get("status")
 
     if not invoice_id:
         return web.json_response({"ok": False, "error": "missing_invoice_id"}, status=400)
@@ -55,4 +53,3 @@ def create_webhook_app(payment_service) -> web.Application:
         web.post("/payments/heleket/{group_id}", heleket_webhook),
     ])
     return app
-

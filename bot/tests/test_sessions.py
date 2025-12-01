@@ -61,7 +61,6 @@ class TestSessionService:
         chat_id = -1001234567890
         user_id = 987654321
         session_id = 123
-        topic_id = None
         mock_db_manager.get_user_signout.return_value = None
         mock_db_manager.add_signout.return_value = True
         result = await session_service.record_signout(chat_id, user_id, session_id)
@@ -73,7 +72,6 @@ class TestSessionService:
         chat_id = -1001234567890
         user_id = 987654321
         session_id = 123
-        topic_id = None
         mock_db_manager.get_user_signout.return_value = {'tg_id': user_id}
         result = await session_service.record_signout(chat_id, user_id, session_id)
         assert result is False

@@ -42,12 +42,6 @@ class TestPaymentService:
         gateway = 'cryptomus'
         purpose = 'fine'
         
-        mock_gateway_response = {
-            'success': True,
-            'payment_id': 'crypto_123',
-            'payment_url': 'https://cryptomus.com/pay/123',
-            'status': 'pending'
-        }
         
         with patch.object(payment_service, 'get_available_gateways', return_value=['cryptomus']):
             with patch.object(payment_service, '_get_gateway', return_value=mock_cryptomus):
@@ -101,11 +95,6 @@ class TestPaymentService:
             'status': 'pending'
         }
         
-        mock_gateway_response = {
-            'status': 'completed',
-            'amount_paid': 5.00,
-            'transaction_id': 'tx_123'
-        }
         
         mock_db_manager.get_payment.return_value = mock_payment_data
         
@@ -203,13 +192,6 @@ class TestHeleketGateway:
             'order_id': 'order_123'
         }
         
-        mock_response = {
-            'success': True,
-            'data': {
-                'payment_id': 'heleket_payment_123',
-                'payment_url': 'https://heleket.io/pay/123'
-            }
-        }
         
         with patch('aiohttp.ClientSession.post') as mock_post:
             # Heleket create_invoice parses raw text via json.loads
