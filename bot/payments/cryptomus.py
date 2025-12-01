@@ -33,7 +33,11 @@ class CryptomusGateway(PaymentGateway):
         json_data = json.dumps(data, separators=(",", ":"))
         encoded = base64.b64encode(json_data.encode()).decode()
         sign_string = encoded + self.api_key
-        return hashlib.md5(sign_string.encode()).hexdigest()
+        try:
+            return hashlib.md5(sign_string.encode(), usedforsecurity=False).hexdigest()
+        except TypeError:
+            # usedforsecurity may not be available on non-FIPS builds
+            return hashlib.md5(sign_string.encode()).hexdigest()
 
     async def create_invoice(
         self,

@@ -176,7 +176,7 @@ class MessageHandlers:
                         try:
                             await message.delete()
                         except Exception:
-                            pass
+                            logger.exception("Failed to delete message for username conflict")
                         try:
                             await safe_send_dm(
                                 context.bot,
@@ -906,25 +906,25 @@ class MessageHandlers:
                             pass
                         try:
                             await safe_send_dm(
-                                context.bot,
-                                user_id,
-                                "❌ Your Telegram username is already associated with another account in this bot.",
-                                group_id=chat_id,
-                                mention_username=(
-                                    f"@{message.from_user.username}"
-                                    if message.from_user.username
-                                    else None
-                                ),
-                            )
+                            context.bot,
+                            user_id,
+                            "❌ Your Telegram username is already associated with another account in this bot.",
+                            group_id=chat_id,
+                            mention_username=(
+                                f"@{message.from_user.username}"
+                                if message.from_user.username
+                                else None
+                            ),
+                        )
                         except Exception:
-                            pass
+                            logger.exception("Failed to send DM for username conflict")
                         try:
                             await self.db_manager.add_reputation_points(user_id, -5)
                         except Exception:
-                            pass
+                            logger.exception("Failed to adjust reputation for username conflict")
                         return
             except Exception:
-                pass
+                logger.exception("Error validating username mapping")
 
             # Save drop to database
             if session_id is not None:
@@ -1000,7 +1000,7 @@ class MessageHandlers:
             try:
                 await message.reply_text("❌ Error processing your drop.", quote=True)
             except Exception:
-                pass
+                logger.exception("Failed to send error reply for drop processing")
 
     async def _process_signout(
         self, update: Update, context: ContextTypes.DEFAULT_TYPE, topic_id: int

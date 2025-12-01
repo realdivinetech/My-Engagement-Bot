@@ -111,7 +111,7 @@ async def admin_only_dm(update: Update, context: ContextTypes.DEFAULT_TYPE) -> b
                         "This command is only available in bot DM. Please message the bot directly."
                     )
                 except Exception:
-                    pass
+                    logger.exception("Failed to send admin_only_dm reply")
             elif getattr(update, "callback_query", None):
                 await update.callback_query.answer(
                     "This command is only available in bot DM.", show_alert=True
