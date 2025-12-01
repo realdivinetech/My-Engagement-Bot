@@ -323,7 +323,7 @@ def validate_twitter_link(link: str) -> bool:
     try:
         from ..utils.constants import TWITTER_URL_PATTERNS
 
-        return any(re.search(pattern, link.strip()) for pattern in TWITTER_URL_PATTERNS)
+        return any(re.search(pattern, link.strip(), re.IGNORECASE) for pattern in TWITTER_URL_PATTERNS)
     except Exception:
         return False
 
