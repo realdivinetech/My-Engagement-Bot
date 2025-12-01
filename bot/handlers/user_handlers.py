@@ -106,6 +106,7 @@ class UserHandlers:
             keyboard = [
                 buttons,
                 [InlineKeyboardButton("🔄 Refresh", callback_data="refresh_points")],
+                [InlineKeyboardButton("⬅️ Back", callback_data="show_manual")],
             ]
             reply_markup = InlineKeyboardMarkup(keyboard)
 

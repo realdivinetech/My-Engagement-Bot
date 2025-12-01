@@ -945,6 +945,7 @@ Select an option to manage bans:
                 keyboard = [
                     buttons,
                     [InlineKeyboardButton("🔄 Refresh", callback_data="user_stats")],
+                    [InlineKeyboardButton("⬅️ Back", callback_data="show_manual")],
                 ]
                 reply_markup = InlineKeyboardMarkup(keyboard)
 
