@@ -208,7 +208,7 @@ class UserHandlers:
                 title = "🏆 **Group Leaderboard**"
             
             if not leaderboard:
-                await update.message.reply_text(
+                await self._reply(update,
                     f"{title}\n\n"
                     "No data available yet.\n"
                     "Start engaging to see the leaderboard!",
@@ -226,7 +226,7 @@ class UserHandlers:
             ]
             reply_markup = InlineKeyboardMarkup(keyboard)
             
-            await update.message.reply_text(
+            await self._reply(update,
                 f"{title}\n\n{leaderboard_text}",
                 reply_markup=reply_markup,
                 parse_mode='Markdown'
@@ -234,7 +234,7 @@ class UserHandlers:
             
         except Exception as e:
             logger.error(f"Error in handle_leaderboard: {e}")
-            await update.message.reply_text("❌ Error loading leaderboard.")
+            await self._reply(update, "❌ Error loading leaderboard.")
     
     async def handle_manual(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /manual command - show user manual."""
@@ -337,7 +337,7 @@ Need help? Use /support to contact support.
             ]
             reply_markup = InlineKeyboardMarkup(keyboard)
             
-            await update.message.reply_text(
+            await self._reply(update,
                 manual_text,
                 reply_markup=reply_markup,
                 parse_mode='Markdown'
@@ -345,7 +345,7 @@ Need help? Use /support to contact support.
             
         except Exception as e:
             logger.error(f"Error in handle_manual: {e}")
-            await update.message.reply_text("❌ Error loading manual.")
+            await self._reply(update, "❌ Error loading manual.")
 
     async def handle_commands(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /commands - list all user commands and descriptions."""
@@ -375,27 +375,27 @@ Need help? Use /support to contact support.
                 InlineKeyboardButton("📋 Rules", callback_data="show_rules"),
                 InlineKeyboardButton("📊 My Stats", callback_data="user_stats")
             ]]
-            await update.message.reply_text(commands_text, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode='Markdown')
+            await self._reply(update, commands_text, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode='Markdown')
         except Exception as e:
             logger.error(f"Error in handle_commands: {e}")
-            await update.message.reply_text("❌ Error loading commands list.")
+            await self._reply(update, "❌ Error loading commands list.")
 
     async def handle_support(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /support command - show button to message support."""
         try:
             support_username = await self.db_manager.get_support_username()
             if not support_username:
-                await update.message.reply_text("⚠️ Support is not configured yet. Please contact group admins.")
+                await self._reply(update, "⚠️ Support is not configured yet. Please contact group admins.")
                 return
             url = f"https://t.me/{support_username.lstrip('@')}"
             keyboard = [[InlineKeyboardButton("🆘 Message Support", url=url)]]
-            await update.message.reply_text(
+            await self._reply(update,
                 "If you need help, tap the button to message support.",
                 reply_markup=InlineKeyboardMarkup(keyboard)
             )
         except Exception as e:
             logger.error(f"Error in handle_support: {e}")
-            await update.message.reply_text("❌ Error showing support options.")
+            await self._reply(update, "❌ Error showing support options.")
 
     async def handle_getgroupid(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /getgroupid - reply with group title and chat id."""
@@ -406,10 +406,10 @@ Need help? Use /support to contact support.
 
             chat = update.effective_chat
             title = getattr(chat, 'title', None) or 'Private Chat'
-            await update.message.reply_text(f"Group: {title}\nID: {chat.id}")
+            await self._reply(update, f"Group: {title}\nID: {chat.id}")
         except Exception as e:
             logger.error(f"Error in handle_getgroupid: {e}")
-            await update.message.reply_text("❌ Error fetching group id.")
+            await self._reply(update, "❌ Error fetching group id.")
     
     async def handle_rules(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /rules command - show engagement rules."""
@@ -466,7 +466,7 @@ Need help? Use /support to contact support.
             ]
             reply_markup = InlineKeyboardMarkup(keyboard)
             
-            await update.message.reply_text(
+            await self._reply(update,
                 rules_text,
                 reply_markup=reply_markup,
                 parse_mode='Markdown'
@@ -474,4 +474,4 @@ Need help? Use /support to contact support.
             
         except Exception as e:
             logger.error(f"Error in handle_rules: {e}")
-            await update.message.reply_text("❌ Error loading rules.")
+            await self._reply(update, "❌ Error loading rules.")

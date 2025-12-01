@@ -102,13 +102,15 @@ async def admin_only_dm(update: Update, context: ContextTypes.DEFAULT_TYPE) -> b
         # Enforce DM-only
         if update.effective_chat.type != 'private':
             # Prefer replying to message when available
-            try:
-                await update.message.reply_text(
-                    "This command is only available in bot DM. Please message the bot directly.")
-            except Exception:
-                # Fallback to callback_query if no message
-                if getattr(update, 'callback_query', None):
-                    await update.callback_query.answer("This command is only available in bot DM.", show_alert=True)
+            message = update.effective_message
+            if message:
+                try:
+                    await message.reply_text(
+                        "This command is only available in bot DM. Please message the bot directly.")
+                except Exception:
+                    pass
+            elif getattr(update, 'callback_query', None):
+                await update.callback_query.answer("This command is only available in bot DM.", show_alert=True)
             return False
 
         # Now perform normal admin check
@@ -116,8 +118,10 @@ async def admin_only_dm(update: Update, context: ContextTypes.DEFAULT_TYPE) -> b
 
     except Exception:
         logger.exception("Error in admin_only_dm")
-        try:
-            await update.message.reply_text("❌ Error checking admin permissions.")
-        except Exception:
-            logger.exception("Failed to send admin_only_dm error reply")
+        message = update.effective_message
+        if message:
+            try:
+                await message.reply_text("❌ Error checking admin permissions.")
+            except Exception:
+                logger.exception("Failed to send admin_only_dm error reply")
         return False

@@ -447,11 +447,11 @@ After payment, you'll be automatically unbanned and receive a group invite link.
         """Handle /mute command. Temporarily restrict a user from sending messages for N days."""
         try:
             if not await self._is_admin(update, context):
-                await update.message.reply_text("❌ Admin access required.")
+                await self._reply(update, "❌ Admin access required.")
                 return
 
             if len(context.args) < 2:
-                await update.message.reply_text(
+                await self._reply(update,
                     "Usage: `/mute @username [days]`")
                 return
 
@@ -465,7 +465,7 @@ After payment, you'll be automatically unbanned and receive a group invite link.
                 if not (1 <= days <= 365):
                     raise ValueError()
             except Exception:
-                await update.message.reply_text("❌ Invalid duration. Use days (1-365), e.g. `7` or `7d`.")
+                await self._reply(update, "❌ Invalid duration. Use days (1-365), e.g. `7` or `7d`.")
                 return
 
             chat_id = update.effective_chat.id
@@ -473,7 +473,7 @@ After payment, you'll be automatically unbanned and receive a group invite link.
 
             user_data = await self.db_manager.find_user_by_username(chat_id, username)
             if not user_data:
-                await update.message.reply_text(f"❌ User @{username} not found in database.")
+                await self._reply(update, f"❌ User @{username} not found in database.")
                 return
 
             user_id = user_data['user_id']
@@ -481,25 +481,25 @@ After payment, you'll be automatically unbanned and receive a group invite link.
             success = await self._execute_mute(chat_id, user_id, admin_id, days, context)
 
             if success:
-                await update.message.reply_text(f"✅ User @{username} muted for {days} days.")
+                await self._reply(update, f"✅ User @{username} muted for {days} days.")
             else:
-                await update.message.reply_text("❌ Failed to mute user.")
+                await self._reply(update, "❌ Failed to mute user.")
 
         except Exception as e:
             logger.error(f"Error in mute_user: {e}")
-            await update.message.reply_text("❌ Error processing mute command.")
+            await self._reply(update, "❌ Error processing mute command.")
 
     async def warndefaulters_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Admin command: add a warning for each defaulter from last concluded session."""
         try:
             if not await self._is_admin(update, context):
-                await update.message.reply_text("❌ Admin access required.")
+                await self._reply(update, "❌ Admin access required.")
                 return
 
             chat_id = update.effective_chat.id
             session_obj = await self.db_manager.get_last_concluded_session_obj(chat_id)
             if not session_obj:
-                await update.message.reply_text("⚠️ No concluded session to identify defaulters.")
+                await self._reply(update, "⚠️ No concluded session to identify defaulters.")
                 return
 
             session_id = session_obj.id
@@ -509,7 +509,7 @@ After payment, you'll be automatically unbanned and receive a group invite link.
             defaulters = set(droppers) - done_ids
 
             if not defaulters:
-                await update.message.reply_text("✅ No defaulters found in the last concluded session.")
+                await self._reply(update, "✅ No defaulters found in the last concluded session.")
                 return
 
             warned = 0
@@ -528,20 +528,20 @@ After payment, you'll be automatically unbanned and receive a group invite link.
                 except Exception:
                     continue
 
-            await update.message.reply_text(f"✅ Warned {warned} defaulter(s).")
+            await self._reply(update, f"✅ Warned {warned} defaulter(s).")
         except Exception as e:
             logger.error(f"Error in warndefaulters_cmd: {e}")
-            await update.message.reply_text("❌ Error processing warndefaulters command.")
+            await self._reply(update, "❌ Error processing warndefaulters command.")
 
     async def unmute_user(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /unmute command to lift restrictions immediately."""
         try:
             if not await self._is_admin(update, context):
-                await update.message.reply_text("❌ Admin access required.")
+                await self._reply(update, "❌ Admin access required.")
                 return
 
             if len(context.args) < 1:
-                await update.message.reply_text("Usage: `/unmute @username`")
+                await self._reply(update, "Usage: `/unmute @username`")
                 return
 
             username = context.args[0].replace('@', '')
@@ -550,7 +550,7 @@ After payment, you'll be automatically unbanned and receive a group invite link.
 
             user_data = await self.db_manager.find_user_by_username(chat_id, username)
             if not user_data:
-                await update.message.reply_text(f"❌ User @{username} not found.")
+                await self._reply(update, f"❌ User @{username} not found.")
                 return
 
             user_id = user_data['user_id']
@@ -558,13 +558,13 @@ After payment, you'll be automatically unbanned and receive a group invite link.
             success = await self._execute_unmute(chat_id, user_id, admin_id, context)
 
             if success:
-                await update.message.reply_text(f"✅ User @{username} has been unmuted.")
+                await self._reply(update, f"✅ User @{username} has been unmuted.")
             else:
-                await update.message.reply_text("❌ Failed to unmute user.")
+                await self._reply(update, "❌ Failed to unmute user.")
 
         except Exception as e:
             logger.error(f"Error in unmute_user: {e}")
-            await update.message.reply_text("❌ Error processing unmute command.")
+            await self._reply(update, "❌ Error processing unmute command.")
 
     async def _execute_mute(self, chat_id: int, user_id: int, admin_id: int, duration_days: int, context: ContextTypes.DEFAULT_TYPE) -> bool:
         """Apply mute (restrict sending messages) for the specified number of days."""
@@ -645,11 +645,11 @@ After payment, you'll be automatically unbanned and receive a group invite link.
         """Admin command: restrict defaulters (mute) for N days based on last concluded session."""
         try:
             if not await self._is_admin(update, context):
-                await update.message.reply_text("❌ Admin access required.")
+                await self._reply(update, "❌ Admin access required.")
                 return
 
             if not context.args:
-                await update.message.reply_text("Usage: /mutedefaulters <days> (e.g., 7 or 7d)")
+                await self._reply(update, "Usage: /mutedefaulters <days> (e.g., 7 or 7d)")
                 return
 
             raw = str(context.args[0]).strip().lower()
@@ -661,7 +661,7 @@ After payment, you'll be automatically unbanned and receive a group invite link.
                 if days <= 0 or days > 365:
                     raise ValueError()
             except Exception:
-                await update.message.reply_text("❌ Invalid duration. Use days (1-365), e.g. `7` or `7d`.")
+                await self._reply(update, "❌ Invalid duration. Use days (1-365), e.g. `7` or `7d`.")
                 return
 
             chat = update.effective_chat
@@ -670,7 +670,7 @@ After payment, you'll be automatically unbanned and receive a group invite link.
             # Get last concluded session
             session_obj = await self.db_manager.get_last_concluded_session_obj(chat_id)
             if not session_obj:
-                await update.message.reply_text("⚠️ No concluded session to identify defaulters.")
+                await self._reply(update, "⚠️ No concluded session to identify defaulters.")
                 return
 
             session_id = session_obj.id
@@ -682,7 +682,7 @@ After payment, you'll be automatically unbanned and receive a group invite link.
             defaulters = droppers_ids - done_ids
 
             if not defaulters:
-                await update.message.reply_text("✅ No defaulters found in the last concluded session.")
+                await self._reply(update, "✅ No defaulters found in the last concluded session.")
                 return
 
             restricted_count = 0
@@ -725,17 +725,17 @@ After payment, you'll be automatically unbanned and receive a group invite link.
             if failed_count:
                 msg += f" ⚠️ Failed to restrict {failed_count} (likely left or bot lacks permission)."
 
-            await update.message.reply_text(msg)
+            await self._reply(update, msg)
 
         except Exception as e:
             logger.error(f"Error in mutedefaulters_cmd: {e}")
-            await update.message.reply_text("❌ Error processing mutedefaulters command.")
+            await self._reply(update, "❌ Error processing mutedefaulters command.")
 
     async def bandefaulters_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Admin command: ban/kick defaulters permanently (or use days for temp bans)."""
         try:
             if not await self._is_admin(update, context):
-                await update.message.reply_text("❌ Admin access required.")
+                await self._reply(update, "❌ Admin access required.")
                 return
 
             # Optional days arg: if provided and integer, perform temp ban for N days
@@ -750,17 +750,17 @@ After payment, you'll be automatically unbanned and receive a group invite link.
                     if 1 <= days <= 365:
                         duration_days = days
                     else:
-                        await update.message.reply_text("❌ Invalid duration. Use days (1-365) or omit for permanent ban.")
+                        await self._reply(update, "❌ Invalid duration. Use days (1-365) or omit for permanent ban.")
                         return
                 except Exception:
-                    await update.message.reply_text("❌ Invalid duration format. Use days (1-365), e.g. `7` or `7d`, or omit for permanent ban.")
+                    await self._reply(update, "❌ Invalid duration format. Use days (1-365), e.g. `7` or `7d`, or omit for permanent ban.")
                     return
             chat = update.effective_chat
             chat_id = chat.id
 
             session_obj = await self.db_manager.get_last_concluded_session_obj(chat_id)
             if not session_obj:
-                await update.message.reply_text("⚠️ No concluded session to identify defaulters.")
+                await self._reply(update, "⚠️ No concluded session to identify defaulters.")
                 return
 
             session_id = session_obj.id
@@ -772,7 +772,7 @@ After payment, you'll be automatically unbanned and receive a group invite link.
             defaulters = droppers_ids - done_ids
 
             if not defaulters:
-                await update.message.reply_text("✅ No defaulters found in the last concluded session.")
+                await self._reply(update, "✅ No defaulters found in the last concluded session.")
                 return
 
             kicked_count = 0

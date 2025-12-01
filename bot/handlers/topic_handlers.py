@@ -266,7 +266,7 @@ class TopicHandlers:
             
         except Exception as e:
             logger.error(f"Error in set_signout_topic: {e}")
-            await update.message.reply_text("❌ Error setting signout topic.")
+            await self._reply(update, "❌ Error setting signout topic.")
     
     async def remove_topic_mode(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /removetopicmode command."""
@@ -275,7 +275,7 @@ class TopicHandlers:
                 return
             
             if len(context.args) < 1:
-                await update.message.reply_text(
+                await self._reply(update,
                     "**Usage:** `/removetopicmode <topic_id>`\n\n"
                     "Resets topic to default session mode.\n\n"
                     "**Example:** `/removetopicmode 123`",
@@ -286,7 +286,7 @@ class TopicHandlers:
             try:
                 topic_id = int(context.args[0])
             except ValueError:
-                await update.message.reply_text("❌ Invalid topic ID. Must be a number.")
+                await self._reply(update, "❌ Invalid topic ID. Must be a number.")
                 return
             
             chat_id = update.effective_chat.id
@@ -294,13 +294,13 @@ class TopicHandlers:
             # Check if topic exists
             topic = await self.topic_service.get_topic(topic_id, chat_id)
             if not topic:
-                await update.message.reply_text(f"❌ Topic {topic_id} not found in this group.")
+                await self._reply(update, f"❌ Topic {topic_id} not found in this group.")
                 return
             
             # Reset to session mode
             await self.topic_service.set_topic_mode(topic_id, chat_id, MODE_SESSION)
             
-            await update.message.reply_text(
+            await self._reply(update,
                 f"✅ **Topic {topic_id} reset to Session Mode**\n\n"
                 "Users can now drop links during active sessions.",
                 parse_mode='Markdown'
@@ -308,4 +308,4 @@ class TopicHandlers:
             
         except Exception as e:
             logger.error(f"Error in remove_topic_mode: {e}")
-            await update.message.reply_text("❌ Error removing topic mode.")
+            await self._reply(update, "❌ Error removing topic mode.")

@@ -22,6 +22,12 @@ class PaymentConfigHandlers:
     def __init__(self, db_file: str):
         self.config_manager = PaymentConfigManager(db_file)
     
+    async def _reply(self, update: Update, text: str, **kwargs) -> None:
+        msg = update.effective_message
+        if not msg:
+            return
+        await msg.reply_text(text, **kwargs)
+    
     async def setup_payment_gateway(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
         """Start payment gateway setup conversation."""
         try:
@@ -52,7 +58,7 @@ Sign up links (copy your API key from dashboard):
 Note: In many cases, KYC may not be required to obtain an API key.
             """
             
-            await update.message.reply_text(
+            await self._reply(update,
                 message,
                 reply_markup=reply_markup,
                 parse_mode='Markdown'
@@ -62,7 +68,7 @@ Note: In many cases, KYC may not be required to obtain an API key.
         
         except Exception as e:
             logger.error(f"Error in setup_payment_gateway: {e}")
-            await update.message.reply_text("❌ Error starting gateway setup.")
+            await self._reply(update, "❌ Error starting gateway setup.")
             return ConversationHandler.END
     
     async def gateway_selected(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
@@ -100,17 +106,18 @@ Note: In many cases, KYC may not be required to obtain an API key.
     
     async def cryptomus_api_key(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
         """Handle Cryptomus API key input."""
-        api_key = update.message.text.strip()
+        msg = update.effective_message
+        api_key = (msg.text or '').strip() if msg else ''
         
         if not api_key or len(api_key) < 10:
-            await update.message.reply_text(
+            await self._reply(update,
                 "❌ Invalid API key. Please enter a valid Cryptomus API key:"
             )
             return CRYPTOMUS_API_KEY
         
         context.user_data['cryptomus_api_key'] = api_key
         
-        await update.message.reply_text(
+        await self._reply(update,
             "✅ API Key saved.\n\n"
             "Now please enter your **Cryptomus Merchant ID**:",
             parse_mode='Markdown'
@@ -120,10 +127,11 @@ Note: In many cases, KYC may not be required to obtain an API key.
     
     async def cryptomus_merchant_id(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
         """Handle Cryptomus merchant ID input."""
-        merchant_id = update.message.text.strip()
+        msg = update.effective_message
+        merchant_id = (msg.text or '').strip() if msg else ''
         
         if not merchant_id:
-            await update.message.reply_text(
+            await self._reply(update,
                 "❌ Invalid Merchant ID. Please enter a valid Cryptomus Merchant ID:"
             )
             return CRYPTOMUS_MERCHANT_ID
@@ -136,7 +144,7 @@ Note: In many cases, KYC may not be required to obtain an API key.
         ]
         reply_markup = InlineKeyboardMarkup(keyboard)
         
-        await update.message.reply_text(
+        await self._reply(update,
             "✅ Merchant ID saved.\n\n"
             "**Select mode:**\n"
             "• Test Mode - For testing (no real transactions)\n"
@@ -212,17 +220,18 @@ Note: In many cases, KYC may not be required to obtain an API key.
     
     async def heleket_api_key(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
         """Handle Heleket API key input."""
-        api_key = update.message.text.strip()
+        msg = update.effective_message
+        api_key = (msg.text or '').strip() if msg else ''
         
         if not api_key or len(api_key) < 10:
-            await update.message.reply_text(
+            await self._reply(update,
                 "❌ Invalid API key. Please enter a valid Heleket API key:"
             )
             return HELEKET_API_KEY
         
         context.user_data['heleket_api_key'] = api_key
         
-        await update.message.reply_text(
+        await self._reply(update,
             "✅ API Key saved.\n\n"
             "Now please enter your **Heleket Shop ID**:",
             parse_mode='Markdown'
@@ -232,10 +241,11 @@ Note: In many cases, KYC may not be required to obtain an API key.
     
     async def heleket_shop_id(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
         """Handle Heleket shop ID input."""
-        shop_id = update.message.text.strip()
+        msg = update.effective_message
+        shop_id = (msg.text or '').strip() if msg else ''
         
         if not shop_id:
-            await update.message.reply_text(
+            await self._reply(update,
                 "❌ Invalid Shop ID. Please enter a valid Heleket Shop ID:"
             )
             return HELEKET_SHOP_ID
@@ -248,7 +258,7 @@ Note: In many cases, KYC may not be required to obtain an API key.
         ]
         reply_markup = InlineKeyboardMarkup(keyboard)
         
-        await update.message.reply_text(
+        await self._reply(update,
             "✅ Shop ID saved.\n\n"
             "**Select mode:**\n"
             "• Test Mode - For testing (no real transactions)\n"
@@ -324,7 +334,7 @@ Note: In many cases, KYC may not be required to obtain an API key.
     
     async def cancel_setup(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
         """Cancel the setup conversation."""
-        await update.message.reply_text("❌ Gateway setup cancelled.")
+        await self._reply(update, "❌ Gateway setup cancelled.")
         context.user_data.clear()
         return ConversationHandler.END
     
@@ -337,7 +347,7 @@ Note: In many cases, KYC may not be required to obtain an API key.
             configs = await self.config_manager.get_all_gateway_configs()
             
             if not configs:
-                await update.message.reply_text(
+                await self._reply(update,
                     "❌ No payment gateways configured yet.\n\n"
                     "Use `/setupgateway` to configure a payment gateway.",
                     parse_mode='Markdown'
@@ -376,11 +386,11 @@ Note: In many cases, KYC may not be required to obtain an API key.
             message += "• `/togglegateway <name>` - Enable/disable gateway\n"
             message += "• `/deletegateway <name>` - Remove gateway config"
             
-            await update.message.reply_text(message, parse_mode='Markdown')
+            await self._reply(update, message, parse_mode='Markdown')
         
         except Exception as e:
             logger.error(f"Error in view_gateways: {e}")
-            await update.message.reply_text("❌ Error viewing gateways.")
+            await self._reply(update, "❌ Error viewing gateways.")
     
     async def toggle_gateway(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Toggle gateway enabled/disabled status."""
@@ -389,7 +399,7 @@ Note: In many cases, KYC may not be required to obtain an API key.
                 return
             
             if len(context.args) < 1:
-                await update.message.reply_text(
+                await self._reply(update,
                     "Usage: `/togglegateway <gateway_name>`\n\n"
                     "Example: `/togglegateway cryptomus`",
                     parse_mode='Markdown'
@@ -399,7 +409,7 @@ Note: In many cases, KYC may not be required to obtain an API key.
             gateway_name = context.args[0].lower()
             
             if gateway_name not in ['cryptomus', 'heleket']:
-                await update.message.reply_text(
+                await self._reply(update,
                     "❌ Invalid gateway name. Use 'cryptomus' or 'heleket'."
                 )
                 return
@@ -407,7 +417,7 @@ Note: In many cases, KYC may not be required to obtain an API key.
             config = await self.config_manager.get_gateway_config(gateway_name)
             
             if not config:
-                await update.message.reply_text(
+                await self._reply(update,
                     f"❌ Gateway '{gateway_name}' is not configured yet.\n\n"
                     f"Use `/setupgateway` to configure it first.",
                     parse_mode='Markdown'
@@ -420,18 +430,18 @@ Note: In many cases, KYC may not be required to obtain an API key.
             
             if success:
                 status_text = "enabled" if new_status else "disabled"
-                await update.message.reply_text(
+                await self._reply(update,
                     f"✅ Gateway **{gateway_name}** has been {status_text}.",
                     parse_mode='Markdown'
                 )
             else:
-                await update.message.reply_text(
+                await self._reply(update,
                     "❌ Failed to toggle gateway status."
                 )
         
         except Exception as e:
             logger.error(f"Error in toggle_gateway: {e}")
-            await update.message.reply_text("❌ Error toggling gateway.")
+            await self._reply(update, "❌ Error toggling gateway.")
     
     async def delete_gateway(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Delete gateway configuration."""
@@ -440,7 +450,7 @@ Note: In many cases, KYC may not be required to obtain an API key.
                 return
             
             if len(context.args) < 1:
-                await update.message.reply_text(
+                await self._reply(update,
                     "Usage: `/deletegateway <gateway_name>`\n\n"
                     "Example: `/deletegateway cryptomus`\n\n"
                     "⚠️ This will permanently remove the gateway configuration!",
@@ -451,7 +461,7 @@ Note: In many cases, KYC may not be required to obtain an API key.
             gateway_name = context.args[0].lower()
             
             if gateway_name not in ['cryptomus', 'heleket']:
-                await update.message.reply_text(
+                await self._reply(update,
                     "❌ Invalid gateway name. Use 'cryptomus' or 'heleket'."
                 )
                 return
@@ -459,7 +469,7 @@ Note: In many cases, KYC may not be required to obtain an API key.
             config = await self.config_manager.get_gateway_config(gateway_name)
             
             if not config:
-                await update.message.reply_text(
+                await self._reply(update,
                     f"❌ Gateway '{gateway_name}' is not configured."
                 )
                 return
@@ -467,15 +477,15 @@ Note: In many cases, KYC may not be required to obtain an API key.
             success = await self.config_manager.delete_gateway_config(gateway_name)
             
             if success:
-                await update.message.reply_text(
+                await self._reply(update,
                     f"✅ Gateway **{gateway_name}** configuration has been deleted.",
                     parse_mode='Markdown'
                 )
             else:
-                await update.message.reply_text(
+                await self._reply(update,
                     "❌ Failed to delete gateway configuration."
                 )
         
         except Exception as e:
             logger.error(f"Error in delete_gateway: {e}")
-            await update.message.reply_text("❌ Error deleting gateway.")      
+            await self._reply(update, "❌ Error deleting gateway.")      
