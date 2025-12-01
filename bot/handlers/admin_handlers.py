@@ -1010,7 +1010,26 @@ class AdminHandlers:
                 await self._reply(update, "⚠️ No session found to clear.")
                 return
 
-            # Delete drops and signouts for the session
+            # Delete messages in chat for this session
+            try:
+                drops = await self.db_manager.get_drops_by_session(session_id, chat_id)
+                for d in drops:
+                    mid = d.get("message_id")
+                    bmid = d.get("bot_message_id")
+                    if mid:
+                        try:
+                            await context.bot.delete_message(chat_id=chat_id, message_id=int(mid))
+                        except Exception as e:
+                            logger.error(f"Failed to delete original message {mid} in chat {chat_id}: {e}")
+                    if bmid:
+                        try:
+                            await context.bot.delete_message(chat_id=chat_id, message_id=int(bmid))
+                        except Exception as e:
+                            logger.error(f"Failed to delete bot message {bmid} in chat {chat_id}: {e}")
+            except Exception as e:
+                logger.error(f"Error while deleting session messages: {e}")
+
+            # Delete drops and signouts for the session in database
             await self.db_manager.delete_drops_by_session(session_id, chat_id)
             await self.db_manager.delete_signouts_by_session(session_id, chat_id)
 
