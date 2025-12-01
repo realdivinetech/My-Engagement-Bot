@@ -906,16 +906,16 @@ class MessageHandlers:
                             pass
                         try:
                             await safe_send_dm(
-                            context.bot,
-                            user_id,
-                            "❌ Your Telegram username is already associated with another account in this bot.",
-                            group_id=chat_id,
-                            mention_username=(
-                                f"@{message.from_user.username}"
-                                if message.from_user.username
-                                else None
-                            ),
-                        )
+                                context.bot,
+                                user_id,
+                                "❌ Your Telegram username is already associated with another account in this bot.",
+                                group_id=chat_id,
+                                mention_username=(
+                                    f"@{message.from_user.username}"
+                                    if message.from_user.username
+                                    else None
+                                ),
+                            )
                         except Exception:
                             logger.exception("Failed to send DM for username conflict")
                         try:

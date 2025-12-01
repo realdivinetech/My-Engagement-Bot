@@ -86,4 +86,4 @@ issuesandfixes.txt
 .env
 settings.json
 .flake8/
-.flake8
+flake8
