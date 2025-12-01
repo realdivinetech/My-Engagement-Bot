@@ -99,7 +99,7 @@ BAN_TYPE_PERMANENT = "permanent"
 BAN_TYPE_FINE = "fine"
 
 # Reaction emojis
-VALID_REACTIONS = ["❤️", "👍", "🔥", "💯", "⭐", "🎯"]
+VALID_REACTIONS = ["❤️", "👍", "🔥", "💯", "⭐", "👀"]
 
 # Rate limiting
 MAX_MESSAGES_PER_MINUTE = 20
@@ -112,10 +112,10 @@ DB_TIMEOUT = 30
 
 # Twitter URL patterns for link detection
 TWITTER_URL_PATTERNS = [
-    r"https?://(?:www\.)?twitter\.com/[a-zA-Z0-9_]+/status/\d+",
-    r"https?://(?:www\.)?x\.com/[a-zA-Z0-9_]+/status/\d+",
-    r"https?://(?:www\.)?twitter\.com/[a-zA-Z0-9_]+",
-    r"https?://(?:www\.)?x\.com/[a-zA-Z0-9_]+",
+    r"(?:https?://(?:www\.)?)?twitter\.com/[a-zA-Z0-9_]+/status/\d+",
+    r"(?:https?://(?:www\.)?)?x\.com/[a-zA-Z0-9_]+/status/\d+",
+    r"(?:https?://(?:www\.)?)?twitter\.com/[a-zA-Z0-9_]+",
+    r"(?:https?://(?:www\.)?)?x\.com/[a-zA-Z0-9_]+",
 ]
 
 # Signout patterns for session signout detection

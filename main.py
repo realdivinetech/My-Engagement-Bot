@@ -230,7 +230,7 @@ class EngagementBot:
             # General callback handler (fallback)
             self.application.add_handler(CallbackQueryHandler(self.handlers['callback'].handle_callback))
             # Text message handler
-            self.application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, self.handlers['message'].handle_message))
+            self.application.add_handler(MessageHandler(filters.ALL & ~filters.COMMAND, self.handlers['message'].handle_message))
 
             # Bot lifecycle: added to group
             from telegram.ext import ChatMemberHandler
