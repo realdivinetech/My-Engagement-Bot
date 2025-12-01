@@ -34,6 +34,12 @@ class SessionHandlers:
         self.admin_ids = admin_ids
         # Reminder tasks keyed by chat_id
         self._reminder_tasks = {}
+
+    async def _reply(self, update: Update, text: str, **kwargs) -> None:
+        msg = update.effective_message
+        if not msg:
+            return
+        await msg.reply_text(text, **kwargs)
     
     def is_admin(self, user_id: int) -> bool:
         """Check if user is admin."""
@@ -51,27 +57,30 @@ class SessionHandlers:
             return
         
         if chat.type not in ['group', 'supergroup']:
-            return await update.message.reply_text("❌ This command must be used in a group.")
+            return await self._reply(update, "❌ This command must be used in a group.")
         
         # Check if group is approved
         if not await self.db.is_group_approved(chat.id):
-            return await update.message.reply_text(
+            return await self._reply(
+                update,
                 "⚠️ This group is not authorized. Use /approvegroup to register it."
             )
         
         # Detect topic
-        thread_id = getattr(update.message, "message_thread_id", None)
+        msg = update.effective_message
+        thread_id = getattr(msg, "message_thread_id", None) if msg else None
         
         # Check if session already active
         if await self.session_service.is_session_active(chat.id, thread_id):
-            return await update.message.reply_text("⚠️ A session is already active.")
+            return await self._reply(update, "⚠️ A session is already active.")
         
         # Start session
         session_id = await self.session_service.start_session(
             chat.id, chat.title, thread_id
         )
         
-        await update.message.reply_text(
+        await self._reply(
+            update,
             f"✅ Session {session_id} started! Drop your X links now."
         )
         
@@ -90,15 +99,16 @@ class SessionHandlers:
             return
         
         if chat.type not in ['group', 'supergroup']:
-            return await update.message.reply_text("❌ This command must be used in a group.")
+            return await self._reply(update, "❌ This command must be used in a group.")
         
-        thread_id = getattr(update.message, "message_thread_id", None)
+        msg = update.effective_message
+        thread_id = getattr(msg, "message_thread_id", None) if msg else None
         
         # Get active session (may be SessionModel, dict, or id)
         session = await self.session_service.get_active_session(chat.id, thread_id)
 
         if not session:
-            return await update.message.reply_text("⚠️ No active session to end.")
+            return await self._reply(update, "⚠️ No active session to end.")
 
         if hasattr(session, 'id'):
             sid = session.id
@@ -108,11 +118,12 @@ class SessionHandlers:
             try:
                 sid = int(session)
             except Exception:
-                return await update.message.reply_text("❌ Unable to determine session id.")
+                return await self._reply(update, "❌ Unable to determine session id.")
 
         await self.session_service.end_session(sid, chat.id)
         await self.db.set_session_signout_active(sid, chat.id, True)
-        await update.message.reply_text(
+        await self._reply(
+            update,
             "📢 Session ended. Signout period started! Say 'done' to sign out and earn +10 rep."
         )
         
@@ -131,18 +142,18 @@ class SessionHandlers:
     async def get_defaulters(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /defaulters command - placeholder implementation."""
         try:
-            await update.message.reply_text("⚠️ Defaulters report is not available right now.")
+            await self._reply(update, "⚠️ Defaulters report is not available right now.")
         except Exception as e:
             logger.error(f"Error in get_defaulters: {e}")
-            await update.message.reply_text("❌ Error retrieving defaulters.")
+            await self._reply(update, "❌ Error retrieving defaulters.")
 
     async def get_session_stats(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /sessionstats command - placeholder implementation."""
         try:
-            await update.message.reply_text("📊 Session statistics are not available right now.")
+            await self._reply(update, "📊 Session statistics are not available right now.")
         except Exception as e:
             logger.error(f"Error in get_session_stats: {e}")
-            await update.message.reply_text("❌ Error retrieving session statistics.")
+            await self._reply(update, "❌ Error retrieving session statistics.")
 
     async def cmd_signout(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Admin command to start signout period for the active session (group or topic)."""
@@ -153,12 +164,13 @@ class SessionHandlers:
             return
 
         if chat.type not in ['group', 'supergroup']:
-            return await update.message.reply_text("❌ This command must be used in a group.")
+            return await self._reply(update, "❌ This command must be used in a group.")
 
-        thread_id = getattr(update.message, "message_thread_id", None)
+        msg = update.effective_message
+        thread_id = getattr(msg, "message_thread_id", None) if msg else None
         session, stype = await self.session_service.get_relevant_session(chat.id, thread_id)
         if not session:
-            return await update.message.reply_text("⚠️ No session available to start signout for.")
+            return await self._reply(update, "⚠️ No session available to start signout for.")
 
         # Resolve session id from SessionModel, dict, or int
         if hasattr(session, 'id'):
@@ -169,7 +181,7 @@ class SessionHandlers:
             try:
                 session_id = int(session)
             except Exception:
-                return await update.message.reply_text("❌ Unable to determine session id.")
+                return await self._reply(update, "❌ Unable to determine session id.")
 
         await self.db.set_session_signout_active(session_id, chat.id, True)
 
@@ -178,7 +190,7 @@ class SessionHandlers:
             task = asyncio.create_task(self._reminder_loop(chat.id, session_id, context.bot))
             self._reminder_tasks[chat.id] = task
 
-        await update.message.reply_text("⏳ Signout period started. Users may now sign out in the designated signout topic.")
+        await self._reply(update, "⏳ Signout period started. Users may now sign out in the designated signout topic.")
 
     async def cmd_stopsignout(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Admin command to stop signout period for the active session."""
@@ -186,14 +198,14 @@ class SessionHandlers:
         chat = update.effective_chat
 
         if not self.is_admin(user.id):
-            return await update.message.reply_text("❌ Only admins can stop signout.")
+            return await self._reply(update, "❌ Only admins can stop signout.")
 
         if chat.type not in ['group', 'supergroup']:
-            return await update.message.reply_text("❌ This command must be used in a group.")
+            return await self._reply(update, "❌ This command must be used in a group.")
 
         session = await self.db.get_signout_active_session_obj(chat.id)
         if not session:
-            return await update.message.reply_text("⚠️ No signout period is active.")
+            return await self._reply(update, "⚠️ No signout period is active.")
 
         if hasattr(session, 'id'):
             session_id = session.id
@@ -203,7 +215,7 @@ class SessionHandlers:
             try:
                 session_id = int(session)
             except Exception:
-                return await update.message.reply_text("❌ Unable to determine session id.")
+                return await self._reply(update, "❌ Unable to determine session id.")
 
         await self.db.set_session_signout_active(session_id, chat.id, False)
 
@@ -212,7 +224,7 @@ class SessionHandlers:
         if task and not task.done():
             task.cancel()
 
-        await update.message.reply_text("✅ Signout period stopped.")
+        await self._reply(update, "✅ Signout period stopped.")
 
     async def _reminder_loop(self, chat_id: int, session_id: int, bot) -> None:
         """Background loop that sends reminder DMs to defaulters while signout is active.

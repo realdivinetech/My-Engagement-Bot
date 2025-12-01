@@ -16,7 +16,7 @@ REACTION_30_MODE = MODE_LINKS_30
 # Available topic modes
 TOPIC_MODES = {
     "session": "Session Mode - Users drop links during active sessions",
-    "links": "Links Mode - Users must get specified reactions to drop links"
+    "links": "Links Mode - Users must get specified reactions to drop links",
 }
 
 # Admin commands help text
@@ -34,7 +34,7 @@ ADMIN_COMMANDS = {
     "/setupgateway": "Setup payment gateway",
     "/viewgateways": "View configured payment gateways",
     "/togglegateway": "Enable/disable payment gateway",
-    "/deletegateway": "Delete payment gateway configuration"
+    "/deletegateway": "Delete payment gateway configuration",
 }
 
 # Default values
@@ -77,7 +77,7 @@ REPUTATION_VALUES = {
     REP_CONFLICT: -5,
     REP_WARNING: -30,
     REP_GLOBAL_BAN: -50,
-    REP_NO_SIGNOUT: -10
+    REP_NO_SIGNOUT: -10,
 }
 
 # Ban reasons
@@ -87,14 +87,11 @@ BAN_REASONS = {
     "multiple_accounts": "Using multiple accounts",
     "harassment": "Harassing other users",
     "inappropriate_content": "Sharing inappropriate content",
-    "violation": "General rule violation"
+    "violation": "General rule violation",
 }
 
 # Payment gateways
-PAYMENT_GATEWAYS = {
-    "cryptomus": "Cryptomus",
-    "heleket": "Heleket"
-}
+PAYMENT_GATEWAYS = {"cryptomus": "Cryptomus", "heleket": "Heleket"}
 
 # Ban types
 BAN_TYPE_TEMPORARY = "temporary"
@@ -115,22 +112,15 @@ DB_TIMEOUT = 30
 
 # Twitter URL patterns for link detection
 TWITTER_URL_PATTERNS = [
-    r'https?://(?:www\.)?twitter\.com/[a-zA-Z0-9_]+/status/\d+',
-    r'https?://(?:www\.)?x\.com/[a-zA-Z0-9_]+/status/\d+',
-    r'https?://(?:www\.)?twitter\.com/[a-zA-Z0-9_]+',
-    r'https?://(?:www\.)?x\.com/[a-zA-Z0-9_]+'
+    r"https?://(?:www\.)?twitter\.com/[a-zA-Z0-9_]+/status/\d+",
+    r"https?://(?:www\.)?x\.com/[a-zA-Z0-9_]+/status/\d+",
+    r"https?://(?:www\.)?twitter\.com/[a-zA-Z0-9_]+",
+    r"https?://(?:www\.)?x\.com/[a-zA-Z0-9_]+",
 ]
 
 # Signout patterns for session signout detection
 # Use lowercase canonical patterns; handlers typically normalize input with `text.lower()`
-SIGNOUT_PATTERNS = [
-    "done",
-    "signout",
-    "sign out",
-    "finished",
-    "complete",
-    "exit"
-]
+SIGNOUT_PATTERNS = ["done", "signout", "sign out", "finished", "complete", "exit"]
 
 # Logging defaults (overridden by config.py if present)
 LOG_FORMAT = "%(asctime)s - %(name)s - %(levelname)s - %(message)s"

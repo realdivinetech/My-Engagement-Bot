@@ -205,7 +205,8 @@ class PaymentHandlers:
                 [InlineKeyboardButton("🔍 Pending", callback_data="pay:pending")]
             ]
 
-            await update.message.reply_text(
+            await self._reply(
+                update,
                 "💰 <b>Buy Drop Permission</b>\n\n" 
                 "Get one authorized drop without engagement requirement.\n\n"
                 "Select a payment method:",
@@ -214,13 +215,13 @@ class PaymentHandlers:
             )
         except Exception as e:
             logger.error(f"Error in buy_drop_permission: {e}")
-            await update.message.reply_text("❌ Error opening payment options.")
+            await self._reply(update, "❌ Error opening payment options.")
 
     async def check_payment_status(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /checkpayment <payment_id_or_invoice> - check payment status."""
         try:
             if not context.args or len(context.args) == 0:
-                await update.message.reply_text("Usage: /checkpayment <payment_id_or_invoice>")
+                await self._reply(update, "Usage: /checkpayment <payment_id_or_invoice>")
                 return
 
             identifier = context.args[0]
@@ -229,11 +230,12 @@ class PaymentHandlers:
             if result:
                 status = result.get('status', 'unknown')
                 invoice_id = result.get('invoice_id', identifier)
-                await update.message.reply_text(
+                await self._reply(
+                    update,
                     f"✅ Payment Status\n\nInvoice: {invoice_id}\nStatus: {status}"
                 )
             else:
-                await update.message.reply_text("❌ Could not determine payment status.")
+                await self._reply(update, "❌ Could not determine payment status.")
         except Exception as e:
             logger.error(f"Error in check_payment_status command: {e}")
-            await update.message.reply_text("❌ Error checking payment status.")
+            await self._reply(update, "❌ Error checking payment status.")

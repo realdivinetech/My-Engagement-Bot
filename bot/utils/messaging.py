@@ -5,10 +5,15 @@ from telegram.error import TelegramError, Forbidden
 
 logger = logging.getLogger(__name__)
 
-async def safe_send_dm(bot: Bot, user_id: int, text: str,
-                       group_id: Optional[int] = None,
-                       mention_username: Optional[str] = None,
-                       parse_mode: Optional[str] = None) -> bool:
+
+async def safe_send_dm(
+    bot: Bot,
+    user_id: int,
+    text: str,
+    group_id: Optional[int] = None,
+    mention_username: Optional[str] = None,
+    parse_mode: Optional[str] = None,
+) -> bool:
     """
     Safely attempt to DM a user. If DM fails (user blocked the bot or never started),
     optionally fall back to posting a notice in the group mentioning the user.
@@ -43,4 +48,3 @@ async def safe_send_dm(bot: Bot, user_id: int, text: str,
     except Exception as e:
         logger.error(f"Unexpected DM error to {user_id}: {e}")
         return False
-

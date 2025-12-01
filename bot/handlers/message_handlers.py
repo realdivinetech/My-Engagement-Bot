@@ -35,7 +35,7 @@ class MessageHandlers:
     async def handle_message(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Main message handler - routes messages based on context."""
         try:
-            message = update.message
+            message = update.effective_message
             if not message or not message.text:
                 return
             
@@ -63,7 +63,9 @@ class MessageHandlers:
     async def _handle_topic_message(self, update: Update, context: ContextTypes.DEFAULT_TYPE, topic_id: int) -> None:
         """Handle messages in topics."""
         try:
-            message = update.message
+            message = update.effective_message
+            if not message:
+                return
             chat_id = message.chat_id
             
             # Get topic configuration
@@ -93,7 +95,9 @@ class MessageHandlers:
     async def _handle_group_message(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle messages in main group."""
         try:
-            message = update.message
+            message = update.effective_message
+            if not message:
+                return
             chat_id = message.chat_id
             
             # Get group configuration
@@ -114,7 +118,9 @@ class MessageHandlers:
     async def _handle_session_topic_message(self, update: Update, context: ContextTypes.DEFAULT_TYPE, topic_id: int, topic_info: Dict) -> None:
         """Handle messages in session mode topics."""
         try:
-            message = update.message
+            message = update.effective_message
+            if not message:
+                return
             chat_id = message.chat_id
             user_id = message.from_user.id
             text = message.text.strip()
@@ -163,7 +169,9 @@ class MessageHandlers:
     async def _handle_reaction_topic_message(self, update: Update, context: ContextTypes.DEFAULT_TYPE, topic_id: int, topic_info: Dict) -> None:
         """Handle messages in reaction mode topics."""
         try:
-            message = update.message
+            message = update.effective_message
+            if not message:
+                return
             chat_id = message.chat_id
             user_id = message.from_user.id
             text = message.text.strip()
@@ -219,7 +227,9 @@ class MessageHandlers:
     async def _handle_paid_topic_message(self, update: Update, context: ContextTypes.DEFAULT_TYPE, topic_id: int, topic_info: Dict) -> None:
         """Handle messages in paid mode topics."""
         try:
-            message = update.message
+            message = update.effective_message
+            if not message:
+                return
             chat_id = message.chat_id
             user_id = message.from_user.id
             text = message.text.strip()
@@ -255,7 +265,9 @@ class MessageHandlers:
     async def _handle_session_group_message(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle messages in session mode group."""
         try:
-            message = update.message
+            message = update.effective_message
+            if not message or not message.text:
+                return
             text = message.text.strip()
             
             if validate_twitter_link(text):
@@ -295,7 +307,9 @@ class MessageHandlers:
     async def _handle_reaction_group_message(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle messages in reaction mode group."""
         try:
-            message = update.message
+            message = update.effective_message
+            if not message:
+                return
             chat_id = message.chat_id
             user_id = message.from_user.id
             text = message.text.strip()
@@ -352,7 +366,9 @@ class MessageHandlers:
     async def _handle_paid_group_message(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle messages in paid mode group."""
         try:
-            message = update.message
+            message = update.effective_message
+            if not message:
+                return
             chat_id = message.chat_id
             user_id = message.from_user.id
             text = message.text.strip()
@@ -388,7 +404,9 @@ class MessageHandlers:
     async def _process_drop(self, update: Update, context: ContextTypes.DEFAULT_TYPE, link: str, topic_id: Optional[int] = None, delete_original: bool = True, resend_structured: bool = True, session_id: Optional[int] = None, reject_tracking: bool = False, clean_tracking: bool = False, add_reaction_button: bool = False, required_reactions: Optional[int] = None) -> None:
         """Process a Twitter link drop."""
         try:
-            message = update.message
+            message = update.effective_message
+            if not message:
+                return
             chat_id = message.chat_id
             user_id = message.from_user.id
             tg_username = message.from_user.username or message.from_user.first_name
@@ -687,7 +705,9 @@ class MessageHandlers:
     async def _process_signout(self, update: Update, context: ContextTypes.DEFAULT_TYPE, topic_id: int) -> None:
         """Process a session signout."""
         try:
-            message = update.message
+            message = update.effective_message
+            if not message:
+                return
             chat_id = message.chat_id
             user_id = message.from_user.id
             

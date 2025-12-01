@@ -11,7 +11,7 @@ async def test_set_get_support_username(tmp_path):
 
     db = DatabaseManager(db_file)
     # init may be heavy; config table is created on demand
-    ok = await db.set_support_username('support_admin')
+    ok = await db.set_support_username("support_admin")
     assert ok
     val = await db.get_support_username()
-    assert val == 'support_admin'
+    assert val == "support_admin"

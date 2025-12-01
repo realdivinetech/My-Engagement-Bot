@@ -9,13 +9,14 @@ from urllib.parse import urlparse
 
 logger = logging.getLogger(__name__)
 
+
 def validate_topic_id(topic_id: str) -> bool:
     """
     Validate topic ID format.
-    
+
     Args:
         topic_id: Topic ID string
-        
+
     Returns:
         True if valid, False otherwise
     """
@@ -26,13 +27,14 @@ def validate_topic_id(topic_id: str) -> bool:
     except (ValueError, TypeError):
         return False
 
+
 def validate_amount(amount: float) -> bool:
     """
     Validate payment amount.
-    
+
     Args:
         amount: Amount to validate
-        
+
     Returns:
         True if valid, False otherwise
     """
@@ -42,13 +44,14 @@ def validate_amount(amount: float) -> bool:
     except (ValueError, TypeError):
         return False
 
+
 def validate_url(url: str) -> bool:
     """
     Validate URL format.
-    
+
     Args:
         url: URL to validate
-        
+
     Returns:
         True if valid, False otherwise
     """
@@ -58,13 +61,14 @@ def validate_url(url: str) -> bool:
     except Exception:
         return False
 
+
 def validate_telegram_username(username: str) -> bool:
     """Validate Telegram username format (5–32 chars, letters/digits/underscore)."""
     try:
         if not username:
             return False
         u = username.strip()
-        if u.startswith('@'):
+        if u.startswith("@"):
             u = u[1:]
         if len(u) < 5 or len(u) > 32:
             return False
@@ -72,27 +76,29 @@ def validate_telegram_username(username: str) -> bool:
     except Exception:
         return False
 
+
 def validate_twitter_url(url: str) -> bool:
     """
     Validate Twitter/X URL format.
-    
+
     Args:
         url: URL to validate
-        
+
     Returns:
         True if valid Twitter/X URL, False otherwise
     """
     try:
         if not validate_url(url):
             return False
-        
+
         # Check if it's a Twitter/X domain
         parsed = urlparse(url)
-        valid_domains = ['twitter.com', 'x.com', 'www.twitter.com', 'www.x.com']
-        
+        valid_domains = ["twitter.com", "x.com", "www.twitter.com", "www.x.com"]
+
         return parsed.netloc.lower() in valid_domains
     except Exception:
         return False
+
 
 def validate_username(username: str) -> bool:
     """
@@ -106,13 +112,14 @@ def validate_username(username: str) -> bool:
     """
     try:
         # Remove @ if present
-        username = username.lstrip('@')
+        username = username.lstrip("@")
 
         # Username should be 1-15 characters, alphanumeric + underscore
-        pattern = r'^[a-zA-Z0-9_]{1,15}$'
+        pattern = r"^[a-zA-Z0-9_]{1,15}$"
         return bool(re.match(pattern, username))
     except Exception:
         return False
+
 
 def validate_twitter_handle(handle: str) -> bool:
     """
@@ -126,13 +133,14 @@ def validate_twitter_handle(handle: str) -> bool:
     """
     return validate_username(handle)
 
+
 def validate_telegram_user_id(user_id: str) -> bool:
     """
     Validate Telegram user ID.
-    
+
     Args:
         user_id: User ID to validate
-        
+
     Returns:
         True if valid, False otherwise
     """
@@ -143,13 +151,14 @@ def validate_telegram_user_id(user_id: str) -> bool:
     except (ValueError, TypeError):
         return False
 
+
 def validate_chat_id(chat_id: str) -> bool:
     """
     Validate chat ID format.
-    
+
     Args:
         chat_id: Chat ID to validate
-        
+
     Returns:
         True if valid, False otherwise
     """
@@ -160,13 +169,14 @@ def validate_chat_id(chat_id: str) -> bool:
     except (ValueError, TypeError):
         return False
 
+
 def validate_reaction_count(count: str) -> bool:
     """
     Validate reaction count.
-    
+
     Args:
         count: Reaction count to validate
-        
+
     Returns:
         True if valid, False otherwise
     """
@@ -176,13 +186,14 @@ def validate_reaction_count(count: str) -> bool:
     except (ValueError, TypeError):
         return False
 
+
 def validate_session_timeout(timeout: str) -> bool:
     """
     Validate session timeout in minutes.
-    
+
     Args:
         timeout: Timeout to validate
-        
+
     Returns:
         True if valid, False otherwise
     """
@@ -192,72 +203,88 @@ def validate_session_timeout(timeout: str) -> bool:
     except (ValueError, TypeError):
         return False
 
+
 def sanitize_input(text: str, max_length: int = 1000) -> str:
     """
     Sanitize user input.
-    
+
     Args:
         text: Text to sanitize
         max_length: Maximum allowed length
-        
+
     Returns:
         Sanitized text
     """
     try:
         if not isinstance(text, str):
             return ""
-        
+
         # Remove control characters and limit length
-        sanitized = re.sub(r'[\x00-\x1f\x7f-\x9f]', '', text)
+        sanitized = re.sub(r"[\x00-\x1f\x7f-\x9f]", "", text)
         return sanitized[:max_length].strip()
     except Exception:
         return ""
 
+
 def extract_command_args(text: str, command: str) -> Optional[str]:
     """
     Extract arguments from a command message.
-    
+
     Args:
         text: Full message text
         command: Command name (without /)
-        
+
     Returns:
         Arguments string or None
     """
     try:
         # Remove the command part and return the rest
         # Escape the command to avoid regex injection and preserve case-sensitivity
-        pattern = rf'^/{re.escape(command)}\s*(.*)$'
+        pattern = rf"^/{re.escape(command)}\s*(.*)$"
         match = re.match(pattern, text.strip())
-        
+
         if match:
             args = match.group(1).strip()
             return args if args else None
-        
+
         return None
     except Exception:
         return None
 
+
 def is_valid_currency(currency: str) -> bool:
     """
     Validate currency code.
-    
+
     Args:
         currency: Currency code to validate
-        
+
     Returns:
         True if valid, False otherwise
     """
     try:
         # Common cryptocurrency and fiat currencies
         valid_currencies = {
-            'USD', 'EUR', 'GBP', 'BTC', 'ETH', 'USDT', 'USDC',
-            'LTC', 'BCH', 'XRP', 'ADA', 'DOT', 'LINK', 'BNB'
+            "USD",
+            "EUR",
+            "GBP",
+            "BTC",
+            "ETH",
+            "USDT",
+            "USDC",
+            "LTC",
+            "BCH",
+            "XRP",
+            "ADA",
+            "DOT",
+            "LINK",
+            "BNB",
         }
-        
+
         return currency.upper() in valid_currencies
     except Exception:
         return False
+
 
 def validate_payment_purpose(purpose: str) -> bool:
     """
@@ -271,12 +298,17 @@ def validate_payment_purpose(purpose: str) -> bool:
     """
     try:
         valid_purposes = {
-            'fine', 'drop_permission', 'subscription', 'premium', 'donation'
+            "fine",
+            "drop_permission",
+            "subscription",
+            "premium",
+            "donation",
         }
 
         return purpose.lower() in valid_purposes
     except Exception:
         return False
+
 
 def validate_twitter_link(link: str) -> bool:
     """
@@ -290,9 +322,11 @@ def validate_twitter_link(link: str) -> bool:
     """
     try:
         from ..utils.constants import TWITTER_URL_PATTERNS
+
         return any(re.search(pattern, link.strip()) for pattern in TWITTER_URL_PATTERNS)
     except Exception:
         return False
+
 
 def extract_twitter_handle(link: str) -> Optional[str]:
     """
@@ -311,7 +345,7 @@ def extract_twitter_handle(link: str) -> Optional[str]:
             return None
 
         # Extract handle from path
-        path_parts = parsed.path.strip('/').split('/')
+        path_parts = parsed.path.strip("/").split("/")
         if len(path_parts) >= 1:
             handle = path_parts[0]
             # Validate the handle format
@@ -322,22 +356,25 @@ def extract_twitter_handle(link: str) -> Optional[str]:
     except Exception:
         return None
 
+
 def extract_tweet_id(link: str) -> Optional[str]:
     """
     Extract tweet/status ID from a Twitter/X link.
     """
     try:
         parsed = urlparse(link.strip())
-        path_parts = parsed.path.strip('/').split('/')
+        path_parts = parsed.path.strip("/").split("/")
         for i, part in enumerate(path_parts):
-            if part.lower() == 'status' and i + 1 < len(path_parts):
-                status_id = path_parts[i+1]
+            if part.lower() == "status" and i + 1 < len(path_parts):
+                status_id = path_parts[i + 1]
                 import re
-                if re.match(r'^\d+$', status_id):
+
+                if re.match(r"^\d+$", status_id):
                     return status_id
         return None
     except Exception:
         return None
+
 
 def validate_ban_duration(duration: str) -> bool:
     """
@@ -358,7 +395,8 @@ def validate_ban_duration(duration: str) -> bool:
 
         # Check format: number + unit
         import re
-        pattern = r'^(\d+)([hmd])$'
+
+        pattern = r"^(\d+)([hmd])$"
         match = re.match(pattern, duration)
 
         if not match:
@@ -368,11 +406,13 @@ def validate_ban_duration(duration: str) -> bool:
         unit = match.group(2)
 
         # Validate ranges
-        if unit == 'h' and not (1 <= number <= 168):  # 1 hour to 1 week
+        if unit == "h" and not (1 <= number <= 168):  # 1 hour to 1 week
             return False
-        elif unit == 'm' and not (1 <= number <= 10080):  # 1 minute to 1 week
+        elif unit == "m" and not (1 <= number <= 10080):  # 1 minute to 1 week
             return False
-        elif unit == 'd' and not (1 <= number <= 366):  # 1 day to 366 days (Telegram max)
+        elif unit == "d" and not (
+            1 <= number <= 366
+        ):  # 1 day to 366 days (Telegram max)
             return False
 
         return True

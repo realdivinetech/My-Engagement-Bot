@@ -804,8 +804,8 @@ After payment, you'll be automatically unbanned and receive a group invite link.
             if failed_count:
                 msg += f" ⚠️ Failed to kick {failed_count} (possibly already left or insufficient bot rights)."
 
-            await update.message.reply_text(msg)
+            await self._reply(update, msg)
 
         except Exception as e:
             logger.error(f"Error in bandefaulters_cmd: {e}")
-            await update.message.reply_text("❌ Error processing bandefaulters command.")
+            await self._reply(update, "❌ Error processing bandefaulters command.")
