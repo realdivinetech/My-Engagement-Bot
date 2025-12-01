@@ -5,10 +5,11 @@ Formatting utilities for the engagement bot.
 import logging
 from typing import Dict, Any, List, Union
 from ..database.models import Session as SessionModel
+from ..database.db_manager import DatabaseManager
 
 logger = logging.getLogger(__name__)
 
-async def format_admin_stats(db_manager, chat_id: int) -> str:
+async def format_admin_stats(db_manager: DatabaseManager, chat_id: int) -> str:
     """
     Format admin statistics for display.
     
