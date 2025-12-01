@@ -16,20 +16,23 @@ from ..utils.messaging import safe_send_dm
 
 logger = logging.getLogger(__name__)
 
+
 class UserHandlers:
     """Handles all user-related commands and interactions."""
-    
+
     def __init__(self, db_manager: DatabaseManager):
         self.db_manager = db_manager
         self.reputation_service = ReputationService(db_manager)
-    
+
     async def _reply(self, update: Update, text: str, **kwargs) -> None:
         message = update.effective_message
         if not message:
             return
         await message.reply_text(text, **kwargs)
 
-    async def handle_start(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    async def handle_start(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
         """Handle /start command - show welcome/manual."""
         try:
             # Reuse manual handler to show starting information
@@ -38,34 +41,41 @@ class UserHandlers:
             logger.error(f"Error in handle_start: {e}")
             await self._reply(update, "Welcome! Use /manual to get started.")
 
-    async def handle_help(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    async def handle_help(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
         """Handle /help command - show help/manual."""
         try:
             await self.handle_manual(update, context)
         except Exception as e:
             logger.error(f"Error in handle_help: {e}")
             await self._reply(update, "Use /manual to see available commands and help.")
-    
-    async def handle_points(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+
+    async def handle_points(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
         """Handle /points command - show user's reputation points."""
         try:
             user_id = update.effective_user.id
             chat_id = update.effective_chat.id
-            
+
             # Get user stats
-            user_stats = await self.reputation_service.get_user_reputation(chat_id, user_id)
-            
+            user_stats = await self.reputation_service.get_user_reputation(
+                chat_id, user_id
+            )
+
             if not user_stats:
-                await self._reply(update,
+                await self._reply(
+                    update,
                     "📊 **Your Stats**\n\n"
                     "You haven't participated in any sessions yet.\n"
                     "Drop some links and engage to start earning points!",
-                    parse_mode='Markdown'
+                    parse_mode="Markdown",
                 )
                 return
-            
+
             stats_text = format_user_stats(user_stats)
-            
+
             # Show leaderboard button only to admins
             try:
                 show_leaderboard = await is_admin(user_id, chat_id, context)
@@ -74,100 +84,117 @@ class UserHandlers:
 
             buttons = []
             if show_leaderboard:
-                buttons.append(InlineKeyboardButton("🏆 Leaderboard", callback_data="user_leaderboard"))
-            buttons.append(InlineKeyboardButton("📈 History", callback_data="user_history"))
+                buttons.append(
+                    InlineKeyboardButton(
+                        "🏆 Leaderboard", callback_data="user_leaderboard"
+                    )
+                )
+            buttons.append(
+                InlineKeyboardButton("📈 History", callback_data="user_history")
+            )
 
             keyboard = [
                 buttons,
-                [InlineKeyboardButton("🔄 Refresh", callback_data="refresh_points")]
+                [InlineKeyboardButton("🔄 Refresh", callback_data="refresh_points")],
             ]
             reply_markup = InlineKeyboardMarkup(keyboard)
-            
-            await self._reply(update,
+
+            await self._reply(
+                update,
                 f"📊 **Your Stats**\n\n{stats_text}",
                 reply_markup=reply_markup,
-                parse_mode='Markdown'
+                parse_mode="Markdown",
             )
-            
+
         except Exception as e:
             logger.error(f"Error in handle_points: {e}")
             await self._reply(update, "❌ Error loading your stats.")
-    
-    async def handle_drops(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+
+    async def handle_drops(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
         """Handle /drops command - show user's recent drops."""
         try:
             user_id = update.effective_user.id
             chat_id = update.effective_chat.id
-            
+
             # Get user's recent drops
-            drops = await self.db_manager.get_user_drops_scoped(chat_id, user_id, limit=10)
-            
+            drops = await self.db_manager.get_user_drops_scoped(
+                chat_id, user_id, limit=10
+            )
+
             if not drops:
-                await self._reply(update,
+                await self._reply(
+                    update,
                     "📋 **Your Drops**\n\n"
                     "You haven't dropped any links yet.\n"
                     "Share your X/Twitter links to get started!",
-                    parse_mode='Markdown'
+                    parse_mode="Markdown",
                 )
                 return
-            
+
             message = "📋 **Your Recent Drops**\n\n"
-            
+
             for i, drop in enumerate(drops, 1):
-                status_emoji = "✅" if int(drop.get('accepted') or 0) == 1 else "⏳"
-                handle = drop.get('x_username') or 'Unknown'
-                ts = str(drop.get('timestamp') or '')
-                date_str = ts[:10] if ts else ''
+                status_emoji = "✅" if int(drop.get("accepted") or 0) == 1 else "⏳"
+                handle = drop.get("x_username") or "Unknown"
+                ts = str(drop.get("timestamp") or "")
+                date_str = ts[:10] if ts else ""
                 message += f"{i}. {status_emoji} **{handle}**\n"
                 message += f"   🔗 [Link]({drop.get('link')})\n"
                 if date_str:
                     message += f"   📅 {date_str}\n"
                 message += f"   ⚡ Reactions: {int(drop.get('reaction_count') or 0)}\n"
-                
+
                 message += "\n"
-            
+
             keyboard = [
                 [
                     InlineKeyboardButton("📊 Stats", callback_data="user_stats"),
-                    InlineKeyboardButton("🔄 Refresh", callback_data="refresh_drops")
+                    InlineKeyboardButton("🔄 Refresh", callback_data="refresh_drops"),
                 ]
             ]
             reply_markup = InlineKeyboardMarkup(keyboard)
-            
-            await self._reply(update,
-                message,
-                reply_markup=reply_markup,
-                parse_mode='Markdown'
+
+            await self._reply(
+                update, message, reply_markup=reply_markup, parse_mode="Markdown"
             )
-            
+
         except Exception as e:
             logger.error(f"Error in handle_drops: {e}")
             await self._reply(update, "❌ Error loading your drops.")
-    
-    async def handle_changexid(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+
+    async def handle_changexid(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
         """Handle /changexid command - request change of Twitter handle for admin approval."""
         try:
             if not context.args:
                 await self._reply(update, "Usage: /changexid @newxid")
                 return
             user = update.effective_user
-            new_xid = context.args[0].lstrip('@')
+            new_xid = context.args[0].lstrip("@")
             if not validate_twitter_handle(new_xid):
                 await self._reply(update, "❌ Invalid Twitter handle format.")
                 return
             await self.db_manager.set_pending_xid(user.id, user.username or "", new_xid)
-            await self._reply(update,
-                f"✅ Your change request to '@{new_xid}' has been recorded and awaits admin approval.\nYour TG ID: {user.id}"
+            await self._reply(
+                update,
+                f"✅ Your change request to '@{new_xid}' has been recorded and awaits admin approval.\nYour TG ID: {user.id}",
             )
             try:
-                await safe_send_dm(context.bot, user.id, "Your XID change request is pending approval.")
+                await safe_send_dm(
+                    context.bot, user.id, "Your XID change request is pending approval."
+                )
             except Exception:
                 pass
         except Exception as e:
             logger.error(f"Error in handle_xid: {e}")
             await self._reply(update, "❌ Error recording XID change.")
 
-    async def handle_myxid(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    async def handle_myxid(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
         try:
             user_id = update.effective_user.id
             try:
@@ -175,10 +202,16 @@ class UserHandlers:
             except Exception:
                 pass
             async with aiosqlite.connect(self.db_manager.db_path) as db:
-                async with db.execute("SELECT x_username, pending_x FROM xid_map WHERE tg_id = ?", (user_id,)) as cursor:
+                async with db.execute(
+                    "SELECT x_username, pending_x FROM xid_map WHERE tg_id = ?",
+                    (user_id,),
+                ) as cursor:
                     row = await cursor.fetchone()
             if not row:
-                await self._reply(update, "No XID set. Drop a link to auto-save, or use /changexid @handle.")
+                await self._reply(
+                    update,
+                    "No XID set. Drop a link to auto-save, or use /changexid @handle.",
+                )
                 return
             cur = row[0] or "-"
             pen = row[1] or ""
@@ -189,60 +222,72 @@ class UserHandlers:
         except Exception as e:
             logger.error(f"Error in handle_myxid: {e}")
             await self._reply(update, "❌ Error loading XID.")
-    
-    async def handle_leaderboard(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+
+    async def handle_leaderboard(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
         """Handle /leaderboard command - show top users."""
         try:
             # Only admins may run the full leaderboard command
             if not await admin_only(update, context):
                 return
             chat_id = update.effective_chat.id
-            topic_id = getattr(update.effective_message, 'message_thread_id', None)
-            
+            topic_id = getattr(update.effective_message, "message_thread_id", None)
+
             # Get leaderboard data
             if topic_id:
-                leaderboard = await self.reputation_service.get_topic_leaderboard(chat_id, topic_id)
+                leaderboard = await self.reputation_service.get_topic_leaderboard(
+                    chat_id, topic_id
+                )
                 title = f"🏆 **Topic #{topic_id} Leaderboard**"
             else:
-                leaderboard = await self.reputation_service.get_group_leaderboard(chat_id)
+                leaderboard = await self.reputation_service.get_group_leaderboard(
+                    chat_id
+                )
                 title = "🏆 **Group Leaderboard**"
-            
+
             if not leaderboard:
-                await self._reply(update,
+                await self._reply(
+                    update,
                     f"{title}\n\n"
                     "No data available yet.\n"
                     "Start engaging to see the leaderboard!",
-                    parse_mode='Markdown'
+                    parse_mode="Markdown",
                 )
                 return
-            
+
             leaderboard_text = format_leaderboard(leaderboard)
-            
+
             keyboard = [
                 [
                     InlineKeyboardButton("📊 My Stats", callback_data="user_stats"),
-                    InlineKeyboardButton("🔄 Refresh", callback_data="user_leaderboard")
+                    InlineKeyboardButton(
+                        "🔄 Refresh", callback_data="user_leaderboard"
+                    ),
                 ]
             ]
             reply_markup = InlineKeyboardMarkup(keyboard)
-            
-            await self._reply(update,
+
+            await self._reply(
+                update,
                 f"{title}\n\n{leaderboard_text}",
                 reply_markup=reply_markup,
-                parse_mode='Markdown'
+                parse_mode="Markdown",
             )
-            
+
         except Exception as e:
             logger.error(f"Error in handle_leaderboard: {e}")
             await self._reply(update, "❌ Error loading leaderboard.")
-    
-    async def handle_manual(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+
+    async def handle_manual(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
         """Handle /manual command - show user manual."""
         try:
             chat_id = update.effective_chat.id
             group_info = await self.db_manager.get_group(chat_id)
-            group_mode = group_info.get('mode', 'session') if group_info else 'session'
-            
+            group_mode = group_info.get("mode", "session") if group_info else "session"
+
             manual_text = f"""
 📖 **User Manual**
 
@@ -256,8 +301,8 @@ class UserHandlers:
 
 **How to Engage:**
 """
-            
-            if str(group_mode) == 'session':
+
+            if str(group_mode) == "session":
                 manual_text += """
 **Session Mode (Default):**
 1. Wait for admin to start a session
@@ -274,10 +319,12 @@ class UserHandlers:
 • Admin drops are ignored and not recorded
 • Use clean links without tracking parameters
 """
-            
-            elif isinstance(group_mode, str) and (group_mode.startswith('links') or ':' in str(group_mode)):
+
+            elif isinstance(group_mode, str) and (
+                group_mode.startswith("links") or ":" in str(group_mode)
+            ):
                 try:
-                    parts = str(group_mode).split(':')
+                    parts = str(group_mode).split(":")
                     reactions_needed = int(parts[1]) if len(parts) > 1 else 20
                 except Exception:
                     reactions_needed = 20
@@ -291,8 +338,8 @@ class UserHandlers:
 • React genuinely — no spam reactions
 • Quality over quantity — meaningful interactions count more
 """
-            
-            elif group_mode == 'paid':
+
+            elif group_mode == "paid":
                 manual_text += """
 **Paid Mode:**
 1. Purchase a drop slot using `/buydrop`
@@ -305,7 +352,7 @@ class UserHandlers:
 • /buydrop - Purchase drop permission
 • /pendingpayments - Check payment status
 """
-            
+
             manual_text += """
 
 **Payment & Bans:**
@@ -321,7 +368,7 @@ class UserHandlers:
 
 Need help? Use /support to contact support.
             """
-            
+
             # Add Support button if configured
             support_username = await self.db_manager.get_support_username()
             support_button_row = []
@@ -332,22 +379,23 @@ Need help? Use /support to contact support.
             keyboard = [
                 [
                     InlineKeyboardButton("📋 Rules", callback_data="show_rules"),
-                    InlineKeyboardButton("📊 My Stats", callback_data="user_stats")
-                ] + (support_button_row if support_button_row else [])
+                    InlineKeyboardButton("📊 My Stats", callback_data="user_stats"),
+                ]
+                + (support_button_row if support_button_row else [])
             ]
             reply_markup = InlineKeyboardMarkup(keyboard)
-            
-            await self._reply(update,
-                manual_text,
-                reply_markup=reply_markup,
-                parse_mode='Markdown'
+
+            await self._reply(
+                update, manual_text, reply_markup=reply_markup, parse_mode="Markdown"
             )
-            
+
         except Exception as e:
             logger.error(f"Error in handle_manual: {e}")
             await self._reply(update, "❌ Error loading manual.")
 
-    async def handle_commands(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    async def handle_commands(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
         """Handle /commands - list all user commands and descriptions."""
         try:
             commands_text = (
@@ -370,34 +418,49 @@ Need help? Use /support to contact support.
                 "• Multiple or duplicate drops are removed\n"
                 "• Clean links only — no tracking parameters\n"
             )
-            keyboard = [[
-                InlineKeyboardButton("📖 Manual", callback_data="show_manual"),
-                InlineKeyboardButton("📋 Rules", callback_data="show_rules"),
-                InlineKeyboardButton("📊 My Stats", callback_data="user_stats")
-            ]]
-            await self._reply(update, commands_text, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode='Markdown')
+            keyboard = [
+                [
+                    InlineKeyboardButton("📖 Manual", callback_data="show_manual"),
+                    InlineKeyboardButton("📋 Rules", callback_data="show_rules"),
+                    InlineKeyboardButton("📊 My Stats", callback_data="user_stats"),
+                ]
+            ]
+            await self._reply(
+                update,
+                commands_text,
+                reply_markup=InlineKeyboardMarkup(keyboard),
+                parse_mode="Markdown",
+            )
         except Exception as e:
             logger.error(f"Error in handle_commands: {e}")
             await self._reply(update, "❌ Error loading commands list.")
 
-    async def handle_support(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    async def handle_support(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
         """Handle /support command - show button to message support."""
         try:
             support_username = await self.db_manager.get_support_username()
             if not support_username:
-                await self._reply(update, "⚠️ Support is not configured yet. Please contact group admins.")
+                await self._reply(
+                    update,
+                    "⚠️ Support is not configured yet. Please contact group admins.",
+                )
                 return
             url = f"https://t.me/{support_username.lstrip('@')}"
             keyboard = [[InlineKeyboardButton("🆘 Message Support", url=url)]]
-            await self._reply(update,
+            await self._reply(
+                update,
                 "If you need help, tap the button to message support.",
-                reply_markup=InlineKeyboardMarkup(keyboard)
+                reply_markup=InlineKeyboardMarkup(keyboard),
             )
         except Exception as e:
             logger.error(f"Error in handle_support: {e}")
             await self._reply(update, "❌ Error showing support options.")
 
-    async def handle_getgroupid(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    async def handle_getgroupid(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
         """Handle /getgroupid - reply with group title and chat id."""
         try:
             # Only admins may run this command
@@ -405,13 +468,15 @@ Need help? Use /support to contact support.
                 return
 
             chat = update.effective_chat
-            title = getattr(chat, 'title', None) or 'Private Chat'
+            title = getattr(chat, "title", None) or "Private Chat"
             await self._reply(update, f"Group: {title}\nID: {chat.id}")
         except Exception as e:
             logger.error(f"Error in handle_getgroupid: {e}")
             await self._reply(update, "❌ Error fetching group id.")
-    
-    async def handle_rules(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+
+    async def handle_rules(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
         """Handle /rules command - show engagement rules."""
         try:
             rules_text = """
@@ -457,21 +522,19 @@ Need help? Use /support to contact support.
 • Contact group admins for support
 • Report issues to administrators
             """
-            
+
             keyboard = [
                 [
                     InlineKeyboardButton("📖 Manual", callback_data="show_manual"),
-                    InlineKeyboardButton("📊 My Stats", callback_data="user_stats")
+                    InlineKeyboardButton("📊 My Stats", callback_data="user_stats"),
                 ]
             ]
             reply_markup = InlineKeyboardMarkup(keyboard)
-            
-            await self._reply(update,
-                rules_text,
-                reply_markup=reply_markup,
-                parse_mode='Markdown'
+
+            await self._reply(
+                update, rules_text, reply_markup=reply_markup, parse_mode="Markdown"
             )
-            
+
         except Exception as e:
             logger.error(f"Error in handle_rules: {e}")
             await self._reply(update, "❌ Error loading rules.")

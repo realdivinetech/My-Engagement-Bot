@@ -9,7 +9,7 @@ import aiosqlite
 
 logger = logging.getLogger(__name__)
 
-MIGRATIONS_DIR = os.path.join(os.path.dirname(__file__), 'migrations')
+MIGRATIONS_DIR = os.path.join(os.path.dirname(__file__), "migrations")
 
 
 async def migrate_db(db_path: str) -> None:
@@ -21,17 +21,19 @@ async def migrate_db(db_path: str) -> None:
     try:
         os.makedirs(MIGRATIONS_DIR, exist_ok=True)
 
-        use_uri = isinstance(db_path, str) and db_path.startswith('file:')
+        use_uri = isinstance(db_path, str) and db_path.startswith("file:")
         async with aiosqlite.connect(db_path, uri=use_uri) as db:
             await db.execute("PRAGMA foreign_keys = ON")
             # Ensure migration tracking table
-            await db.execute("""
+            await db.execute(
+                """
                 CREATE TABLE IF NOT EXISTS schema_migrations (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     filename TEXT NOT NULL UNIQUE,
                     applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
-            """)
+            """
+            )
             await db.commit()
 
             # Get already applied
@@ -40,7 +42,9 @@ async def migrate_db(db_path: str) -> None:
                 rows = await cursor.fetchall()
                 applied = {r[0] for r in rows}
 
-            files = sorted([f for f in os.listdir(MIGRATIONS_DIR) if f.endswith('.sql')])
+            files = sorted(
+                [f for f in os.listdir(MIGRATIONS_DIR) if f.endswith(".sql")]
+            )
 
             for fname in files:
                 if fname in applied:
@@ -49,7 +53,7 @@ async def migrate_db(db_path: str) -> None:
 
                 path = os.path.join(MIGRATIONS_DIR, fname)
                 logger.info(f"Applying migration: {fname}")
-                with open(path, 'r', encoding='utf-8') as fh:
+                with open(path, "r", encoding="utf-8") as fh:
                     sql = fh.read()
 
                 # Execute the SQL script

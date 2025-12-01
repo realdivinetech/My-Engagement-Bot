@@ -2,7 +2,6 @@
 Database models and schema definitions.
 """
 
-
 from dataclasses import dataclass
 from typing import Optional
 
@@ -10,6 +9,7 @@ from typing import Optional
 @dataclass
 class Group:
     """Represents a registered group."""
+
     chat_id: int
     title: str
     joined_at: str
@@ -19,6 +19,7 @@ class Group:
 @dataclass
 class Topic:
     """Represents a topic/thread in a group."""
+
     topic_id: int
     group_id: int
     topic_name: str
@@ -31,6 +32,7 @@ class Topic:
 @dataclass
 class Session:
     """Represents an engagement session."""
+
     id: int
     chat_id: int
     chat_title: str
@@ -47,6 +49,7 @@ class Session:
 @dataclass
 class Drop:
     """Represents a user's link drop."""
+
     id: int
     session_id: Optional[int]
     chat_id: int
@@ -65,6 +68,7 @@ class Drop:
 @dataclass
 class Reaction:
     """Represents a reaction to a drop."""
+
     id: int
     drop_id: int
     reacted_by_tg_id: int
@@ -76,6 +80,7 @@ class Reaction:
 @dataclass
 class Payment:
     """Represents a payment transaction."""
+
     id: int
     user_id: int
     amount: float
@@ -94,6 +99,7 @@ class Payment:
 @dataclass
 class Ban:
     """Represents a user ban."""
+
     id: int
     tg_id: int
     tg_username: str
@@ -110,6 +116,7 @@ class Ban:
 @dataclass
 class Reputation:
     """Represents user reputation."""
+
     tg_id: int
     score: int
     last_updated: str
@@ -118,6 +125,7 @@ class Reputation:
 @dataclass
 class GroupSettings:
     """Represents group-specific settings."""
+
     chat_id: int
     reminder_interval: int
     media_only: bool

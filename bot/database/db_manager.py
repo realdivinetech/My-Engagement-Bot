@@ -13,8 +13,10 @@ from .db import migrate_db
 
 logger = logging.getLogger(__name__)
 
+
 class DatabaseManager:
     """Manages all database operations for the engagement bot."""
+
     # Warning system helpers
     async def add_warning(self, chat_id: int, tg_id: int, reason: str = "") -> int:
         """Add a warning for a user. Returns new warning count."""
@@ -22,12 +24,12 @@ class DatabaseManager:
             async with aiosqlite.connect(self.db_path, uri=self._db_uri) as db:
                 await db.execute(
                     "INSERT INTO warnings (chat_id, tg_id, reason) VALUES (?, ?, ?)",
-                    (chat_id, tg_id, reason)
+                    (chat_id, tg_id, reason),
                 )
                 await db.commit()
                 async with db.execute(
                     "SELECT COUNT(*) FROM warnings WHERE chat_id = ? AND tg_id = ?",
-                    (chat_id, tg_id)
+                    (chat_id, tg_id),
                 ) as cursor:
                     row = await cursor.fetchone()
                     return row[0] if row else 0
@@ -41,7 +43,7 @@ class DatabaseManager:
             async with aiosqlite.connect(self.db_path) as db:
                 async with db.execute(
                     "SELECT COUNT(*) FROM warnings WHERE chat_id = ? AND tg_id = ?",
-                    (chat_id, tg_id)
+                    (chat_id, tg_id),
                 ) as cursor:
                     row = await cursor.fetchone()
                     return row[0] if row else 0
@@ -55,7 +57,7 @@ class DatabaseManager:
             async with aiosqlite.connect(self.db_path) as db:
                 async with db.execute(
                     "SELECT id FROM warnings WHERE chat_id = ? AND tg_id = ? ORDER BY timestamp ASC LIMIT 1",
-                    (chat_id, tg_id)
+                    (chat_id, tg_id),
                 ) as cursor:
                     row = await cursor.fetchone()
                     if row:
@@ -63,7 +65,7 @@ class DatabaseManager:
                         await db.commit()
                 async with db.execute(
                     "SELECT COUNT(*) FROM warnings WHERE chat_id = ? AND tg_id = ?",
-                    (chat_id, tg_id)
+                    (chat_id, tg_id),
                 ) as cursor:
                     row = await cursor.fetchone()
                     return row[0] if row else 0
@@ -75,11 +77,14 @@ class DatabaseManager:
         """Remove all warnings for a user."""
         try:
             async with aiosqlite.connect(self.db_path) as db:
-                await db.execute("DELETE FROM warnings WHERE chat_id = ? AND tg_id = ?", (chat_id, tg_id))
+                await db.execute(
+                    "DELETE FROM warnings WHERE chat_id = ? AND tg_id = ?",
+                    (chat_id, tg_id),
+                )
                 await db.commit()
         except Exception as e:
             logger.error(f"Error clearing warnings: {e}")
-    
+
     def __init__(self, db_path: str = "./data/bot.db"):
         # Normalize in-memory path to a temp file for test stability
         if db_path == ":memory:":
@@ -93,7 +98,7 @@ class DatabaseManager:
             self.db_path = db_path
             self._db_uri = False
         self._migrated = False
-        
+
     async def init_db(self):
         """Initialize database using migration scripts in `migrations/`."""
         try:
@@ -104,8 +109,6 @@ class DatabaseManager:
         except Exception as e:
             logger.error(f"Error initializing database via migrations: {e}")
             raise
-
-
 
     async def get_pending_xid_changes(self) -> List[Dict[str, Any]]:
         """Return list of users with pending XID changes."""
@@ -125,14 +128,16 @@ class DatabaseManager:
         """Approve pending XID for a user; returns new xid or None if none pending."""
         try:
             async with aiosqlite.connect(self.db_path) as db:
-                async with db.execute("SELECT pending_x FROM xid_map WHERE tg_id = ?", (tg_id,)) as cursor:
+                async with db.execute(
+                    "SELECT pending_x FROM xid_map WHERE tg_id = ?", (tg_id,)
+                ) as cursor:
                     row = await cursor.fetchone()
                 if not row or not row[0]:
                     return None
-                pending = row[0].lstrip('@')
+                pending = row[0].lstrip("@")
                 await db.execute(
                     "UPDATE xid_map SET x_username = ?, pending_x = NULL WHERE tg_id = ?",
-                    (f"@{pending}", tg_id)
+                    (f"@{pending}", tg_id),
                 )
                 await db.commit()
                 return f"@{pending}"
@@ -144,12 +149,16 @@ class DatabaseManager:
         """Deny pending XID change; returns denied xid or None."""
         try:
             async with aiosqlite.connect(self.db_path) as db:
-                async with db.execute("SELECT pending_x FROM xid_map WHERE tg_id = ?", (tg_id,)) as cursor:
+                async with db.execute(
+                    "SELECT pending_x FROM xid_map WHERE tg_id = ?", (tg_id,)
+                ) as cursor:
                     row = await cursor.fetchone()
                 if not row or not row[0]:
                     return None
                 pending = row[0]
-                await db.execute("UPDATE xid_map SET pending_x = NULL WHERE tg_id = ?", (tg_id,))
+                await db.execute(
+                    "UPDATE xid_map SET pending_x = NULL WHERE tg_id = ?", (tg_id,)
+                )
                 await db.commit()
                 return pending
         except Exception as e:
@@ -161,11 +170,11 @@ class DatabaseManager:
         try:
             if not x_username:
                 return None
-            handle = x_username.strip().lstrip('@')
+            handle = x_username.strip().lstrip("@")
             async with aiosqlite.connect(self.db_path) as db:
                 async with db.execute(
                     "SELECT tg_id FROM xid_map WHERE LOWER(REPLACE(x_username,'@','')) = ?",
-                    (handle.lower(),)
+                    (handle.lower(),),
                 ) as cursor:
                     row = await cursor.fetchone()
                     return int(row[0]) if row and row[0] is not None else None
@@ -177,11 +186,15 @@ class DatabaseManager:
         """Get reputation score from reputation table; fallback to users.points."""
         try:
             async with aiosqlite.connect(self.db_path) as db:
-                async with db.execute("SELECT score FROM reputation WHERE tg_id = ?", (tg_id,)) as cursor:
+                async with db.execute(
+                    "SELECT score FROM reputation WHERE tg_id = ?", (tg_id,)
+                ) as cursor:
                     row = await cursor.fetchone()
                     if row and row[0] is not None:
                         return int(row[0])
-                async with db.execute("SELECT points FROM users WHERE tg_id = ?", (tg_id,)) as cursor:
+                async with db.execute(
+                    "SELECT points FROM users WHERE tg_id = ?", (tg_id,)
+                ) as cursor:
                     row = await cursor.fetchone()
                     return int(row[0]) if row and row[0] is not None else 0
         except Exception as e:
@@ -192,20 +205,28 @@ class DatabaseManager:
         """Add points to reputation table (create if missing) and return new score."""
         try:
             async with aiosqlite.connect(self.db_path) as db:
-                async with db.execute("SELECT score FROM reputation WHERE tg_id = ?", (tg_id,)) as cursor:
+                async with db.execute(
+                    "SELECT score FROM reputation WHERE tg_id = ?", (tg_id,)
+                ) as cursor:
                     row = await cursor.fetchone()
                 old = int(row[0]) if row and row[0] is not None else 0
                 new_score = old + delta
                 if row:
-                    await db.execute("UPDATE reputation SET score = ?, last_updated = CURRENT_TIMESTAMP WHERE tg_id = ?", (new_score, tg_id))
+                    await db.execute(
+                        "UPDATE reputation SET score = ?, last_updated = CURRENT_TIMESTAMP WHERE tg_id = ?",
+                        (new_score, tg_id),
+                    )
                 else:
-                    await db.execute("INSERT INTO reputation (tg_id, score) VALUES (?, ?)", (tg_id, new_score))
+                    await db.execute(
+                        "INSERT INTO reputation (tg_id, score) VALUES (?, ?)",
+                        (tg_id, new_score),
+                    )
                 await db.commit()
                 return new_score
         except Exception as e:
             logger.error(f"Error updating reputation for {tg_id}: {e}")
             return 0
-    
+
     # Group methods
     async def add_group(self, chat_id: int, title: str) -> None:
         """Add a new group."""
@@ -213,7 +234,7 @@ class DatabaseManager:
             async with aiosqlite.connect(self.db_path, uri=self._db_uri) as db:
                 await db.execute(
                     "INSERT OR IGNORE INTO groups (chat_id, title) VALUES (?, ?)",
-                    (chat_id, title)
+                    (chat_id, title),
                 )
                 await db.commit()
         except Exception as e:
@@ -226,7 +247,7 @@ class DatabaseManager:
             async with aiosqlite.connect(self.db_path) as db:
                 async with db.execute(
                     "SELECT COALESCE(approved, 0) FROM groups WHERE chat_id = ?",
-                    (chat_id,)
+                    (chat_id,),
                 ) as cursor:
                     row = await cursor.fetchone()
                     return bool(row[0]) if row is not None else False
@@ -240,13 +261,13 @@ class DatabaseManager:
             async with aiosqlite.connect(self.db_path, uri=self._db_uri) as db:
                 await db.execute(
                     "UPDATE groups SET approved = ?, mode = COALESCE(mode, 'session') WHERE chat_id = ?",
-                    (1 if approved else 0, chat_id)
+                    (1 if approved else 0, chat_id),
                 )
                 await db.commit()
         except Exception as e:
             logger.error(f"Error setting group approval: {e}")
             raise
-    
+
     async def get_group(self, chat_id: int) -> Optional[Dict[str, Any]]:
         """Get group information."""
         try:
@@ -274,14 +295,23 @@ class DatabaseManager:
         except Exception as e:
             logger.error(f"Error listing groups: {e}")
             return []
-    
-    async def update_group_settings(self, chat_id: int, settings: Dict[str, Any]) -> None:
+
+    async def update_group_settings(
+        self, chat_id: int, settings: Dict[str, Any]
+    ) -> None:
         """Update group settings."""
         try:
             async with aiosqlite.connect(self.db_path) as db:
                 allowed = {
-                    'title','approved','active','mode','fine_amount','drop_payment_amount',
-                    'max_drops_per_session','session_timeout','signout_topic_id'
+                    "title",
+                    "approved",
+                    "active",
+                    "mode",
+                    "fine_amount",
+                    "drop_payment_amount",
+                    "max_drops_per_session",
+                    "session_timeout",
+                    "signout_topic_id",
                 }
                 set_clauses = []
                 values = []
@@ -298,10 +328,16 @@ class DatabaseManager:
         except Exception as e:
             logger.error(f"Error updating group settings: {e}")
             raise
-    
+
     # Topic methods
-    async def create_topic(self, topic_id: int, group_id: int, topic_name: str = "", 
-                          mode: str = "session", approved: bool = False) -> None:
+    async def create_topic(
+        self,
+        topic_id: int,
+        group_id: int,
+        topic_name: str = "",
+        mode: str = "session",
+        approved: bool = False,
+    ) -> None:
         """Create a new topic."""
         try:
             async with aiosqlite.connect(self.db_path) as db:
@@ -309,13 +345,13 @@ class DatabaseManager:
                     """INSERT OR REPLACE INTO topics 
                        (topic_id, group_id, topic_name, mode, approved) 
                        VALUES (?, ?, ?, ?, ?)""",
-                    (topic_id, group_id, topic_name, mode, approved)
+                    (topic_id, group_id, topic_name, mode, approved),
                 )
                 await db.commit()
         except Exception as e:
             logger.error(f"Error creating topic: {e}")
             raise
-    
+
     async def get_topic(self, topic_id: int, group_id: int) -> Optional[Dict[str, Any]]:
         """Get topic information."""
         try:
@@ -323,14 +359,14 @@ class DatabaseManager:
                 db.row_factory = aiosqlite.Row
                 async with db.execute(
                     "SELECT * FROM topics WHERE topic_id = ? AND group_id = ?",
-                    (topic_id, group_id)
+                    (topic_id, group_id),
                 ) as cursor:
                     row = await cursor.fetchone()
                     return dict(row) if row else None
         except Exception as e:
             logger.error(f"Error getting topic: {e}")
             return None
-    
+
     async def get_group_topics(self, group_id: int) -> List[Dict[str, Any]]:
         """Get all topics for a group."""
         try:
@@ -338,34 +374,34 @@ class DatabaseManager:
                 db.row_factory = aiosqlite.Row
                 async with db.execute(
                     "SELECT * FROM topics WHERE group_id = ? ORDER BY topic_id",
-                    (group_id,)
+                    (group_id,),
                 ) as cursor:
                     rows = await cursor.fetchall()
                     return [dict(row) for row in rows]
         except Exception as e:
             logger.error(f"Error getting group topics: {e}")
             return []
-    
+
     async def update_topic_mode(self, topic_id: int, group_id: int, mode: str) -> None:
         """Update topic mode."""
         try:
             async with aiosqlite.connect(self.db_path) as db:
                 await db.execute(
                     "UPDATE topics SET mode = ? WHERE topic_id = ? AND group_id = ?",
-                    (mode, topic_id, group_id)
+                    (mode, topic_id, group_id),
                 )
                 await db.commit()
         except Exception as e:
             logger.error(f"Error updating topic mode: {e}")
             raise
-    
+
     async def approve_topic(self, topic_id: int, approved: bool = True) -> None:
         """Approve or unapprove a topic."""
         try:
             async with aiosqlite.connect(self.db_path) as db:
                 await db.execute(
                     "UPDATE topics SET approved = ? WHERE topic_id = ?",
-                    (approved, topic_id)
+                    (approved, topic_id),
                 )
                 await db.commit()
         except Exception as e:
@@ -378,7 +414,7 @@ class DatabaseManager:
             async with aiosqlite.connect(self.db_path) as db:
                 async with db.execute(
                     "SELECT COUNT(*) FROM drops WHERE chat_id = ? AND topic_id = ? AND accepted = 1",
-                    (chat_id, topic_id)
+                    (chat_id, topic_id),
                 ) as cursor:
                     row = await cursor.fetchone()
                     return row[0] if row else 0
@@ -392,42 +428,44 @@ class DatabaseManager:
             async with aiosqlite.connect(self.db_path) as db:
                 async with db.execute(
                     "SELECT COUNT(*) FROM drops WHERE chat_id = ? AND (topic_id IS NULL OR topic_id = 0) AND accepted = 1",
-                    (chat_id,)
+                    (chat_id,),
                 ) as cursor:
                     row = await cursor.fetchone()
                     return row[0] if row else 0
         except Exception as e:
             logger.error(f"Error counting accepted drops in group: {e}")
             return 0
-    
+
     async def set_signout_topic(self, group_id: int, topic_id: int) -> None:
         """Set signout topic for a group."""
         try:
             async with aiosqlite.connect(self.db_path) as db:
                 await db.execute(
                     "UPDATE groups SET signout_topic_id = ? WHERE chat_id = ?",
-                    (topic_id, group_id)
+                    (topic_id, group_id),
                 )
                 await db.commit()
         except Exception as e:
             logger.error(f"Error setting signout topic: {e}")
             raise
-    
+
     # User methods
-    async def add_user(self, tg_id: int, tg_username: str = "", x_username: str = "") -> None:
+    async def add_user(
+        self, tg_id: int, tg_username: str = "", x_username: str = ""
+    ) -> None:
         """Add a new user."""
         try:
             async with aiosqlite.connect(self.db_path) as db:
                 await db.execute(
                     """INSERT OR REPLACE INTO users (tg_id, tg_username, x_username) 
                        VALUES (?, ?, ?)""",
-                    (tg_id, tg_username, x_username)
+                    (tg_id, tg_username, x_username),
                 )
                 await db.commit()
         except Exception as e:
             logger.error(f"Error adding user: {e}")
             raise
-    
+
     async def get_user_points(self, tg_id: int) -> int:
         """Get user points."""
         try:
@@ -440,20 +478,20 @@ class DatabaseManager:
         except Exception as e:
             logger.error(f"Error getting user points: {e}")
             return 0
-    
+
     async def set_user_x_username(self, tg_id: int, x_username: str) -> None:
         """Set user's X username."""
         try:
             async with aiosqlite.connect(self.db_path) as db:
                 await db.execute(
                     "INSERT OR REPLACE INTO users (tg_id, x_username) VALUES (?, ?)",
-                    (tg_id, x_username)
+                    (tg_id, x_username),
                 )
                 await db.commit()
         except Exception as e:
             logger.error(f"Error setting user X username: {e}")
             raise
-    
+
     async def get_user_drops(self, tg_id: int) -> List[Dict[str, Any]]:
         """Get user's drops."""
         try:
@@ -461,7 +499,7 @@ class DatabaseManager:
                 db.row_factory = aiosqlite.Row
                 async with db.execute(
                     "SELECT * FROM drops WHERE tg_id = ? ORDER BY timestamp DESC",
-                    (tg_id,)
+                    (tg_id,),
                 ) as cursor:
                     rows = await cursor.fetchall()
                     return [dict(row) for row in rows]
@@ -469,7 +507,9 @@ class DatabaseManager:
             logger.error(f"Error getting user drops: {e}")
             return []
 
-    async def get_user_drops_scoped(self, chat_id: int, tg_id: int, limit: int = 10) -> List[Dict[str, Any]]:
+    async def get_user_drops_scoped(
+        self, chat_id: int, tg_id: int, limit: int = 10
+    ) -> List[Dict[str, Any]]:
         """Get user's drops scoped to a chat with a limit."""
         try:
             async with aiosqlite.connect(self.db_path) as db:
@@ -485,7 +525,7 @@ class DatabaseManager:
                     ORDER BY d.timestamp DESC
                     LIMIT ?
                     """,
-                    (chat_id, tg_id, limit)
+                    (chat_id, tg_id, limit),
                 ) as cursor:
                     rows = await cursor.fetchall()
                     return [dict(row) for row in rows]
@@ -500,7 +540,7 @@ class DatabaseManager:
                 db.row_factory = aiosqlite.Row
                 async with db.execute(
                     "SELECT xm.tg_id, xm.tg_username, xm.x_username FROM xid_map xm WHERE xm.tg_id = ?",
-                    (tg_id,)
+                    (tg_id,),
                 ) as cursor:
                     row = await cursor.fetchone()
                     return dict(row) if row else None
@@ -508,14 +548,19 @@ class DatabaseManager:
             logger.error(f"Error getting user data: {e}")
             return None
 
-    async def update_user_data(self, chat_id: int, tg_id: int, data: Dict[str, Any]) -> None:
+    async def update_user_data(
+        self, chat_id: int, tg_id: int, data: Dict[str, Any]
+    ) -> None:
         """Update user data (supports tg_username and x_username) in xid_map."""
         try:
-            tg_username = data.get('tg_username')
-            x_username = data.get('twitter_handle') or data.get('x_username')
+            tg_username = data.get("tg_username")
+            x_username = data.get("twitter_handle") or data.get("x_username")
             async with aiosqlite.connect(self.db_path) as db:
                 # Ensure record exists
-                await db.execute("INSERT OR IGNORE INTO xid_map (tg_id, tg_username, x_username) VALUES (?, ?, ?)", (tg_id, tg_username, x_username))
+                await db.execute(
+                    "INSERT OR IGNORE INTO xid_map (tg_id, tg_username, x_username) VALUES (?, ?, ?)",
+                    (tg_id, tg_username, x_username),
+                )
                 # Build updates
                 sets = []
                 vals = []
@@ -527,20 +572,26 @@ class DatabaseManager:
                     vals.append(x_username)
                 if sets:
                     vals.append(tg_id)
-                    await db.execute(f"UPDATE xid_map SET {', '.join(sets)} WHERE tg_id = ?", vals)
+                    await db.execute(
+                        f"UPDATE xid_map SET {', '.join(sets)} WHERE tg_id = ?", vals
+                    )
                 await db.commit()
         except Exception as e:
             logger.error(f"Error updating user data: {e}")
             raise
 
-    
-
     async def set_pending_xid(self, tg_id: int, tg_username: str, new_xid: str) -> None:
         try:
-            new_xid = new_xid.lstrip('@') if new_xid else new_xid
+            new_xid = new_xid.lstrip("@") if new_xid else new_xid
             async with aiosqlite.connect(self.db_path) as db:
-                await db.execute("INSERT OR IGNORE INTO xid_map (tg_id, tg_username, x_username, pending_x) VALUES (?, ?, ?, ?)", (tg_id, tg_username or "", None, f"@{new_xid}"))
-                await db.execute("UPDATE xid_map SET pending_x = ? WHERE tg_id = ?", (f"@{new_xid}", tg_id))
+                await db.execute(
+                    "INSERT OR IGNORE INTO xid_map (tg_id, tg_username, x_username, pending_x) VALUES (?, ?, ?, ?)",
+                    (tg_id, tg_username or "", None, f"@{new_xid}"),
+                )
+                await db.execute(
+                    "UPDATE xid_map SET pending_x = ? WHERE tg_id = ?",
+                    (f"@{new_xid}", tg_id),
+                )
                 await db.commit()
         except Exception as e:
             logger.error(f"Error setting pending XID: {e}")
@@ -549,12 +600,17 @@ class DatabaseManager:
     async def approve_pending_xid(self, tg_id: int) -> Optional[str]:
         try:
             async with aiosqlite.connect(self.db_path) as db:
-                async with db.execute("SELECT pending_x FROM xid_map WHERE tg_id = ?", (tg_id,)) as cursor:
+                async with db.execute(
+                    "SELECT pending_x FROM xid_map WHERE tg_id = ?", (tg_id,)
+                ) as cursor:
                     row = await cursor.fetchone()
                 if not row or not row[0]:
                     return None
                 pending = row[0]
-                await db.execute("UPDATE xid_map SET x_username = ?, pending_x = NULL WHERE tg_id = ?", (pending, tg_id))
+                await db.execute(
+                    "UPDATE xid_map SET x_username = ?, pending_x = NULL WHERE tg_id = ?",
+                    (pending, tg_id),
+                )
                 await db.commit()
                 return pending
         except Exception as e:
@@ -564,12 +620,16 @@ class DatabaseManager:
     async def deny_pending_xid(self, tg_id: int) -> Optional[str]:
         try:
             async with aiosqlite.connect(self.db_path) as db:
-                async with db.execute("SELECT pending_x FROM xid_map WHERE tg_id = ?", (tg_id,)) as cursor:
+                async with db.execute(
+                    "SELECT pending_x FROM xid_map WHERE tg_id = ?", (tg_id,)
+                ) as cursor:
                     row = await cursor.fetchone()
                 if not row or not row[0]:
                     return None
                 pending = row[0]
-                await db.execute("UPDATE xid_map SET pending_x = NULL WHERE tg_id = ?", (tg_id,))
+                await db.execute(
+                    "UPDATE xid_map SET pending_x = NULL WHERE tg_id = ?", (tg_id,)
+                )
                 await db.commit()
                 return pending
         except Exception as e:
@@ -580,29 +640,31 @@ class DatabaseManager:
         try:
             async with aiosqlite.connect(self.db_path) as db:
                 db.row_factory = aiosqlite.Row
-                async with db.execute("SELECT tg_id, tg_username, pending_x FROM xid_map WHERE pending_x IS NOT NULL AND pending_x != '' ORDER BY tg_id") as cursor:
+                async with db.execute(
+                    "SELECT tg_id, tg_username, pending_x FROM xid_map WHERE pending_x IS NOT NULL AND pending_x != '' ORDER BY tg_id"
+                ) as cursor:
                     rows = await cursor.fetchall()
                     return [dict(row) for row in rows]
         except Exception as e:
             logger.error(f"Error listing pending XID: {e}")
             return []
 
-    async def find_user_by_x_username(self, x_username: str) -> Optional[Dict[str, Any]]:
+    async def find_user_by_x_username(
+        self, x_username: str
+    ) -> Optional[Dict[str, Any]]:
         try:
-            uname = (x_username or '').lstrip('@')
+            uname = (x_username or "").lstrip("@")
             async with aiosqlite.connect(self.db_path) as db:
                 db.row_factory = aiosqlite.Row
                 async with db.execute(
                     "SELECT tg_id, tg_username, x_username FROM xid_map WHERE LOWER(REPLACE(x_username, '@', '')) = ?",
-                    (uname.lower(),)
+                    (uname.lower(),),
                 ) as cursor:
                     row = await cursor.fetchone()
                     return dict(row) if row else None
         except Exception as e:
             logger.error(f"Error finding user by X username: {e}")
             return None
-
-    
 
     async def get_user_by_username(self, username: str) -> Optional[Dict[str, Any]]:
         """Get user record by Telegram username (case-insensitive). Returns dict or None."""
@@ -611,7 +673,7 @@ class DatabaseManager:
                 db.row_factory = aiosqlite.Row
                 async with db.execute(
                     "SELECT tg_id, tg_username, x_username FROM xid_map WHERE LOWER(tg_username) = ?",
-                    (username.lower(),)
+                    (username.lower(),),
                 ) as cursor:
                     row = await cursor.fetchone()
                     return dict(row) if row else None
@@ -626,7 +688,7 @@ class DatabaseManager:
                 db.row_factory = aiosqlite.Row
                 async with db.execute(
                     "SELECT tg_id, tg_username, x_username FROM xid_map WHERE tg_id = ?",
-                    (tg_id,)
+                    (tg_id,),
                 ) as cursor:
                     row = await cursor.fetchone()
                     return dict(row) if row else None
@@ -634,22 +696,26 @@ class DatabaseManager:
             logger.error(f"Error getting user by id: {e}")
             return None
 
-    async def find_user_by_username(self, chat_id: int, username: str) -> Optional[Dict[str, Any]]:
+    async def find_user_by_username(
+        self, chat_id: int, username: str
+    ) -> Optional[Dict[str, Any]]:
         """Find user by Telegram username; returns a dict with user_id and tg_username."""
         try:
             async with aiosqlite.connect(self.db_path) as db:
                 db.row_factory = aiosqlite.Row
                 async with db.execute(
                     "SELECT tg_id AS user_id, tg_username FROM xid_map WHERE LOWER(tg_username) = ?",
-                    (username.lower(),)
+                    (username.lower(),),
                 ) as cursor:
                     row = await cursor.fetchone()
                     return dict(row) if row else None
         except Exception as e:
             logger.error(f"Error finding user by username: {e}")
             return None
-    
-    async def get_leaderboard(self, chat_id: int, limit: int = 10) -> List[Dict[str, Any]]:
+
+    async def get_leaderboard(
+        self, chat_id: int, limit: int = 10
+    ) -> List[Dict[str, Any]]:
         """Get leaderboard for a chat."""
         try:
             async with aiosqlite.connect(self.db_path) as db:
@@ -662,7 +728,7 @@ class DatabaseManager:
                        GROUP BY u.tg_id 
                        ORDER BY u.points DESC 
                        LIMIT ?""",
-                    (chat_id, limit)
+                    (chat_id, limit),
                 ) as cursor:
                     rows = await cursor.fetchall()
                     return [dict(row) for row in rows]
@@ -675,7 +741,7 @@ class DatabaseManager:
             async with aiosqlite.connect(self.db_path) as db:
                 async with db.execute(
                     "SELECT COUNT(*) FROM drops WHERE chat_id = ? AND tg_id = ?",
-                    (chat_id, tg_id)
+                    (chat_id, tg_id),
                 ) as cursor:
                     row = await cursor.fetchone()
                     return row[0] if row else 0
@@ -692,7 +758,7 @@ class DatabaseManager:
                     JOIN drops d ON r.drop_id = d.id
                     WHERE d.chat_id = ? AND r.reacted_by_tg_id = ?
                     """,
-                    (chat_id, tg_id)
+                    (chat_id, tg_id),
                 ) as cursor:
                     row = await cursor.fetchone()
                     return row[0] if row else 0
@@ -706,7 +772,7 @@ class DatabaseManager:
                 db.row_factory = aiosqlite.Row
                 async with db.execute(
                     "SELECT tg_id, tg_username, reason, timestamp FROM bans WHERE chat_id = ? AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP)",
-                    (chat_id,)
+                    (chat_id,),
                 ) as cursor:
                     rows = await cursor.fetchall()
                     return [dict(row) for row in rows]
@@ -714,13 +780,15 @@ class DatabaseManager:
             logger.error(f"Error getting active bans: {e}")
             return []
 
-    async def get_ban_history(self, chat_id: int, limit: int = 50) -> List[Dict[str, Any]]:
+    async def get_ban_history(
+        self, chat_id: int, limit: int = 50
+    ) -> List[Dict[str, Any]]:
         try:
             async with aiosqlite.connect(self.db_path) as db:
                 db.row_factory = aiosqlite.Row
                 async with db.execute(
                     "SELECT tg_id, tg_username, reason, timestamp FROM bans WHERE chat_id = ? ORDER BY timestamp DESC LIMIT ?",
-                    (chat_id, limit)
+                    (chat_id, limit),
                 ) as cursor:
                     rows = await cursor.fetchall()
                     return [dict(row) for row in rows]
@@ -728,13 +796,15 @@ class DatabaseManager:
             logger.error(f"Error getting ban history: {e}")
             return []
 
-    async def get_payment_history(self, chat_id: int, limit: int = 25) -> List[Dict[str, Any]]:
+    async def get_payment_history(
+        self, chat_id: int, limit: int = 25
+    ) -> List[Dict[str, Any]]:
         try:
             async with aiosqlite.connect(self.db_path) as db:
                 db.row_factory = aiosqlite.Row
                 async with db.execute(
                     "SELECT id, amount, currency, status, gateway, invoice_id, created_at FROM payments WHERE chat_id = ? ORDER BY created_at DESC LIMIT ?",
-                    (chat_id, limit)
+                    (chat_id, limit),
                 ) as cursor:
                     rows = await cursor.fetchall()
                     return [dict(row) for row in rows]
@@ -749,7 +819,7 @@ class DatabaseManager:
             async with aiosqlite.connect(self.db_path) as db:
                 async with db.execute(
                     "SELECT id FROM sessions WHERE chat_id = ? AND active = 0 ORDER BY end_time DESC LIMIT 1",
-                    (chat_id,)
+                    (chat_id,),
                 ) as cursor:
                     row = await cursor.fetchone()
                     return row[0] if row else None
@@ -757,14 +827,16 @@ class DatabaseManager:
             logger.error(f"Error getting last concluded session: {e}")
             return None
 
-    async def get_last_concluded_session_obj(self, chat_id: int) -> Optional[SessionModel]:
+    async def get_last_concluded_session_obj(
+        self, chat_id: int
+    ) -> Optional[SessionModel]:
         """Return the most recent concluded (inactive) session as a `Session` dataclass, or None."""
         try:
             async with aiosqlite.connect(self.db_path) as db:
                 db.row_factory = aiosqlite.Row
                 async with db.execute(
                     "SELECT * FROM sessions WHERE chat_id = ? AND active = 0 ORDER BY end_time DESC LIMIT 1",
-                    (chat_id,)
+                    (chat_id,),
                 ) as cursor:
                     row = await cursor.fetchone()
                     return self._row_to_session(row) if row else None
@@ -772,14 +844,16 @@ class DatabaseManager:
             logger.error(f"Error getting last concluded session object: {e}")
             return None
 
-    async def get_drops_by_session(self, session_id: int, chat_id: int) -> List[Dict[str, Any]]:
+    async def get_drops_by_session(
+        self, session_id: int, chat_id: int
+    ) -> List[Dict[str, Any]]:
         """Return all drops for a given session and chat."""
         try:
             async with aiosqlite.connect(self.db_path) as db:
                 db.row_factory = aiosqlite.Row
                 async with db.execute(
                     "SELECT id, session_id, chat_id, tg_id, tg_username, x_username, link, timestamp, accepted, accepted_at FROM drops WHERE session_id = ? AND chat_id = ? ORDER BY timestamp",
-                    (session_id, chat_id)
+                    (session_id, chat_id),
                 ) as cursor:
                     rows = await cursor.fetchall()
                     return [dict(row) for row in rows]
@@ -793,7 +867,7 @@ class DatabaseManager:
             async with aiosqlite.connect(self.db_path) as db:
                 async with db.execute(
                     "SELECT DISTINCT tg_id FROM drops WHERE session_id = ? AND chat_id = ?",
-                    (session_id, chat_id)
+                    (session_id, chat_id),
                 ) as cursor:
                     rows = await cursor.fetchall()
                     return [r[0] for r in rows]
@@ -807,21 +881,22 @@ class DatabaseManager:
             async with aiosqlite.connect(self.db_path) as db:
                 async with db.execute(
                     "SELECT COUNT(*) FROM drops WHERE session_id = ? AND chat_id = ? AND accepted = 1",
-                    (session_id, chat_id)
+                    (session_id, chat_id),
                 ) as cursor:
                     row = await cursor.fetchone()
                     return row[0] if row else 0
         except Exception as e:
             logger.error(f"Error getting accepted count: {e}")
             return 0
-    
+
     # Statistics methods
     async def get_user_count(self, chat_id: int) -> int:
         """Get total user count for a chat."""
         try:
             async with aiosqlite.connect(self.db_path) as db:
                 async with db.execute(
-                    "SELECT COUNT(DISTINCT tg_id) FROM drops WHERE chat_id = ?", (chat_id,)
+                    "SELECT COUNT(DISTINCT tg_id) FROM drops WHERE chat_id = ?",
+                    (chat_id,),
                 ) as cursor:
                     row = await cursor.fetchone()
                     return row[0] if row else 0
@@ -831,14 +906,15 @@ class DatabaseManager:
 
     # Signout / done table helpers
 
-
-    async def get_user_signout(self, session_id: int, chat_id: int, tg_id: int) -> Optional[Dict[str, Any]]:
+    async def get_user_signout(
+        self, session_id: int, chat_id: int, tg_id: int
+    ) -> Optional[Dict[str, Any]]:
         try:
             async with aiosqlite.connect(self.db_path) as db:
                 db.row_factory = aiosqlite.Row
                 async with db.execute(
                     "SELECT * FROM done WHERE session_id = ? AND chat_id = ? AND tg_id = ?",
-                    (session_id, chat_id, tg_id)
+                    (session_id, chat_id, tg_id),
                 ) as cursor:
                     row = await cursor.fetchone()
                     return dict(row) if row else None
@@ -846,12 +922,14 @@ class DatabaseManager:
             logger.error(f"Error getting user signout: {e}")
             return None
 
-    async def add_signout(self, session_id: int, chat_id: int, tg_id: int, tg_username: str = None) -> bool:
+    async def add_signout(
+        self, session_id: int, chat_id: int, tg_id: int, tg_username: str = None
+    ) -> bool:
         try:
             async with aiosqlite.connect(self.db_path) as db:
                 await db.execute(
                     "INSERT OR IGNORE INTO done (session_id, chat_id, tg_id, tg_username, timestamp) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)",
-                    (session_id, chat_id, tg_id, tg_username or "")
+                    (session_id, chat_id, tg_id, tg_username or ""),
                 )
                 await db.commit()
                 return True
@@ -859,13 +937,15 @@ class DatabaseManager:
             logger.error(f"Error adding signout: {e}")
             return False
 
-    async def get_session_signouts(self, session_id: int, chat_id: int) -> List[Dict[str, Any]]:
+    async def get_session_signouts(
+        self, session_id: int, chat_id: int
+    ) -> List[Dict[str, Any]]:
         try:
             async with aiosqlite.connect(self.db_path) as db:
                 db.row_factory = aiosqlite.Row
                 async with db.execute(
                     "SELECT tg_id, tg_username, timestamp FROM done WHERE session_id = ? AND chat_id = ?",
-                    (session_id, chat_id)
+                    (session_id, chat_id),
                 ) as cursor:
                     rows = await cursor.fetchall()
                     return [dict(row) for row in rows]
@@ -876,7 +956,10 @@ class DatabaseManager:
     async def delete_drops_by_session(self, session_id: int, chat_id: int) -> None:
         try:
             async with aiosqlite.connect(self.db_path) as db:
-                await db.execute("DELETE FROM drops WHERE session_id = ? AND chat_id = ?", (session_id, chat_id))
+                await db.execute(
+                    "DELETE FROM drops WHERE session_id = ? AND chat_id = ?",
+                    (session_id, chat_id),
+                )
                 await db.commit()
         except Exception as e:
             logger.error(f"Error deleting drops by session: {e}")
@@ -884,26 +967,31 @@ class DatabaseManager:
     async def delete_signouts_by_session(self, session_id: int, chat_id: int) -> None:
         try:
             async with aiosqlite.connect(self.db_path) as db:
-                await db.execute("DELETE FROM done WHERE session_id = ? AND chat_id = ?", (session_id, chat_id))
+                await db.execute(
+                    "DELETE FROM done WHERE session_id = ? AND chat_id = ?",
+                    (session_id, chat_id),
+                )
                 await db.commit()
         except Exception as e:
             logger.error(f"Error deleting signouts by session: {e}")
 
     # Session lookup helpers
-    async def get_active_session(self, chat_id: int, topic_id: int = None) -> Optional[Dict[str, Any]]:
+    async def get_active_session(
+        self, chat_id: int, topic_id: int = None
+    ) -> Optional[Dict[str, Any]]:
         try:
             async with aiosqlite.connect(self.db_path) as db:
                 db.row_factory = aiosqlite.Row
                 if topic_id:
                     async with db.execute(
                         "SELECT * FROM sessions WHERE chat_id = ? AND active = 1 AND topic_id = ? LIMIT 1",
-                        (chat_id, topic_id)
+                        (chat_id, topic_id),
                     ) as cursor:
                         row = await cursor.fetchone()
                 else:
                     async with db.execute(
                         "SELECT * FROM sessions WHERE chat_id = ? AND active = 1 ORDER BY start_time DESC LIMIT 1",
-                        (chat_id,)
+                        (chat_id,),
                     ) as cursor:
                         row = await cursor.fetchone()
                 return dict(row) if row else None
@@ -917,20 +1005,22 @@ class DatabaseManager:
             return None
         data = dict(row)
         return SessionModel(
-            id=data.get('id'),
-            chat_id=data.get('chat_id'),
-            chat_title=data.get('chat_title') or data.get('title') or "",
-            start_time=data.get('start_time'),
-            end_time=data.get('end_time'),
-            active=bool(data.get('active')),
-            signout_active=bool(data.get('signout_active')),
-            signout_start=data.get('signout_start'),
-            signout_end=data.get('signout_end'),
-            start_message_id=data.get('start_message_id'),
-            topic_id=data.get('topic_id')
+            id=data.get("id"),
+            chat_id=data.get("chat_id"),
+            chat_title=data.get("chat_title") or data.get("title") or "",
+            start_time=data.get("start_time"),
+            end_time=data.get("end_time"),
+            active=bool(data.get("active")),
+            signout_active=bool(data.get("signout_active")),
+            signout_start=data.get("signout_start"),
+            signout_end=data.get("signout_end"),
+            start_message_id=data.get("start_message_id"),
+            topic_id=data.get("topic_id"),
         )
 
-    async def get_active_session_obj(self, chat_id: int, topic_id: int = None) -> Optional[SessionModel]:
+    async def get_active_session_obj(
+        self, chat_id: int, topic_id: int = None
+    ) -> Optional[SessionModel]:
         """Return an active session as a `Session` dataclass (or None)."""
         try:
             async with aiosqlite.connect(self.db_path) as db:
@@ -938,13 +1028,13 @@ class DatabaseManager:
                 if topic_id:
                     async with db.execute(
                         "SELECT * FROM sessions WHERE chat_id = ? AND active = 1 AND topic_id = ? LIMIT 1",
-                        (chat_id, topic_id)
+                        (chat_id, topic_id),
                     ) as cursor:
                         row = await cursor.fetchone()
                 else:
                     async with db.execute(
                         "SELECT * FROM sessions WHERE chat_id = ? AND active = 1 ORDER BY start_time DESC LIMIT 1",
-                        (chat_id,)
+                        (chat_id,),
                     ) as cursor:
                         row = await cursor.fetchone()
                 return self._row_to_session(row) if row else None
@@ -952,30 +1042,39 @@ class DatabaseManager:
             logger.error(f"Error getting active session object: {e}")
             return None
 
-    async def set_session_signout_active(self, session_id: int, chat_id: int, active: bool) -> None:
+    async def set_session_signout_active(
+        self, session_id: int, chat_id: int, active: bool
+    ) -> None:
         try:
             async with aiosqlite.connect(self.db_path) as db:
                 if active:
-                    await db.execute("UPDATE sessions SET signout_active = 1, signout_start = CURRENT_TIMESTAMP WHERE id = ? AND chat_id = ?", (session_id, chat_id))
+                    await db.execute(
+                        "UPDATE sessions SET signout_active = 1, signout_start = CURRENT_TIMESTAMP WHERE id = ? AND chat_id = ?",
+                        (session_id, chat_id),
+                    )
                 else:
-                    await db.execute("UPDATE sessions SET signout_active = 0, signout_end = CURRENT_TIMESTAMP WHERE id = ? AND chat_id = ?", (session_id, chat_id))
+                    await db.execute(
+                        "UPDATE sessions SET signout_active = 0, signout_end = CURRENT_TIMESTAMP WHERE id = ? AND chat_id = ?",
+                        (session_id, chat_id),
+                    )
                 await db.commit()
         except Exception as e:
             logger.error(f"Error setting signout active: {e}")
-    
+
     async def get_active_sessions_count(self, chat_id: int) -> int:
         """Get active sessions count for a chat."""
         try:
             async with aiosqlite.connect(self.db_path) as db:
                 async with db.execute(
-                    "SELECT COUNT(*) FROM sessions WHERE chat_id = ? AND active = TRUE", (chat_id,)
+                    "SELECT COUNT(*) FROM sessions WHERE chat_id = ? AND active = TRUE",
+                    (chat_id,),
                 ) as cursor:
                     row = await cursor.fetchone()
                     return row[0] if row else 0
         except Exception as e:
             logger.error(f"Error getting active sessions count: {e}")
             return 0
-    
+
     async def get_total_drops_count(self, chat_id: int) -> int:
         """Get total drops count for a chat."""
         try:
@@ -988,7 +1087,7 @@ class DatabaseManager:
         except Exception as e:
             logger.error(f"Error getting total drops count: {e}")
             return 0
-    
+
     async def get_pending_payments_count(self) -> int:
         """Get pending payments count."""
         try:
@@ -1001,7 +1100,7 @@ class DatabaseManager:
         except Exception as e:
             logger.error(f"Error getting pending payments count: {e}")
             return 0
-    
+
     async def get_pending_payments(self) -> List[Dict[str, Any]]:
         """Get all pending payments."""
         try:
@@ -1023,7 +1122,7 @@ class DatabaseManager:
                 db.row_factory = aiosqlite.Row
                 async with db.execute(
                     "SELECT * FROM payments WHERE status = 'pending' AND user_id = ? ORDER BY created_at DESC",
-                    (user_id,)
+                    (user_id,),
                 ) as cursor:
                     rows = await cursor.fetchall()
                     return [dict(row) for row in rows]
@@ -1031,7 +1130,9 @@ class DatabaseManager:
             logger.error(f"Error getting user's pending payments: {e}")
             return []
 
-    async def get_payment_by_identifier(self, identifier: str) -> Optional[Dict[str, Any]]:
+    async def get_payment_by_identifier(
+        self, identifier: str
+    ) -> Optional[Dict[str, Any]]:
         """Lookup payment by id or invoice_id."""
         try:
             async with aiosqlite.connect(self.db_path) as db:
@@ -1039,14 +1140,18 @@ class DatabaseManager:
                 # Try numeric id
                 try:
                     pid = int(identifier)
-                    async with db.execute("SELECT * FROM payments WHERE id = ?", (pid,)) as cursor:
+                    async with db.execute(
+                        "SELECT * FROM payments WHERE id = ?", (pid,)
+                    ) as cursor:
                         row = await cursor.fetchone()
                         if row:
                             return dict(row)
                 except Exception:
                     pass
                 # Fallback to invoice_id
-                async with db.execute("SELECT * FROM payments WHERE invoice_id = ?", (identifier,)) as cursor:
+                async with db.execute(
+                    "SELECT * FROM payments WHERE invoice_id = ?", (identifier,)
+                ) as cursor:
                     row = await cursor.fetchone()
                     return dict(row) if row else None
         except Exception as e:
@@ -1057,10 +1162,12 @@ class DatabaseManager:
     async def set_config_value(self, key: str, value: str) -> bool:
         try:
             async with aiosqlite.connect(self.db_path) as db:
-                await db.execute("CREATE TABLE IF NOT EXISTS bot_config (key TEXT PRIMARY KEY, value TEXT)")
+                await db.execute(
+                    "CREATE TABLE IF NOT EXISTS bot_config (key TEXT PRIMARY KEY, value TEXT)"
+                )
                 await db.execute(
                     "INSERT INTO bot_config (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                    (key, value)
+                    (key, value),
                 )
                 await db.commit()
                 return True
@@ -1071,8 +1178,12 @@ class DatabaseManager:
     async def get_config_value(self, key: str) -> Optional[str]:
         try:
             async with aiosqlite.connect(self.db_path) as db:
-                await db.execute("CREATE TABLE IF NOT EXISTS bot_config (key TEXT PRIMARY KEY, value TEXT)")
-                async with db.execute("SELECT value FROM bot_config WHERE key = ?", (key,)) as cursor:
+                await db.execute(
+                    "CREATE TABLE IF NOT EXISTS bot_config (key TEXT PRIMARY KEY, value TEXT)"
+                )
+                async with db.execute(
+                    "SELECT value FROM bot_config WHERE key = ?", (key,)
+                ) as cursor:
                     row = await cursor.fetchone()
                     return row[0] if row else None
         except Exception as e:
@@ -1080,23 +1191,27 @@ class DatabaseManager:
             return None
 
     async def set_support_username(self, username: str) -> bool:
-        return await self.set_config_value('support_username', username)
+        return await self.set_config_value("support_username", username)
 
     async def get_support_username(self) -> Optional[str]:
-        return await self.get_config_value('support_username')
+        return await self.get_config_value("support_username")
 
     async def get_user_registered_xid(self, user_id: int) -> Optional[str]:
         """Return registered X username for a user, or None."""
         try:
             async with aiosqlite.connect(self.db_path) as db:
-                async with db.execute("SELECT x_username FROM xid_map WHERE tg_id = ?", (user_id,)) as cursor:
+                async with db.execute(
+                    "SELECT x_username FROM xid_map WHERE tg_id = ?", (user_id,)
+                ) as cursor:
                     row = await cursor.fetchone()
                     return row[0] if row and row[0] else None
         except Exception as e:
             logger.error(f"Error getting registered XID for {user_id}: {e}")
             return None
 
-    async def has_duplicate_drop(self, session_id: int, chat_id: int, status_id: str) -> bool:
+    async def has_duplicate_drop(
+        self, session_id: int, chat_id: int, status_id: str
+    ) -> bool:
         """Check if a drop with given status_id already exists in session."""
         try:
             if not self._migrated:
@@ -1124,53 +1239,64 @@ class DatabaseManager:
                 )
                 async with db.execute(
                     "SELECT COUNT(*) FROM drops WHERE session_id = ? AND chat_id = ? AND link LIKE '%' || ?",
-                    (session_id, chat_id, status_id)
+                    (session_id, chat_id, status_id),
                 ) as cursor:
                     row = await cursor.fetchone()
                     return bool(row and int(row[0]) > 0)
         except Exception as e:
             logger.error(f"Error checking duplicate drop: {e}")
             return False
-    
+
     # Session methods
-    async def create_session(self, chat_id: int, chat_title: str, topic_id: int = None) -> int:
+    async def create_session(
+        self, chat_id: int, chat_title: str, topic_id: int = None
+    ) -> int:
         """Create a new session."""
         try:
             async with aiosqlite.connect(self.db_path) as db:
                 while True:
                     sid = random.randint(10000000, 99999999)
-                    async with db.execute("SELECT 1 FROM sessions WHERE id = ?", (sid,)) as cursor:
+                    async with db.execute(
+                        "SELECT 1 FROM sessions WHERE id = ?", (sid,)
+                    ) as cursor:
                         row = await cursor.fetchone()
                         if not row:
                             break
                 await db.execute(
                     """INSERT INTO sessions (id, chat_id, chat_title, active, topic_id) 
                        VALUES (?, ?, ?, 1, ?)""",
-                    (sid, chat_id, chat_title or "", topic_id)
+                    (sid, chat_id, chat_title or "", topic_id),
                 )
                 await db.commit()
                 return sid
         except Exception as e:
             logger.error(f"Error creating session: {e}")
             raise
-    
+
     async def end_session(self, session_id: int) -> None:
         """End a session."""
         try:
             async with aiosqlite.connect(self.db_path) as db:
                 await db.execute(
                     "UPDATE sessions SET active = FALSE, end_time = CURRENT_TIMESTAMP WHERE id = ?",
-                    (session_id,)
+                    (session_id,),
                 )
                 await db.commit()
         except Exception as e:
             logger.error(f"Error ending session: {e}")
             raise
-    
+
     # Drop methods
-    async def add_drop(self, session_id: int, chat_id: int, tg_id: int, 
-                      tg_username: str, x_username: str, link: str, 
-                      topic_id: int = None) -> int:
+    async def add_drop(
+        self,
+        session_id: int,
+        chat_id: int,
+        tg_id: int,
+        tg_username: str,
+        x_username: str,
+        link: str,
+        topic_id: int = None,
+    ) -> int:
         """Add a new drop."""
         try:
             if not self._migrated:
@@ -1200,7 +1326,15 @@ class DatabaseManager:
                     """INSERT INTO drops 
                        (session_id, chat_id, tg_id, tg_username, x_username, link, topic_id) 
                        VALUES (?, ?, ?, ?, ?, ?, ?)""",
-                    (session_id, chat_id, tg_id, tg_username, x_username, link, topic_id)
+                    (
+                        session_id,
+                        chat_id,
+                        tg_id,
+                        tg_username,
+                        x_username,
+                        link,
+                        topic_id,
+                    ),
                 )
                 drop_id = cursor.lastrowid
                 await db.commit()
@@ -1209,14 +1343,22 @@ class DatabaseManager:
             logger.error(f"Error adding drop: {e}")
             raise
 
-    async def add_drop_simple(self, chat_id: int, tg_id: int, tg_username: str, x_username: Optional[str], link: str, topic_id: Optional[int]) -> int:
+    async def add_drop_simple(
+        self,
+        chat_id: int,
+        tg_id: int,
+        tg_username: str,
+        x_username: Optional[str],
+        link: str,
+        topic_id: Optional[int],
+    ) -> int:
         """Add a drop without requiring a session_id; sets timestamp and status accepted by default."""
         try:
             async with aiosqlite.connect(self.db_path, uri=self._db_uri) as db:
                 cursor = await db.execute(
                     """INSERT INTO drops (session_id, chat_id, tg_id, tg_username, x_username, link, topic_id, timestamp, accepted)
                         VALUES (NULL, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, 1)""",
-                    (chat_id, tg_id, tg_username, x_username, link, topic_id)
+                    (chat_id, tg_id, tg_username, x_username, link, topic_id),
                 )
                 drop_id = cursor.lastrowid
                 await db.commit()
@@ -1231,8 +1373,18 @@ class DatabaseManager:
             if not fields:
                 return
             allowed = {
-                'session_id','chat_id','tg_id','tg_username','x_username','link',
-                'timestamp','message_id','topic_id','bot_message_id','accepted','accepted_at'
+                "session_id",
+                "chat_id",
+                "tg_id",
+                "tg_username",
+                "x_username",
+                "link",
+                "timestamp",
+                "message_id",
+                "topic_id",
+                "bot_message_id",
+                "accepted",
+                "accepted_at",
             }
             sets = []
             vals = []
@@ -1244,7 +1396,9 @@ class DatabaseManager:
                 return
             vals.append(drop_id)
             async with aiosqlite.connect(self.db_path, uri=self._db_uri) as db:
-                await db.execute(f"UPDATE drops SET {', '.join(sets)} WHERE id = ?", vals)
+                await db.execute(
+                    f"UPDATE drops SET {', '.join(sets)} WHERE id = ?", vals
+                )
                 await db.commit()
         except Exception as e:
             logger.error(f"Error updating drop {drop_id}: {e}")
@@ -1256,7 +1410,7 @@ class DatabaseManager:
                 db.row_factory = aiosqlite.Row
                 async with db.execute(
                     "SELECT id, chat_id, topic_id, tg_id, tg_username, x_username, link, accepted, accepted_at FROM drops WHERE id = ?",
-                    (drop_id,)
+                    (drop_id,),
                 ) as cursor:
                     row = await cursor.fetchone()
                     return dict(row) if row else None
@@ -1264,12 +1418,14 @@ class DatabaseManager:
             logger.error(f"Error getting drop {drop_id}: {e}")
             return None
 
-    async def get_user_drop_count(self, session_id: int, chat_id: int, tg_id: int) -> int:
+    async def get_user_drop_count(
+        self, session_id: int, chat_id: int, tg_id: int
+    ) -> int:
         try:
             async with aiosqlite.connect(self.db_path, uri=self._db_uri) as db:
                 async with db.execute(
                     "SELECT COUNT(*) FROM drops WHERE session_id = ? AND chat_id = ? AND tg_id = ?",
-                    (session_id, chat_id, tg_id)
+                    (session_id, chat_id, tg_id),
                 ) as cursor:
                     row = await cursor.fetchone()
                     return row[0] if row else 0
@@ -1277,13 +1433,15 @@ class DatabaseManager:
             logger.error(f"Error counting user drops: {e}")
             return 0
 
-    async def get_signout_active_session(self, chat_id: int) -> Optional[Dict[str, Any]]:
+    async def get_signout_active_session(
+        self, chat_id: int
+    ) -> Optional[Dict[str, Any]]:
         try:
             async with aiosqlite.connect(self.db_path) as db:
                 db.row_factory = aiosqlite.Row
                 async with db.execute(
                     "SELECT * FROM sessions WHERE chat_id = ? AND signout_active = 1 ORDER BY signout_start DESC LIMIT 1",
-                    (chat_id,)
+                    (chat_id,),
                 ) as cursor:
                     row = await cursor.fetchone()
                     return dict(row) if row else None
@@ -1291,20 +1449,18 @@ class DatabaseManager:
             logger.error(f"Error getting signout-active session: {e}")
             return None
 
-    async def get_signout_active_session_obj(self, chat_id: int) -> Optional[SessionModel]:
+    async def get_signout_active_session_obj(
+        self, chat_id: int
+    ) -> Optional[SessionModel]:
         try:
             async with aiosqlite.connect(self.db_path) as db:
                 db.row_factory = aiosqlite.Row
                 async with db.execute(
                     "SELECT * FROM sessions WHERE chat_id = ? AND signout_active = 1 ORDER BY signout_start DESC LIMIT 1",
-                    (chat_id,)
+                    (chat_id,),
                 ) as cursor:
                     row = await cursor.fetchone()
                     return self._row_to_session(row) if row else None
         except Exception as e:
             logger.error(f"Error getting signout-active session object: {e}")
             return None
-
-
-
-

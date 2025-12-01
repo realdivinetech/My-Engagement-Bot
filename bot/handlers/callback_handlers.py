@@ -2,7 +2,7 @@
 Callback handlers for the engagement bot.
 Handles all inline keyboard button callbacks.
 """
- 
+
 import logging
 from typing import Optional
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
@@ -18,29 +18,36 @@ from ..utils.formatters import format_admin_stats, format_topic_list, format_use
 
 logger = logging.getLogger(__name__)
 
+
 class CallbackHandlers:
     """Handles all callback query interactions."""
-    
-    def __init__(self, db_manager: DatabaseManager, payment_service: PaymentService, db_file: str):
+
+    def __init__(
+        self, db_manager: DatabaseManager, payment_service: PaymentService, db_file: str
+    ):
         self.db_manager = db_manager
         self.session_service = SessionService(db_manager)
         self.topic_service = TopicService(db_manager)
         self.payment_service = payment_service
         self.ban_handlers = BanHandlers(db_manager, db_file)
-    
-    async def handle_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+
+    async def handle_callback(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
         """Main callback handler - routes callbacks based on data."""
         try:
             query = update.callback_query
             if not query:
-                logger.warning("handle_callback called but update.callback_query is None")
+                logger.warning(
+                    "handle_callback called but update.callback_query is None"
+                )
                 return
 
             # Log incoming callback for debugging unresponsive-button issues
             callback_data = query.data or ""
-            user_id = (update.effective_user.id if update.effective_user else None)
-            chat_id = (update.effective_chat.id if update.effective_chat else None)
-            message_id = (query.message.message_id if query.message else None)
+            user_id = update.effective_user.id if update.effective_user else None
+            chat_id = update.effective_chat.id if update.effective_chat else None
+            message_id = query.message.message_id if query.message else None
             logger.info(
                 f"CallbackQuery received: user_id={user_id} chat_id={chat_id} "
                 f"message_id={message_id} data={callback_data}"
@@ -52,175 +59,332 @@ class CallbackHandlers:
             except Exception:
                 # Best-effort — keep processing even if answer fails
                 logger.exception("Failed to answer callback query")
-            
+
             # Robust routing: normalize token (left of first ':') and route
-            token = callback_data.split(':', 1)[0]
+            token = callback_data.split(":", 1)[0]
 
             # Admin-related tokens (legacy patterns included)
             admin_tokens = {
-                'admin_stats', 'admin_topics', 'admin_sessions', 'admin_payments',
-                'admin_bans', 'admin_leaderboard', 'admin_group_list', 'admin_menu',
-                'admin_exit', 'group_select', 'action', 'add_topic', 'edit_topic',
-                'payment_history', 'pending_payments', 'set_fine', 'set_drop_payment'
+                "admin_stats",
+                "admin_topics",
+                "admin_sessions",
+                "admin_payments",
+                "admin_bans",
+                "admin_leaderboard",
+                "admin_group_list",
+                "admin_menu",
+                "admin_exit",
+                "group_select",
+                "action",
+                "add_topic",
+                "edit_topic",
+                "payment_history",
+                "pending_payments",
+                "set_fine",
+                "set_drop_payment",
             }
 
             # Payment-related tokens
-            payment_tokens = {'payment', 'check_payment', 'cancel_payment', 'buydrop', 'pay', 'pay:close', 'pay:back', 'buy_drop'}
+            payment_tokens = {
+                "payment",
+                "check_payment",
+                "cancel_payment",
+                "buydrop",
+                "pay",
+                "pay:close",
+                "pay:back",
+                "buy_drop",
+            }
 
             # Ban/defaulter tokens
-            ban_tokens = {'ban', 'unban', 'mute', 'unmute', 'bandefaulters', 'mutedefaulters', 'warndefaulters', 'view_active_bans', 'ban_history'}
+            ban_tokens = {
+                "ban",
+                "unban",
+                "mute",
+                "unmute",
+                "bandefaulters",
+                "mutedefaulters",
+                "warndefaulters",
+                "view_active_bans",
+                "ban_history",
+            }
 
             # Topic tokens
-            topic_tokens = {'topic', 'topic_manage', 'topic_approve', 'topic_unapprove', 'topic_mode', 'topic_set_links', 'topic_set_signout'}
+            topic_tokens = {
+                "topic",
+                "topic_manage",
+                "topic_approve",
+                "topic_unapprove",
+                "topic_mode",
+                "topic_set_links",
+                "topic_set_signout",
+            }
 
             # Session/manual/general tokens
-            general_tokens = {'show_manual', 'show_rules', 'manual', 'manual_close', 'manual_next', 'manual_prev', 'manual_', 'nreact', 'nav'}
+            general_tokens = {
+                "show_manual",
+                "show_rules",
+                "manual",
+                "manual_close",
+                "manual_next",
+                "manual_prev",
+                "manual_",
+                "nreact",
+                "nav",
+            }
 
             # Determine handler
             try:
-                if token.startswith('admin') or token in admin_tokens or token == 'group_select' or token == 'action':
+                if (
+                    token.startswith("admin")
+                    or token in admin_tokens
+                    or token == "group_select"
+                    or token == "action"
+                ):
                     logger.info(f"Dispatching to admin handler for token={token}")
                     await self._handle_admin_callback(update, context, callback_data)
-                elif token.startswith('user') or callback_data.startswith('user_'):
+                elif token.startswith("user") or callback_data.startswith("user_"):
                     logger.info(f"Dispatching to user handler for token={token}")
                     await self._handle_user_callback(update, context, callback_data)
-                elif token in payment_tokens or callback_data.startswith('check_payment_'):
+                elif token in payment_tokens or callback_data.startswith(
+                    "check_payment_"
+                ):
                     logger.info(f"Dispatching to payment handler for token={token}")
                     await self._handle_payment_callback(update, context, callback_data)
-                elif token in ban_tokens or callback_data.startswith(('ban_', 'unban', 'mute', 'unmute')):
+                elif token in ban_tokens or callback_data.startswith(
+                    ("ban_", "unban", "mute", "unmute")
+                ):
                     logger.info(f"Dispatching to ban handler for token={token}")
                     await self._handle_ban_callback(update, context, callback_data)
-                elif token in topic_tokens or token.startswith('topic'):
+                elif token in topic_tokens or token.startswith("topic"):
                     logger.info(f"Dispatching to topic handler for token={token}")
                     await self._handle_topic_callback(update, context, callback_data)
-                elif token.startswith('session') or token in general_tokens or callback_data.startswith('manual_'):
-                    logger.info(f"Dispatching to session/general handler for token={token}")
+                elif (
+                    token.startswith("session")
+                    or token in general_tokens
+                    or callback_data.startswith("manual_")
+                ):
+                    logger.info(
+                        f"Dispatching to session/general handler for token={token}"
+                    )
                     # Prefer session handler for explicit session_ tokens, otherwise general
-                    if token.startswith('session'):
-                        await self._handle_session_callback(update, context, callback_data)
+                    if token.startswith("session"):
+                        await self._handle_session_callback(
+                            update, context, callback_data
+                        )
                     else:
-                        await self._handle_general_callback(update, context, callback_data)
+                        await self._handle_general_callback(
+                            update, context, callback_data
+                        )
                 else:
-                    logger.info(f"Dispatching to general handler (fallback) for token={token}")
+                    logger.info(
+                        f"Dispatching to general handler (fallback) for token={token}"
+                    )
                     await self._handle_general_callback(update, context, callback_data)
             except Exception:
-                logger.exception(f"Error dispatching callback token={token} data={callback_data}")
-                
+                logger.exception(
+                    f"Error dispatching callback token={token} data={callback_data}"
+                )
+
         except Exception:
             # Log full exception with stack trace for diagnostics
             logger.exception("Unhandled error in handle_callback")
             try:
                 # Try to notify the user if possible
-                if update and getattr(update, 'callback_query', None):
+                if update and getattr(update, "callback_query", None):
                     await update.callback_query.answer("❌ Error processing request.")
             except Exception:
                 logger.exception("Failed to send error answer to user")
-    
-    async def _handle_admin_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE, callback_data: str) -> None:
+
+    async def _handle_admin_callback(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE, callback_data: str
+    ) -> None:
         """Handle admin-related callbacks."""
         try:
             query = update.callback_query
             # Resolve target group from DM state if available
-            chat_id = context.user_data.get('target_group') or update.effective_chat.id
-            
-            if callback_data.startswith('group_select:'):
-                gid = int(callback_data.split(':')[1])
-                context.user_data['target_group'] = gid
-                title = (await self.db_manager.get_group(gid) or {}).get('title') or str(gid)
+            chat_id = context.user_data.get("target_group") or update.effective_chat.id
+
+            if callback_data.startswith("group_select:"):
+                gid = int(callback_data.split(":")[1])
+                context.user_data["target_group"] = gid
+                title = (await self.db_manager.get_group(gid) or {}).get(
+                    "title"
+                ) or str(gid)
                 keyboard = [
-                    [InlineKeyboardButton("📊 Group Stats", callback_data="admin_stats"), InlineKeyboardButton("🎯 Topics", callback_data="admin_topics")],
-                    [InlineKeyboardButton("📋 Sessions", callback_data="admin_sessions"), InlineKeyboardButton("💰 Payments", callback_data="admin_payments")],
-                    [InlineKeyboardButton("🚫 Bans", callback_data="admin_bans"), InlineKeyboardButton("🏆 Leaderboard", callback_data="admin_leaderboard")],
-                    [InlineKeyboardButton("⬅ Back", callback_data="admin_group_list"), InlineKeyboardButton("❌ Exit", callback_data="admin_exit")]
+                    [
+                        InlineKeyboardButton(
+                            "📊 Group Stats", callback_data="admin_stats"
+                        ),
+                        InlineKeyboardButton("🎯 Topics", callback_data="admin_topics"),
+                    ],
+                    [
+                        InlineKeyboardButton(
+                            "📋 Sessions", callback_data="admin_sessions"
+                        ),
+                        InlineKeyboardButton(
+                            "💰 Payments", callback_data="admin_payments"
+                        ),
+                    ],
+                    [
+                        InlineKeyboardButton("🚫 Bans", callback_data="admin_bans"),
+                        InlineKeyboardButton(
+                            "🏆 Leaderboard", callback_data="admin_leaderboard"
+                        ),
+                    ],
+                    [
+                        InlineKeyboardButton(
+                            "⬅ Back", callback_data="admin_group_list"
+                        ),
+                        InlineKeyboardButton("❌ Exit", callback_data="admin_exit"),
+                    ],
                 ]
                 await query.edit_message_text(
                     f"⚙ **Admin Panel for**: {title}\nSelect an option:",
                     reply_markup=InlineKeyboardMarkup(keyboard),
-                    parse_mode='Markdown'
+                    parse_mode="Markdown",
                 )
 
-            elif callback_data == 'admin_group_list':
+            elif callback_data == "admin_group_list":
                 groups = await self.db_manager.get_all_groups()
                 if not groups:
                     await query.edit_message_text("⚠️ No groups registered.")
                     return
-                keyboard = [[InlineKeyboardButton(g.get('title') or str(g.get('chat_id')), callback_data=f"group_select:{g.get('chat_id')}")]
-                            for g in groups]
-                await query.edit_message_text("🧩 Select a group to manage:", reply_markup=InlineKeyboardMarkup(keyboard))
+                keyboard = [
+                    [
+                        InlineKeyboardButton(
+                            g.get("title") or str(g.get("chat_id")),
+                            callback_data=f"group_select:{g.get('chat_id')}",
+                        )
+                    ]
+                    for g in groups
+                ]
+                await query.edit_message_text(
+                    "🧩 Select a group to manage:",
+                    reply_markup=InlineKeyboardMarkup(keyboard),
+                )
 
-            elif callback_data == 'admin_menu':
+            elif callback_data == "admin_menu":
                 # Go back to group admin panel
-                gid = context.user_data.get('target_group')
+                gid = context.user_data.get("target_group")
                 if not gid:
                     await query.answer("No group selected.")
                     return
-                context.user_data.pop('awaiting_ban_days', None)
-                context.user_data.pop('awaiting_autocheck', None)
-                title = (await self.db_manager.get_group(gid) or {}).get('title') or str(gid)
+                context.user_data.pop("awaiting_ban_days", None)
+                context.user_data.pop("awaiting_autocheck", None)
+                title = (await self.db_manager.get_group(gid) or {}).get(
+                    "title"
+                ) or str(gid)
                 keyboard = [
-                    [InlineKeyboardButton("📊 Group Stats", callback_data="admin_stats"), InlineKeyboardButton("🎯 Topics", callback_data="admin_topics")],
-                    [InlineKeyboardButton("📋 Sessions", callback_data="admin_sessions"), InlineKeyboardButton("💰 Payments", callback_data="admin_payments")],
-                    [InlineKeyboardButton("🚫 Bans", callback_data="admin_bans"), InlineKeyboardButton("🏆 Leaderboard", callback_data="admin_leaderboard")],
-                    [InlineKeyboardButton("⬅ Back", callback_data="admin_group_list"), InlineKeyboardButton("❌ Exit", callback_data="admin_exit")]
+                    [
+                        InlineKeyboardButton(
+                            "📊 Group Stats", callback_data="admin_stats"
+                        ),
+                        InlineKeyboardButton("🎯 Topics", callback_data="admin_topics"),
+                    ],
+                    [
+                        InlineKeyboardButton(
+                            "📋 Sessions", callback_data="admin_sessions"
+                        ),
+                        InlineKeyboardButton(
+                            "💰 Payments", callback_data="admin_payments"
+                        ),
+                    ],
+                    [
+                        InlineKeyboardButton("🚫 Bans", callback_data="admin_bans"),
+                        InlineKeyboardButton(
+                            "🏆 Leaderboard", callback_data="admin_leaderboard"
+                        ),
+                    ],
+                    [
+                        InlineKeyboardButton(
+                            "⬅ Back", callback_data="admin_group_list"
+                        ),
+                        InlineKeyboardButton("❌ Exit", callback_data="admin_exit"),
+                    ],
                 ]
                 await query.edit_message_text(
                     f"⚙ **Admin Panel for**: {title}\nSelect an option:",
                     reply_markup=InlineKeyboardMarkup(keyboard),
-                    parse_mode='Markdown'
+                    parse_mode="Markdown",
                 )
 
-            elif callback_data == 'admin_stats':
+            elif callback_data == "admin_stats":
                 stats_text = await format_admin_stats(self.db_manager, chat_id)
-                
+
                 keyboard = [
                     [InlineKeyboardButton("🔄 Refresh", callback_data="admin_stats")],
-                    [InlineKeyboardButton("⬅️ Back to Menu", callback_data="admin_menu")]
+                    [
+                        InlineKeyboardButton(
+                            "⬅️ Back to Menu", callback_data="admin_menu"
+                        )
+                    ],
                 ]
                 reply_markup = InlineKeyboardMarkup(keyboard)
-                
+
                 await query.edit_message_text(
                     f"📊 **Group Statistics**\n\n{stats_text}",
                     reply_markup=reply_markup,
-                    parse_mode='Markdown'
+                    parse_mode="Markdown",
                 )
-                
-            elif callback_data == 'admin_topics':
+
+            elif callback_data == "admin_topics":
                 topics = await self.db_manager.get_group_topics(chat_id)
                 topics_text = await format_topic_list(topics)
-                
+
                 keyboard = [
                     [
                         InlineKeyboardButton("➕ Add Topic", callback_data="add_topic"),
-                        InlineKeyboardButton("✏️ Edit Topic", callback_data="edit_topic")
+                        InlineKeyboardButton(
+                            "✏️ Edit Topic", callback_data="edit_topic"
+                        ),
                     ],
-                    [InlineKeyboardButton("⬅️ Back to Menu", callback_data="admin_menu")]
+                    [
+                        InlineKeyboardButton(
+                            "⬅️ Back to Menu", callback_data="admin_menu"
+                        )
+                    ],
                 ]
                 reply_markup = InlineKeyboardMarkup(keyboard)
-                
+
                 await query.edit_message_text(
                     f"📋 **Topic Management**\n\n{topics_text}",
                     reply_markup=reply_markup,
-                    parse_mode='Markdown'
+                    parse_mode="Markdown",
                 )
-                
-            elif callback_data == 'admin_payments':
+
+            elif callback_data == "admin_payments":
                 group_info = await self.db_manager.get_group(chat_id)
-                fine_amount = group_info.get('fine_amount', 5.00) if group_info else 5.00
-                drop_amount = group_info.get('drop_payment_amount', 6.00) if group_info else 6.00
-                
+                fine_amount = (
+                    group_info.get("fine_amount", 5.00) if group_info else 5.00
+                )
+                drop_amount = (
+                    group_info.get("drop_payment_amount", 6.00) if group_info else 6.00
+                )
+
                 keyboard = [
                     [
                         InlineKeyboardButton("💰 Set Fine", callback_data="set_fine"),
-                        InlineKeyboardButton("🎯 Set Drop Price", callback_data="set_drop_payment")
+                        InlineKeyboardButton(
+                            "🎯 Set Drop Price", callback_data="set_drop_payment"
+                        ),
                     ],
                     [
-                        InlineKeyboardButton("📊 Payment History", callback_data="payment_history"),
-                        InlineKeyboardButton("⏳ Pending Payments", callback_data="pending_payments")
+                        InlineKeyboardButton(
+                            "📊 Payment History", callback_data="payment_history"
+                        ),
+                        InlineKeyboardButton(
+                            "⏳ Pending Payments", callback_data="pending_payments"
+                        ),
                     ],
-                    [InlineKeyboardButton("⬅️ Back to Menu", callback_data="admin_menu")]
+                    [
+                        InlineKeyboardButton(
+                            "⬅️ Back to Menu", callback_data="admin_menu"
+                        )
+                    ],
                 ]
                 reply_markup = InlineKeyboardMarkup(keyboard)
-                
+
                 message = f"""
 💳 **Payment Settings**
 
@@ -234,61 +398,129 @@ class CallbackHandlers:
 
 Select an option to manage payments:
                 """
-                
+
                 await query.edit_message_text(
-                    message,
-                    reply_markup=reply_markup,
-                    parse_mode='Markdown'
+                    message, reply_markup=reply_markup, parse_mode="Markdown"
                 )
-            elif callback_data == 'set_fine':
-                context.user_data['awaiting_set_fine'] = True
-                await query.edit_message_text("Enter new fine amount in USD (e.g., 6.00)")
-            elif callback_data == 'set_drop_payment':
-                context.user_data['awaiting_set_drop'] = True
-                await query.edit_message_text("Enter new paid drop amount in USD (e.g., 6.00)")
-            elif callback_data == 'pending_payments':
+            elif callback_data == "set_fine":
+                context.user_data["awaiting_set_fine"] = True
+                await query.edit_message_text(
+                    "Enter new fine amount in USD (e.g., 6.00)"
+                )
+            elif callback_data == "set_drop_payment":
+                context.user_data["awaiting_set_drop"] = True
+                await query.edit_message_text(
+                    "Enter new paid drop amount in USD (e.g., 6.00)"
+                )
+            elif callback_data == "pending_payments":
                 rows = await self.db_manager.get_pending_payments()
                 if not rows:
                     await query.edit_message_text("No pending payments.")
                 else:
                     lines = ["⏳ Pending payments:"]
                     for r in rows[:25]:
-                        lines.append(f"- {r.get('invoice_id') or r.get('id')} | ${float(r.get('amount') or 0):.2f} {r.get('currency') or 'USD'} | {r.get('gateway')}")
-                    await query.edit_message_text("\n".join(lines)[:4000], reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="admin_payments")]]))
-            elif callback_data == 'payment_history':
-                gid = context.user_data.get('target_group') or update.effective_chat.id
+                        lines.append(
+                            f"- {r.get('invoice_id') or r.get('id')} | ${float(r.get('amount') or 0):.2f} {r.get('currency') or 'USD'} | {r.get('gateway')}"
+                        )
+                    await query.edit_message_text(
+                        "\n".join(lines)[:4000],
+                        reply_markup=InlineKeyboardMarkup(
+                            [
+                                [
+                                    InlineKeyboardButton(
+                                        "⬅️ Back", callback_data="admin_payments"
+                                    )
+                                ]
+                            ]
+                        ),
+                    )
+            elif callback_data == "payment_history":
+                gid = context.user_data.get("target_group") or update.effective_chat.id
                 rows = await self.db_manager.get_payment_history(gid, limit=25)
                 if not rows:
                     await query.edit_message_text("No payment history.")
                 else:
                     lines = ["📊 Payment history:"]
                     for r in rows:
-                        lines.append(f"- {r.get('invoice_id') or r.get('id')} | ${float(r.get('amount') or 0):.2f} {r.get('currency') or 'USD'} | {r.get('gateway')} | {r.get('status')}")
-                    await query.edit_message_text("\n".join(lines)[:4000], reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="admin_payments")]]))
-            elif callback_data == 'admin_sessions':
-                context.user_data.pop('awaiting_ban_days', None)
-                context.user_data.pop('awaiting_autocheck', None)
-                keyboard = [
-                    [InlineKeyboardButton("📊 Summary", callback_data="session_summary"), InlineKeyboardButton("🧾 Audit", callback_data="session_audit")],
-                    [InlineKeyboardButton("📜 Droplist", callback_data="session_droplist"), InlineKeyboardButton("❌ Defaulters", callback_data="session_defaulters")],
-                    [InlineKeyboardButton("🚫 Ban Defaulters", callback_data="session_bandefaulters"), InlineKeyboardButton("🕵 Auto Check", callback_data="session_autocheck")],
-                    [InlineKeyboardButton("🔁 Reset Data", callback_data="session_resetdata"), InlineKeyboardButton("📈 Stats", callback_data="session_stats")],
-                    [InlineKeyboardButton("⬅️ Back to Menu", callback_data="admin_menu")]
-                ]
-                await query.edit_message_text("📋 **Session Tools**\n\nChoose an action:", reply_markup=InlineKeyboardMarkup(keyboard), parse_mode='Markdown')
-                
-            elif callback_data == 'admin_bans':
-                active_bans = await self.db_manager.get_active_bans(chat_id)
-                
+                        lines.append(
+                            f"- {r.get('invoice_id') or r.get('id')} | ${float(r.get('amount') or 0):.2f} {r.get('currency') or 'USD'} | {r.get('gateway')} | {r.get('status')}"
+                        )
+                    await query.edit_message_text(
+                        "\n".join(lines)[:4000],
+                        reply_markup=InlineKeyboardMarkup(
+                            [
+                                [
+                                    InlineKeyboardButton(
+                                        "⬅️ Back", callback_data="admin_payments"
+                                    )
+                                ]
+                            ]
+                        ),
+                    )
+            elif callback_data == "admin_sessions":
+                context.user_data.pop("awaiting_ban_days", None)
+                context.user_data.pop("awaiting_autocheck", None)
                 keyboard = [
                     [
-                        InlineKeyboardButton("📋 Active Bans", callback_data="view_active_bans"),
-                        InlineKeyboardButton("📊 Ban History", callback_data="ban_history")
+                        InlineKeyboardButton(
+                            "📊 Summary", callback_data="session_summary"
+                        ),
+                        InlineKeyboardButton("🧾 Audit", callback_data="session_audit"),
                     ],
-                    [InlineKeyboardButton("⬅️ Back to Menu", callback_data="admin_menu")]
+                    [
+                        InlineKeyboardButton(
+                            "📜 Droplist", callback_data="session_droplist"
+                        ),
+                        InlineKeyboardButton(
+                            "❌ Defaulters", callback_data="session_defaulters"
+                        ),
+                    ],
+                    [
+                        InlineKeyboardButton(
+                            "🚫 Ban Defaulters", callback_data="session_bandefaulters"
+                        ),
+                        InlineKeyboardButton(
+                            "🕵 Auto Check", callback_data="session_autocheck"
+                        ),
+                    ],
+                    [
+                        InlineKeyboardButton(
+                            "🔁 Reset Data", callback_data="session_resetdata"
+                        ),
+                        InlineKeyboardButton("📈 Stats", callback_data="session_stats"),
+                    ],
+                    [
+                        InlineKeyboardButton(
+                            "⬅️ Back to Menu", callback_data="admin_menu"
+                        )
+                    ],
+                ]
+                await query.edit_message_text(
+                    "📋 **Session Tools**\n\nChoose an action:",
+                    reply_markup=InlineKeyboardMarkup(keyboard),
+                    parse_mode="Markdown",
+                )
+
+            elif callback_data == "admin_bans":
+                active_bans = await self.db_manager.get_active_bans(chat_id)
+
+                keyboard = [
+                    [
+                        InlineKeyboardButton(
+                            "📋 Active Bans", callback_data="view_active_bans"
+                        ),
+                        InlineKeyboardButton(
+                            "📊 Ban History", callback_data="ban_history"
+                        ),
+                    ],
+                    [
+                        InlineKeyboardButton(
+                            "⬅️ Back to Menu", callback_data="admin_menu"
+                        )
+                    ],
                 ]
                 reply_markup = InlineKeyboardMarkup(keyboard)
-                
+
                 message = f"""
 🚫 **Ban Management**
 
@@ -297,395 +529,615 @@ Select an option to manage payments:
 
 Select an option to manage bans:
                 """
-                
+
                 await query.edit_message_text(
-                    message,
-                    reply_markup=reply_markup,
-                    parse_mode='Markdown'
+                    message, reply_markup=reply_markup, parse_mode="Markdown"
                 )
-            elif callback_data == 'view_active_bans':
-                gid = context.user_data.get('target_group') or update.effective_chat.id
+            elif callback_data == "view_active_bans":
+                gid = context.user_data.get("target_group") or update.effective_chat.id
                 rows = await self.db_manager.get_active_bans(gid)
                 if not rows:
                     await query.edit_message_text("No active bans.")
                 else:
                     lines = ["🚫 Active bans:"]
                     for r in rows[:50]:
-                        lines.append(f"- @{r.get('tg_username') or r.get('tg_id')} | {r.get('reason')}")
-                    await query.edit_message_text("\n".join(lines)[:4000], reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="admin_bans")]]))
-            elif callback_data == 'ban_history':
-                gid = context.user_data.get('target_group') or update.effective_chat.id
+                        lines.append(
+                            f"- @{r.get('tg_username') or r.get('tg_id')} | {r.get('reason')}"
+                        )
+                    await query.edit_message_text(
+                        "\n".join(lines)[:4000],
+                        reply_markup=InlineKeyboardMarkup(
+                            [
+                                [
+                                    InlineKeyboardButton(
+                                        "⬅️ Back", callback_data="admin_bans"
+                                    )
+                                ]
+                            ]
+                        ),
+                    )
+            elif callback_data == "ban_history":
+                gid = context.user_data.get("target_group") or update.effective_chat.id
                 rows = await self.db_manager.get_ban_history(gid, limit=50)
                 if not rows:
                     await query.edit_message_text("No ban history.")
                 else:
                     lines = ["🧾 Ban history:"]
                     for r in rows:
-                        lines.append(f"- @{r.get('tg_username') or r.get('tg_id')} | {r.get('reason')} | {str(r.get('timestamp') or '')[:16]}")
-                    await query.edit_message_text("\n".join(lines)[:4000], reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="admin_bans")]]))
-            elif callback_data == 'admin_leaderboard':
-                gid = context.user_data.get('target_group') or update.effective_chat.id
+                        lines.append(
+                            f"- @{r.get('tg_username') or r.get('tg_id')} | {r.get('reason')} | {str(r.get('timestamp') or '')[:16]}"
+                        )
+                    await query.edit_message_text(
+                        "\n".join(lines)[:4000],
+                        reply_markup=InlineKeyboardMarkup(
+                            [
+                                [
+                                    InlineKeyboardButton(
+                                        "⬅️ Back", callback_data="admin_bans"
+                                    )
+                                ]
+                            ]
+                        ),
+                    )
+            elif callback_data == "admin_leaderboard":
+                gid = context.user_data.get("target_group") or update.effective_chat.id
                 from ..services.reputation_service import ReputationService
+
                 rep = ReputationService(self.db_manager)
                 lb = await rep.get_group_leaderboard(gid)
                 from ..utils.formatters import format_leaderboard
+
                 text = format_leaderboard(lb)
-                await query.edit_message_text(text, reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="admin_menu")]]), parse_mode='Markdown')
-                
+                await query.edit_message_text(
+                    text,
+                    reply_markup=InlineKeyboardMarkup(
+                        [[InlineKeyboardButton("⬅️ Back", callback_data="admin_menu")]]
+                    ),
+                    parse_mode="Markdown",
+                )
+
         except Exception as e:
             logger.error(f"Error in _handle_admin_callback: {e}")
             await query.answer("❌ Error processing admin request.")
 
-    async def _handle_session_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE, callback_data: str) -> None:
+    async def _handle_session_callback(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE, callback_data: str
+    ) -> None:
         """Handle session-related callbacks."""
         try:
             query = update.callback_query
-            chat_id = context.user_data.get('target_group') or update.effective_chat.id
-            if callback_data not in ('session_bandefaulters', 'session_autocheck'):
-                context.user_data.pop('awaiting_ban_days', None)
-                context.user_data.pop('awaiting_autocheck', None)
+            chat_id = context.user_data.get("target_group") or update.effective_chat.id
+            if callback_data not in ("session_bandefaulters", "session_autocheck"):
+                context.user_data.pop("awaiting_ban_days", None)
+                context.user_data.pop("awaiting_autocheck", None)
 
-            if callback_data == 'start_session':
-                topic_id = getattr(update.effective_message, 'message_thread_id', None)
-                title = getattr(update.effective_chat, 'title', None) or ''
-                success = await self.session_service.start_session(chat_id, title, topic_id)
+            if callback_data == "start_session":
+                topic_id = getattr(update.effective_message, "message_thread_id", None)
+                title = getattr(update.effective_chat, "title", None) or ""
+                success = await self.session_service.start_session(
+                    chat_id, title, topic_id
+                )
                 if success:
                     await query.edit_message_text(
                         "✅ **Session Started**\n\nUsers can now drop their links!",
-                        parse_mode='Markdown'
+                        parse_mode="Markdown",
                     )
                 else:
                     await query.answer("❌ Failed to start session.")
 
-            elif callback_data == 'end_session':
-                topic_id = getattr(update.effective_message, 'message_thread_id', None)
-                session = await self.session_service.get_active_session(chat_id, topic_id)
+            elif callback_data == "end_session":
+                topic_id = getattr(update.effective_message, "message_thread_id", None)
+                session = await self.session_service.get_active_session(
+                    chat_id, topic_id
+                )
                 if not session:
                     await query.answer("⚠️ No active session.")
                 else:
-                    sid = session.id if hasattr(session, 'id') else (session.get('id') if isinstance(session, dict) else None)
+                    sid = (
+                        session.id
+                        if hasattr(session, "id")
+                        else (session.get("id") if isinstance(session, dict) else None)
+                    )
                     if sid:
                         await self.session_service.end_session(sid, chat_id)
-                        await self.db_manager.set_session_signout_active(sid, chat_id, True)
+                        await self.db_manager.set_session_signout_active(
+                            sid, chat_id, True
+                        )
                         await query.edit_message_text(
                             "🔚 **Session Ended**\n\nSignout period started.",
-                            parse_mode='Markdown'
+                            parse_mode="Markdown",
                         )
                     else:
                         await query.answer("❌ Failed to determine session id.")
 
-            elif callback_data == 'session_summary':
+            elif callback_data == "session_summary":
                 session_id = None
                 session = await self.session_service.get_active_session(chat_id)
                 if not session:
-                    if hasattr(self.db_manager, 'get_last_concluded_session_obj'):
-                        session = await self.db_manager.get_last_concluded_session_obj(chat_id)
+                    if hasattr(self.db_manager, "get_last_concluded_session_obj"):
+                        session = await self.db_manager.get_last_concluded_session_obj(
+                            chat_id
+                        )
                     else:
-                        session_id = await self.db_manager.get_last_concluded_session(chat_id)
+                        session_id = await self.db_manager.get_last_concluded_session(
+                            chat_id
+                        )
                 if not session and not session_id:
                     await query.edit_message_text("⚠️ No session found.")
                     return
-                if session and hasattr(session, 'id'):
+                if session and hasattr(session, "id"):
                     session_id = session.id
                 drops = await self.db_manager.get_drops_by_session(session_id, chat_id)
                 total = len(drops)
-                accepted = await self.db_manager.get_accepted_count_by_session(session_id, chat_id)
-                defaulters = max(0, total - accepted)
-                msg = (
-                    f"📊 Session Summary\nSession ID: {session_id}\nTotal Drops: {total}\nAccepted / Done: {accepted}\nDefaulters: {defaulters}"
+                accepted = await self.db_manager.get_accepted_count_by_session(
+                    session_id, chat_id
                 )
-                await query.edit_message_text(msg, reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="admin_sessions")]]))
+                defaulters = max(0, total - accepted)
+                msg = f"📊 Session Summary\nSession ID: {session_id}\nTotal Drops: {total}\nAccepted / Done: {accepted}\nDefaulters: {defaulters}"
+                await query.edit_message_text(
+                    msg,
+                    reply_markup=InlineKeyboardMarkup(
+                        [
+                            [
+                                InlineKeyboardButton(
+                                    "⬅️ Back", callback_data="admin_sessions"
+                                )
+                            ]
+                        ]
+                    ),
+                )
 
-            elif callback_data == 'session_audit':
+            elif callback_data == "session_audit":
                 session_id = None
                 session = await self.session_service.get_active_session(chat_id)
                 if not session:
-                    if hasattr(self.db_manager, 'get_last_concluded_session_obj'):
-                        session = await self.db_manager.get_last_concluded_session_obj(chat_id)
+                    if hasattr(self.db_manager, "get_last_concluded_session_obj"):
+                        session = await self.db_manager.get_last_concluded_session_obj(
+                            chat_id
+                        )
                     else:
-                        session_id = await self.db_manager.get_last_concluded_session(chat_id)
+                        session_id = await self.db_manager.get_last_concluded_session(
+                            chat_id
+                        )
                 if not session and not session_id:
                     await query.edit_message_text("⚠️ No session found.")
                     return
-                if session and hasattr(session, 'id'):
+                if session and hasattr(session, "id"):
                     session_id = session.id
                 drops = await self.db_manager.get_drops_by_session(session_id, chat_id)
-                droppers_ids = {d.get('tg_id') for d in drops}
-                signouts = await self.db_manager.get_session_signouts(session_id, chat_id)
-                signout_ids = {s.get('tg_id') for s in signouts}
+                droppers_ids = {d.get("tg_id") for d in drops}
+                signouts = await self.db_manager.get_session_signouts(
+                    session_id, chat_id
+                )
+                signout_ids = {s.get("tg_id") for s in signouts}
                 defaulters = droppers_ids - signout_ids
-                lines = [f"🧾 Audit Report (session {session_id}):", "\nSigned-out users:"]
+                lines = [
+                    f"🧾 Audit Report (session {session_id}):",
+                    "\nSigned-out users:",
+                ]
                 if signouts:
                     for s in signouts:
-                        uname = s.get('tg_username') or str(s.get('tg_id'))
+                        uname = s.get("tg_username") or str(s.get("tg_id"))
                         lines.append(f"- @{uname}")
                 else:
                     lines.append("- None")
                 lines.append("\nDefaulters:")
                 if defaulters:
                     for d in drops:
-                        if d.get('tg_id') in defaulters:
-                            uname = d.get('tg_username') or str(d.get('tg_id'))
+                        if d.get("tg_id") in defaulters:
+                            uname = d.get("tg_username") or str(d.get("tg_id"))
                             lines.append(f"- @{uname}")
                 else:
                     lines.append("- None")
-                await query.edit_message_text("\n".join(lines)[:4000], reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="admin_sessions")]]))
+                await query.edit_message_text(
+                    "\n".join(lines)[:4000],
+                    reply_markup=InlineKeyboardMarkup(
+                        [
+                            [
+                                InlineKeyboardButton(
+                                    "⬅️ Back", callback_data="admin_sessions"
+                                )
+                            ]
+                        ]
+                    ),
+                )
 
-            elif callback_data == 'session_droplist':
+            elif callback_data == "session_droplist":
                 session_id = None
                 session = await self.session_service.get_active_session(chat_id)
                 if not session:
-                    if hasattr(self.db_manager, 'get_last_concluded_session_obj'):
-                        session = await self.db_manager.get_last_concluded_session_obj(chat_id)
+                    if hasattr(self.db_manager, "get_last_concluded_session_obj"):
+                        session = await self.db_manager.get_last_concluded_session_obj(
+                            chat_id
+                        )
                     else:
-                        session_id = await self.db_manager.get_last_concluded_session(chat_id)
+                        session_id = await self.db_manager.get_last_concluded_session(
+                            chat_id
+                        )
                 if not session and not session_id:
                     await query.edit_message_text("⚠️ No session found.")
                     return
-                if session and hasattr(session, 'id'):
+                if session and hasattr(session, "id"):
                     session_id = session.id
                 drops = await self.db_manager.get_drops_by_session(session_id, chat_id)
                 if not drops:
-                    await query.edit_message_text("No drops found.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="admin_sessions")]]))
+                    await query.edit_message_text(
+                        "No drops found.",
+                        reply_markup=InlineKeyboardMarkup(
+                            [
+                                [
+                                    InlineKeyboardButton(
+                                        "⬅️ Back", callback_data="admin_sessions"
+                                    )
+                                ]
+                            ]
+                        ),
+                    )
                     return
-                text = "📋 Droplist:\n\n" + "\n".join([f"- @{d.get('tg_username') or d.get('tg_id')}" for d in drops])
-                await query.edit_message_text(text[:4000], reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="admin_sessions")]]))
+                text = "📋 Droplist:\n\n" + "\n".join(
+                    [f"- @{d.get('tg_username') or d.get('tg_id')}" for d in drops]
+                )
+                await query.edit_message_text(
+                    text[:4000],
+                    reply_markup=InlineKeyboardMarkup(
+                        [
+                            [
+                                InlineKeyboardButton(
+                                    "⬅️ Back", callback_data="admin_sessions"
+                                )
+                            ]
+                        ]
+                    ),
+                )
 
-            elif callback_data == 'session_defaulters':
+            elif callback_data == "session_defaulters":
                 session_id = None
                 session = await self.session_service.get_active_session(chat_id)
                 if not session:
-                    if hasattr(self.db_manager, 'get_last_concluded_session_obj'):
-                        session = await self.db_manager.get_last_concluded_session_obj(chat_id)
+                    if hasattr(self.db_manager, "get_last_concluded_session_obj"):
+                        session = await self.db_manager.get_last_concluded_session_obj(
+                            chat_id
+                        )
                     else:
-                        session_id = await self.db_manager.get_last_concluded_session(chat_id)
+                        session_id = await self.db_manager.get_last_concluded_session(
+                            chat_id
+                        )
                 if not session and not session_id:
                     await query.edit_message_text("⚠️ No session found.")
                     return
-                if session and hasattr(session, 'id'):
+                if session and hasattr(session, "id"):
                     session_id = session.id
                 drops = await self.db_manager.get_drops_by_session(session_id, chat_id)
-                droppers_ids = {d.get('tg_id') for d in drops}
-                signouts = await self.db_manager.get_session_signouts(session_id, chat_id)
-                signout_ids = {s.get('tg_id') for s in signouts}
+                droppers_ids = {d.get("tg_id") for d in drops}
+                signouts = await self.db_manager.get_session_signouts(
+                    session_id, chat_id
+                )
+                signout_ids = {s.get("tg_id") for s in signouts}
                 defaulters = droppers_ids - signout_ids
                 if not defaulters:
-                    await query.edit_message_text("❌ No defaulters.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="admin_sessions")]]))
+                    await query.edit_message_text(
+                        "❌ No defaulters.",
+                        reply_markup=InlineKeyboardMarkup(
+                            [
+                                [
+                                    InlineKeyboardButton(
+                                        "⬅️ Back", callback_data="admin_sessions"
+                                    )
+                                ]
+                            ]
+                        ),
+                    )
                     return
-                text = "❌ Defaulters:\n\n" + "\n".join([f"- @{d.get('tg_username') or d.get('tg_id')}" for d in drops if d.get('tg_id') in defaulters])
-                await query.edit_message_text(text[:4000], reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="admin_sessions")]]))
+                text = "❌ Defaulters:\n\n" + "\n".join(
+                    [
+                        f"- @{d.get('tg_username') or d.get('tg_id')}"
+                        for d in drops
+                        if d.get("tg_id") in defaulters
+                    ]
+                )
+                await query.edit_message_text(
+                    text[:4000],
+                    reply_markup=InlineKeyboardMarkup(
+                        [
+                            [
+                                InlineKeyboardButton(
+                                    "⬅️ Back", callback_data="admin_sessions"
+                                )
+                            ]
+                        ]
+                    ),
+                )
 
-            elif callback_data == 'session_bandefaulters':
-                context.user_data['awaiting_ban_days'] = True
-                await query.edit_message_text("⏳ Enter number of days to ban defaulters (e.g. 3).")
+            elif callback_data == "session_bandefaulters":
+                context.user_data["awaiting_ban_days"] = True
+                await query.edit_message_text(
+                    "⏳ Enter number of days to ban defaulters (e.g. 3)."
+                )
 
-            elif callback_data == 'session_autocheck':
-                context.user_data['awaiting_autocheck'] = True
-                await query.edit_message_text("📋 Paste the X comment section text (copied from browser):")
+            elif callback_data == "session_autocheck":
+                context.user_data["awaiting_autocheck"] = True
+                await query.edit_message_text(
+                    "📋 Paste the X comment section text (copied from browser):"
+                )
 
-            elif callback_data == 'session_resetdata':
-                keyboard = [[InlineKeyboardButton("Yes", callback_data="confirm_reset:yes"), InlineKeyboardButton("No", callback_data="confirm_reset:no")]]
-                await query.edit_message_text("Are you sure you want to reset session data?", reply_markup=InlineKeyboardMarkup(keyboard))
+            elif callback_data == "session_resetdata":
+                keyboard = [
+                    [
+                        InlineKeyboardButton("Yes", callback_data="confirm_reset:yes"),
+                        InlineKeyboardButton("No", callback_data="confirm_reset:no"),
+                    ]
+                ]
+                await query.edit_message_text(
+                    "Are you sure you want to reset session data?",
+                    reply_markup=InlineKeyboardMarkup(keyboard),
+                )
 
-            elif callback_data == 'session_stats':
-                await query.edit_message_text("📈 Stats view coming soon.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="admin_sessions")]]))
+            elif callback_data == "session_stats":
+                await query.edit_message_text(
+                    "📈 Stats view coming soon.",
+                    reply_markup=InlineKeyboardMarkup(
+                        [
+                            [
+                                InlineKeyboardButton(
+                                    "⬅️ Back", callback_data="admin_sessions"
+                                )
+                            ]
+                        ]
+                    ),
+                )
 
         except Exception as e:
             logger.error(f"Error in _handle_session_callback: {e}")
             await query.answer("❌ Error processing session request.")
-    
-    async def _handle_user_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE, callback_data: str) -> None:
+
+    async def _handle_user_callback(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE, callback_data: str
+    ) -> None:
         """Handle user-related callbacks."""
         try:
             query = update.callback_query
             chat_id = update.effective_chat.id
             user_id = update.effective_user.id if update.effective_user else None
-            
-            if callback_data == 'user_stats':
+
+            if callback_data == "user_stats":
                 from ..services.reputation_service import ReputationService
+
                 reputation_service = ReputationService(self.db_manager)
-                
-                user_stats = await reputation_service.get_user_reputation(chat_id, user_id)
-                stats_text = format_user_stats(user_stats) if user_stats else "No data available yet."
-                
+
+                user_stats = await reputation_service.get_user_reputation(
+                    chat_id, user_id
+                )
+                stats_text = (
+                    format_user_stats(user_stats)
+                    if user_stats
+                    else "No data available yet."
+                )
+
                 # Show leaderboard button only to admins
                 try:
                     from ..utils.admin_check import is_admin
+
                     show_leaderboard = await is_admin(user_id, chat_id, context)
                 except Exception:
                     show_leaderboard = False
 
                 buttons = []
                 if show_leaderboard:
-                    buttons.append(InlineKeyboardButton("🏆 Leaderboard", callback_data="user_leaderboard"))
-                buttons.append(InlineKeyboardButton("📈 History", callback_data="user_history"))
+                    buttons.append(
+                        InlineKeyboardButton(
+                            "🏆 Leaderboard", callback_data="user_leaderboard"
+                        )
+                    )
+                buttons.append(
+                    InlineKeyboardButton("📈 History", callback_data="user_history")
+                )
 
                 keyboard = [
                     buttons,
-                    [InlineKeyboardButton("🔄 Refresh", callback_data="user_stats")]
+                    [InlineKeyboardButton("🔄 Refresh", callback_data="user_stats")],
                 ]
                 reply_markup = InlineKeyboardMarkup(keyboard)
-                
+
                 await query.edit_message_text(
                     f"📊 **Your Statistics**\n\n{stats_text}",
                     reply_markup=reply_markup,
-                    parse_mode='Markdown'
+                    parse_mode="Markdown",
                 )
-                
-            elif callback_data == 'user_leaderboard':
+
+            elif callback_data == "user_leaderboard":
                 # Only allow admins to view the group leaderboard via this callback
                 try:
                     from ..utils.admin_check import admin_only
+
                     if not await admin_only(update, context):
                         return
                 except Exception:
                     # If admin check fails unexpectedly, deny access
                     try:
-                        await update.callback_query.answer("🚫 Access denied.", show_alert=True)
+                        await update.callback_query.answer(
+                            "🚫 Access denied.", show_alert=True
+                        )
                     except Exception:
                         pass
                     return
                 from ..services.reputation_service import ReputationService
                 from ..utils.formatters import format_leaderboard
-                
+
                 reputation_service = ReputationService(self.db_manager)
                 leaderboard = await reputation_service.get_group_leaderboard(chat_id)
-                leaderboard_text = format_leaderboard(leaderboard) if leaderboard else "No leaderboard data yet."
-                
+                leaderboard_text = (
+                    format_leaderboard(leaderboard)
+                    if leaderboard
+                    else "No leaderboard data yet."
+                )
+
                 keyboard = [
                     [
                         InlineKeyboardButton("📊 My Stats", callback_data="user_stats"),
-                        InlineKeyboardButton("🔄 Refresh", callback_data="user_leaderboard")
+                        InlineKeyboardButton(
+                            "🔄 Refresh", callback_data="user_leaderboard"
+                        ),
                     ]
                 ]
                 reply_markup = InlineKeyboardMarkup(keyboard)
-                
+
                 await query.edit_message_text(
                     f"🏆 **Leaderboard**\n\n{leaderboard_text}",
                     reply_markup=reply_markup,
-                    parse_mode='Markdown'
+                    parse_mode="Markdown",
                 )
-                
-            elif callback_data == 'user_history':
-                drops = await self.db_manager.get_user_drops_scoped(chat_id, user_id, limit=5)
-                
+
+            elif callback_data == "user_history":
+                drops = await self.db_manager.get_user_drops_scoped(
+                    chat_id, user_id, limit=5
+                )
+
                 if drops:
                     history_text = ""
                     for i, drop in enumerate(drops, 1):
-                        status_emoji = "✅" if int(drop.get('accepted') or 0) == 1 else "⏳"
-                        handle = drop.get('x_username') or drop.get('tg_username') or str(drop.get('tg_id') or '')
-                        ts = str(drop.get('timestamp') or '')
-                        date_str = ts[:10] if ts else ''
+                        status_emoji = (
+                            "✅" if int(drop.get("accepted") or 0) == 1 else "⏳"
+                        )
+                        handle = (
+                            drop.get("x_username")
+                            or drop.get("tg_username")
+                            or str(drop.get("tg_id") or "")
+                        )
+                        ts = str(drop.get("timestamp") or "")
+                        date_str = ts[:10] if ts else ""
                         history_text += f"{i}. {status_emoji} {handle} - {date_str}\n"
                 else:
                     history_text = "No drops recorded yet."
-                
+
                 keyboard = [
                     [InlineKeyboardButton("📊 My Stats", callback_data="user_stats")],
-                    [InlineKeyboardButton("🔄 Refresh", callback_data="user_history")]
+                    [InlineKeyboardButton("🔄 Refresh", callback_data="user_history")],
                 ]
                 reply_markup = InlineKeyboardMarkup(keyboard)
-                
+
                 await query.edit_message_text(
                     f"📈 **Your Recent Activity**\n\n{history_text}",
                     reply_markup=reply_markup,
-                    parse_mode='Markdown'
+                    parse_mode="Markdown",
                 )
-                
+
         except Exception as e:
             logger.error(f"Error in _handle_user_callback: {e}")
             await query.answer("❌ Error processing user request.")
-    
-    async def _handle_payment_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE, callback_data: str) -> None:
+
+    async def _handle_payment_callback(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE, callback_data: str
+    ) -> None:
         """Handle payment-related callbacks."""
         try:
             query = update.callback_query
-            
-            if callback_data.startswith('pay_fine_'):
+
+            if callback_data.startswith("pay_fine_"):
                 # Extract gateway and ban_id from callback data
-                parts = callback_data.split('_')
+                parts = callback_data.split("_")
                 gateway = parts[2]
                 ban_id = int(parts[3])
-                
-                await self.ban_handlers.process_fine_payment(update, context, ban_id, gateway)
-                
-            elif callback_data.startswith('buy_drop'):
+
+                await self.ban_handlers.process_fine_payment(
+                    update, context, ban_id, gateway
+                )
+
+            elif callback_data.startswith("buy_drop"):
                 # Handle paid drop purchase
                 chat_id = update.effective_chat.id
                 topic_id = None
-                
-                if '_' in callback_data and len(callback_data.split('_')) > 2:
-                    topic_id = int(callback_data.split('_')[2])
-                
+
+                if "_" in callback_data and len(callback_data.split("_")) > 2:
+                    topic_id = int(callback_data.split("_")[2])
+
                 group_info = await self.db_manager.get_group(chat_id)
-                drop_amount = group_info.get('drop_payment_amount', 6.00) if group_info else 6.00
-                
+                drop_amount = (
+                    group_info.get("drop_payment_amount", 6.00) if group_info else 6.00
+                )
+
                 keyboard = [
                     [
-                        InlineKeyboardButton("💳 Cryptomus", callback_data=f"pay_drop_cryptomus_{topic_id or 0}"),
-                        InlineKeyboardButton("💰 Heleket", callback_data=f"pay_drop_heleket_{topic_id or 0}")
+                        InlineKeyboardButton(
+                            "💳 Cryptomus",
+                            callback_data=f"pay_drop_cryptomus_{topic_id or 0}",
+                        ),
+                        InlineKeyboardButton(
+                            "💰 Heleket",
+                            callback_data=f"pay_drop_heleket_{topic_id or 0}",
+                        ),
                     ],
-                    [InlineKeyboardButton("❌ Cancel", callback_data="cancel_payment")]
+                    [InlineKeyboardButton("❌ Cancel", callback_data="cancel_payment")],
                 ]
                 reply_markup = InlineKeyboardMarkup(keyboard)
-                
+
                 await query.edit_message_text(
                     f"💰 **Purchase Drop Permission**\n\n"
                     f"Price: ${drop_amount:.2f}\n"
                     f"Choose payment method:",
                     reply_markup=reply_markup,
-                    parse_mode='Markdown'
+                    parse_mode="Markdown",
                 )
-                
-            elif callback_data.startswith('pay_drop_'):
+
+            elif callback_data.startswith("pay_drop_"):
                 # Process drop payment
-                parts = callback_data.split('_')
+                parts = callback_data.split("_")
                 gateway = parts[2]
-                topic_id = int(parts[3]) if parts[3] != '0' else None
-                
+                topic_id = int(parts[3]) if parts[3] != "0" else None
+
                 await self._process_drop_payment(update, context, gateway, topic_id)
-                
-            elif callback_data.startswith('check_payment_'):
-                payment_id = callback_data.split('_')[2]
-                
-                payment_status = await self.payment_service.check_payment_status(payment_id)
-                
-                if payment_status['status'] == 'completed':
+
+            elif callback_data.startswith("check_payment_"):
+                payment_id = callback_data.split("_")[2]
+
+                payment_status = await self.payment_service.check_payment_status(
+                    payment_id
+                )
+
+                if payment_status["status"] == "completed":
                     await query.edit_message_text(
                         "✅ **Payment Confirmed**\n\nYour payment has been processed successfully!",
-                        parse_mode='Markdown'
+                        parse_mode="Markdown",
                     )
-                elif payment_status['status'] == 'pending':
-                    keyboard = [[InlineKeyboardButton("🔄 Check Again", callback_data=f"check_payment_{payment_id}")]]
+                elif payment_status["status"] == "pending":
+                    keyboard = [
+                        [
+                            InlineKeyboardButton(
+                                "🔄 Check Again",
+                                callback_data=f"check_payment_{payment_id}",
+                            )
+                        ]
+                    ]
                     reply_markup = InlineKeyboardMarkup(keyboard)
-                    
+
                     await query.edit_message_text(
                         "⏳ **Payment Pending**\n\nYour payment is still being processed. Please wait...",
                         reply_markup=reply_markup,
-                        parse_mode='Markdown'
+                        parse_mode="Markdown",
                     )
                 else:
                     await query.edit_message_text(
                         "❌ **Payment Failed**\n\nPlease try again or contact support.",
-                        parse_mode='Markdown'
+                        parse_mode="Markdown",
                     )
-                    
+
         except Exception as e:
             logger.error(f"Error in _handle_payment_callback: {e}")
             await query.answer("❌ Error processing payment request.")
-    
-    async def _handle_ban_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE, callback_data: str) -> None:
+
+    async def _handle_ban_callback(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE, callback_data: str
+    ) -> None:
         """Handle ban-related callbacks."""
         try:
             query = update.callback_query
-            
-            if callback_data == 'appeal_ban':
+
+            if callback_data == "appeal_ban":
                 await self.ban_handlers.handle_ban_appeal(update, context)
-                
-            elif callback_data.startswith('ban_details_'):
-                ban_id = int(callback_data.split('_')[2])
+
+            elif callback_data.startswith("ban_details_"):
+                ban_id = int(callback_data.split("_")[2])
                 ban_info = await self.db_manager.get_ban(ban_id)
-                
+
                 if ban_info:
                     message = f"""
 🚫 **Ban Details**
@@ -695,27 +1147,33 @@ Select an option to manage bans:
 **Type:** {'Temporary' if ban_info.get('expires_at') else 'Permanent'}
 **Status:** {ban_info['status'].title()}
                     """
-                    
-                    keyboard = [[InlineKeyboardButton("💰 Pay Fine", callback_data="appeal_ban")]]
+
+                    keyboard = [
+                        [
+                            InlineKeyboardButton(
+                                "💰 Pay Fine", callback_data="appeal_ban"
+                            )
+                        ]
+                    ]
                     reply_markup = InlineKeyboardMarkup(keyboard)
-                    
+
                     await query.edit_message_text(
-                        message,
-                        reply_markup=reply_markup,
-                        parse_mode='Markdown'
+                        message, reply_markup=reply_markup, parse_mode="Markdown"
                     )
-                    
+
         except Exception as e:
             logger.error(f"Error in _handle_ban_callback: {e}")
             await query.answer("❌ Error processing ban request.")
-    
-    async def _handle_topic_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE, callback_data: str) -> None:
+
+    async def _handle_topic_callback(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE, callback_data: str
+    ) -> None:
         """Handle topic-related callbacks."""
         try:
             query = update.callback_query
-            chat_id = context.user_data.get('target_group') or update.effective_chat.id
-            
-            if callback_data == 'add_topic':
+            chat_id = context.user_data.get("target_group") or update.effective_chat.id
+
+            if callback_data == "add_topic":
                 await query.edit_message_text(
                     "➕ **Add New Topic**\n\n"
                     "To add a topic:\n"
@@ -723,10 +1181,10 @@ Select an option to manage bans:
                     "2. Use `/settopicmode <topic_id> <mode>`\n"
                     "3. Bot will automatically detect and configure it\n\n"
                     f"Available modes: {', '.join(TOPIC_MODES)}",
-                    parse_mode='Markdown'
+                    parse_mode="Markdown",
                 )
 
-            elif callback_data == 'edit_topic':
+            elif callback_data == "edit_topic":
                 topics = await self.db_manager.get_group_topics(chat_id)
                 if not topics:
                     await query.edit_message_text("No topics found in this group.")
@@ -734,16 +1192,26 @@ Select an option to manage bans:
                 lines = ["🎯 Select a topic to manage:"]
                 keyboard = []
                 for t in topics[:25]:
-                    tid = t.get('topic_id')
-                    tname = t.get('topic_name') or f"Topic {tid}"
+                    tid = t.get("topic_id")
+                    tname = t.get("topic_name") or f"Topic {tid}"
                     lines.append(f"• {tname} (ID: {tid})")
-                    keyboard.append([InlineKeyboardButton(f"Manage {tid}", callback_data=f"topic_manage:{tid}")])
-                keyboard.append([InlineKeyboardButton("⬅️ Back", callback_data="admin_topics")])
-                await query.edit_message_text("\n".join(lines), reply_markup=InlineKeyboardMarkup(keyboard))
+                    keyboard.append(
+                        [
+                            InlineKeyboardButton(
+                                f"Manage {tid}", callback_data=f"topic_manage:{tid}"
+                            )
+                        ]
+                    )
+                keyboard.append(
+                    [InlineKeyboardButton("⬅️ Back", callback_data="admin_topics")]
+                )
+                await query.edit_message_text(
+                    "\n".join(lines), reply_markup=InlineKeyboardMarkup(keyboard)
+                )
 
-            elif callback_data.startswith('topic_manage:'):
+            elif callback_data.startswith("topic_manage:"):
                 try:
-                    topic_id = int(callback_data.split(':')[1])
+                    topic_id = int(callback_data.split(":")[1])
                 except Exception:
                     await query.answer("Invalid topic id")
                     return
@@ -751,106 +1219,173 @@ Select an option to manage bans:
                 if not topic:
                     await query.answer("Topic not found")
                     return
-                mode = topic.get('mode', 'session')
-                approved = topic.get('approved', False)
-                name = topic.get('topic_name') or f"Topic {topic_id}"
-                status = 'Approved' if approved else 'Pending'
+                mode = topic.get("mode", "session")
+                approved = topic.get("approved", False)
+                name = topic.get("topic_name") or f"Topic {topic_id}"
+                status = "Approved" if approved else "Pending"
                 text = f"📌 {name} (ID: {topic_id})\nMode: {mode}\nStatus: {status}\n\nSelect an action:"
                 keyboard = [
-                    [InlineKeyboardButton("✅ Approve", callback_data=f"topic_approve:{topic_id}"), InlineKeyboardButton("🚫 Unapprove", callback_data=f"topic_unapprove:{topic_id}")],
-                    [InlineKeyboardButton("🧭 Session Mode", callback_data=f"topic_mode:{topic_id}:session"), InlineKeyboardButton("🔗 Links Mode", callback_data=f"topic_set_links:{topic_id}")],
-                    [InlineKeyboardButton("📝 Set Signout", callback_data=f"topic_set_signout:{topic_id}")],
-                    [InlineKeyboardButton("⬅️ Back", callback_data="edit_topic")]
+                    [
+                        InlineKeyboardButton(
+                            "✅ Approve", callback_data=f"topic_approve:{topic_id}"
+                        ),
+                        InlineKeyboardButton(
+                            "🚫 Unapprove", callback_data=f"topic_unapprove:{topic_id}"
+                        ),
+                    ],
+                    [
+                        InlineKeyboardButton(
+                            "🧭 Session Mode",
+                            callback_data=f"topic_mode:{topic_id}:session",
+                        ),
+                        InlineKeyboardButton(
+                            "🔗 Links Mode", callback_data=f"topic_set_links:{topic_id}"
+                        ),
+                    ],
+                    [
+                        InlineKeyboardButton(
+                            "📝 Set Signout",
+                            callback_data=f"topic_set_signout:{topic_id}",
+                        )
+                    ],
+                    [InlineKeyboardButton("⬅️ Back", callback_data="edit_topic")],
                 ]
-                await query.edit_message_text(text, reply_markup=InlineKeyboardMarkup(keyboard))
+                await query.edit_message_text(
+                    text, reply_markup=InlineKeyboardMarkup(keyboard)
+                )
 
-            elif callback_data.startswith('topic_approve:'):
-                tid = int(callback_data.split(':')[1])
+            elif callback_data.startswith("topic_approve:"):
+                tid = int(callback_data.split(":")[1])
                 await self.topic_service.approve_topic(tid, True)
                 await query.answer("Approved")
-                await query.edit_message_reply_markup(InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="edit_topic")]]))
+                await query.edit_message_reply_markup(
+                    InlineKeyboardMarkup(
+                        [[InlineKeyboardButton("⬅️ Back", callback_data="edit_topic")]]
+                    )
+                )
 
-            elif callback_data.startswith('topic_unapprove:'):
-                tid = int(callback_data.split(':')[1])
+            elif callback_data.startswith("topic_unapprove:"):
+                tid = int(callback_data.split(":")[1])
                 await self.topic_service.approve_topic(tid, False)
                 await query.answer("Unapproved")
-                await query.edit_message_reply_markup(InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="edit_topic")]]))
+                await query.edit_message_reply_markup(
+                    InlineKeyboardMarkup(
+                        [[InlineKeyboardButton("⬅️ Back", callback_data="edit_topic")]]
+                    )
+                )
 
-            elif callback_data.startswith('topic_mode:'):
-                parts = callback_data.split(':')
+            elif callback_data.startswith("topic_mode:"):
+                parts = callback_data.split(":")
                 # Patterns: topic_mode:<id>:session OR topic_mode:<id>:links:<n>
                 if len(parts) >= 3:
                     tid = int(parts[1])
-                    if parts[2] == 'session':
-                        await self.topic_service.set_topic_mode(tid, chat_id, 'session')
+                    if parts[2] == "session":
+                        await self.topic_service.set_topic_mode(tid, chat_id, "session")
                         await query.answer("Set to session")
-                        await self._handle_topic_callback(update, context, f"topic_manage:{tid}")
-                    elif parts[2] == 'links' and len(parts) == 4:
+                        await self._handle_topic_callback(
+                            update, context, f"topic_manage:{tid}"
+                        )
+                    elif parts[2] == "links" and len(parts) == 4:
                         try:
                             count = int(parts[3])
                         except Exception:
                             count = DEFAULT_LINKS_COUNT
-                        await self.topic_service.set_topic_mode(tid, chat_id, f"links:{count}")
+                        await self.topic_service.set_topic_mode(
+                            tid, chat_id, f"links:{count}"
+                        )
                         await query.answer(f"Links:{count}")
-                        await self._handle_topic_callback(update, context, f"topic_manage:{tid}")
+                        await self._handle_topic_callback(
+                            update, context, f"topic_manage:{tid}"
+                        )
                 else:
                     await query.answer("Invalid mode format")
 
-            elif callback_data.startswith('topic_set_links:'):
-                tid = int(callback_data.split(':')[1])
+            elif callback_data.startswith("topic_set_links:"):
+                tid = int(callback_data.split(":")[1])
                 # Offer quick presets
                 options = [5, 10, 15, 20, 30, 50]
-                keyboard = [[InlineKeyboardButton(f"{n} links", callback_data=f"topic_mode:{tid}:links:{n}") for n in options[:3]],
-                            [InlineKeyboardButton(f"{n} links", callback_data=f"topic_mode:{tid}:links:{n}") for n in options[3:]]]
-                keyboard.append([InlineKeyboardButton("⬅️ Back", callback_data=f"topic_manage:{tid}")])
-                await query.edit_message_text("Select required reactions before drop:", reply_markup=InlineKeyboardMarkup(keyboard))
+                keyboard = [
+                    [
+                        InlineKeyboardButton(
+                            f"{n} links", callback_data=f"topic_mode:{tid}:links:{n}"
+                        )
+                        for n in options[:3]
+                    ],
+                    [
+                        InlineKeyboardButton(
+                            f"{n} links", callback_data=f"topic_mode:{tid}:links:{n}"
+                        )
+                        for n in options[3:]
+                    ],
+                ]
+                keyboard.append(
+                    [
+                        InlineKeyboardButton(
+                            "⬅️ Back", callback_data=f"topic_manage:{tid}"
+                        )
+                    ]
+                )
+                await query.edit_message_text(
+                    "Select required reactions before drop:",
+                    reply_markup=InlineKeyboardMarkup(keyboard),
+                )
 
-            elif callback_data.startswith('topic_set_signout:'):
-                tid = int(callback_data.split(':')[1])
+            elif callback_data.startswith("topic_set_signout:"):
+                tid = int(callback_data.split(":")[1])
                 await self.db_manager.set_signout_topic(chat_id, tid)
                 await query.answer("Signout set")
-                await self._handle_topic_callback(update, context, f"topic_manage:{tid}")
+                await self._handle_topic_callback(
+                    update, context, f"topic_manage:{tid}"
+                )
 
-            elif callback_data == 'refresh_topics':
+            elif callback_data == "refresh_topics":
                 topics = await self.db_manager.get_group_topics(chat_id)
                 topics_text = await format_topic_list(topics)
-                
+
                 keyboard = [
                     [
                         InlineKeyboardButton("➕ Add Topic", callback_data="add_topic"),
-                        InlineKeyboardButton("✏️ Edit Topic", callback_data="edit_topic")
+                        InlineKeyboardButton(
+                            "✏️ Edit Topic", callback_data="edit_topic"
+                        ),
                     ],
-                    [InlineKeyboardButton("🔄 Refresh", callback_data="refresh_topics")]
+                    [
+                        InlineKeyboardButton(
+                            "🔄 Refresh", callback_data="refresh_topics"
+                        )
+                    ],
                 ]
                 reply_markup = InlineKeyboardMarkup(keyboard)
-                
+
                 await query.edit_message_text(
                     f"📋 **Topic Management**\n\n{topics_text}",
                     reply_markup=reply_markup,
-                    parse_mode='Markdown'
+                    parse_mode="Markdown",
                 )
-                
+
         except Exception as e:
             logger.error(f"Error in _handle_topic_callback: {e}")
             await query.answer("❌ Error processing topic request.")
-    
-    
-    
-    async def _handle_general_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE, callback_data: str) -> None:
+
+    async def _handle_general_callback(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE, callback_data: str
+    ) -> None:
         """Handle general callbacks."""
         try:
             query = update.callback_query
-            
-            if callback_data == 'cancel_payment':
+
+            if callback_data == "cancel_payment":
                 await query.edit_message_text(
                     "❌ **Payment Cancelled**\n\nYou can start a new payment anytime.",
-                    parse_mode='Markdown'
+                    parse_mode="Markdown",
                 )
-                
-            elif callback_data == 'show_manual':
+
+            elif callback_data == "show_manual":
                 chat_id = update.effective_chat.id
                 group_info = await self.db_manager.get_group(chat_id)
-                group_mode = group_info.get('mode', 'session') if group_info else 'session'
+                group_mode = (
+                    group_info.get("mode", "session") if group_info else "session"
+                )
 
                 manual_text = f"""
 📖 **User Manual**
@@ -866,7 +1401,7 @@ Select an option to manage bans:
 **How to Engage:**
 """
 
-                if group_mode == 'session':
+                if group_mode == "session":
                     manual_text += """
 **Session Mode:**
 1. Wait for admin to start a session
@@ -879,8 +1414,8 @@ Select an option to manage bans:
 • Drop format: Just paste your X/Twitter link
 • Signout: Type "Done" in signout topic
 """
-                elif group_mode in ['20links', '30links']:
-                    reactions_needed = 20 if group_mode == '20links' else 30
+                elif group_mode in ["20links", "30links"]:
+                    reactions_needed = 20 if group_mode == "20links" else 30
                     manual_text += f"""
 **Reaction Mode ({reactions_needed} reactions):**
 1. Engage with {reactions_needed} posts since your last drop
@@ -893,7 +1428,7 @@ Select an option to manage bans:
 • No spam reactions or fake engagement
 • Quality over quantity - meaningful interactions count more
 """
-                elif group_mode == 'paid':
+                elif group_mode == "paid":
                     manual_text += """
 **Paid Mode:**
 1. Purchase a drop slot using /buydrop
@@ -926,14 +1461,18 @@ Need help? Contact group admins.
                 keyboard = [
                     [
                         InlineKeyboardButton("📋 Rules", callback_data="show_rules"),
-                        InlineKeyboardButton("📊 My Stats", callback_data="user_stats")
+                        InlineKeyboardButton("📊 My Stats", callback_data="user_stats"),
                     ]
                 ]
-                await query.edit_message_text(manual_text, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode='Markdown')
-                
-            elif callback_data.startswith('nreact:'):
+                await query.edit_message_text(
+                    manual_text,
+                    reply_markup=InlineKeyboardMarkup(keyboard),
+                    parse_mode="Markdown",
+                )
+
+            elif callback_data.startswith("nreact:"):
                 try:
-                    drop_id_str = callback_data.split(':', 1)[1]
+                    drop_id_str = callback_data.split(":", 1)[1]
                     drop_id = int(drop_id_str)
                 except Exception:
                     await query.answer("❌ Invalid react action")
@@ -941,25 +1480,40 @@ Need help? Contact group admins.
                 user_id = update.effective_user.id
                 username = update.effective_user.username or ""
                 rs = ReactionService(self.db_manager)
-                await rs.record_reaction(drop_id, user_id, username, '✔')
+                await rs.record_reaction(drop_id, user_id, username, "✔")
                 count = await rs.get_reaction_count(drop_id)
                 drop = await self.db_manager.get_drop(drop_id)
                 if not drop:
                     await query.answer("Updated")
                     return
-                tg_display = f"@{drop.get('tg_username')}" if drop.get('tg_username') else str(drop.get('tg_id'))
-                link = drop.get('link') or ''
+                tg_display = (
+                    f"@{drop.get('tg_username')}"
+                    if drop.get("tg_username")
+                    else str(drop.get("tg_id"))
+                )
+                link = drop.get("link") or ""
                 text = f"📣 Drop by {tg_display}\n{link}\n\n✅ Reactions: {count}"
-                keyboard = InlineKeyboardMarkup([[
-                    InlineKeyboardButton("✔ I engaged", callback_data=f"nreact:{drop_id}"),
-                    InlineKeyboardButton("👥 View reactors", callback_data=f"view_reactors:{drop_id}")
-                ]])
-                await query.edit_message_text(text, reply_markup=keyboard, disable_web_page_preview=True)
+                keyboard = InlineKeyboardMarkup(
+                    [
+                        [
+                            InlineKeyboardButton(
+                                "✔ I engaged", callback_data=f"nreact:{drop_id}"
+                            ),
+                            InlineKeyboardButton(
+                                "👥 View reactors",
+                                callback_data=f"view_reactors:{drop_id}",
+                            ),
+                        ]
+                    ]
+                )
+                await query.edit_message_text(
+                    text, reply_markup=keyboard, disable_web_page_preview=True
+                )
                 await query.answer("Recorded")
 
-            elif callback_data.startswith('view_reactors:'):
+            elif callback_data.startswith("view_reactors:"):
                 try:
-                    drop_id_str = callback_data.split(':', 1)[1]
+                    drop_id_str = callback_data.split(":", 1)[1]
                     drop_id = int(drop_id_str)
                 except Exception:
                     await query.answer("❌ Invalid request")
@@ -971,15 +1525,15 @@ Need help? Contact group admins.
                     return
                 parts = []
                 for r in reactors:
-                    uname = r.get('reacted_by_tg_username')
-                    uid = r.get('reacted_by_tg_id')
-                    emoji = r.get('emoji') or '✔'
-                    ts = r.get('reacted_at')
+                    uname = r.get("reacted_by_tg_username")
+                    uid = r.get("reacted_by_tg_id")
+                    emoji = r.get("emoji") or "✔"
+                    ts = r.get("reacted_at")
                     who = f"@{uname}" if uname else str(uid)
                     parts.append(f"{emoji} {who} — {ts}")
                 text = "\n".join(parts[:50])
                 await query.answer(text, show_alert=True)
-            elif callback_data == 'show_rules':
+            elif callback_data == "show_rules":
                 rules_text = """
 📋 **Engagement Rules**
 
@@ -1030,49 +1584,70 @@ Remember: This is about building a genuine engagement community. Play fair and h
                 keyboard = [
                     [
                         InlineKeyboardButton("📖 Manual", callback_data="show_manual"),
-                        InlineKeyboardButton("📊 My Stats", callback_data="user_stats")
+                        InlineKeyboardButton("📊 My Stats", callback_data="user_stats"),
                     ]
                 ]
-                await query.edit_message_text(rules_text, reply_markup=InlineKeyboardMarkup(keyboard), parse_mode='Markdown')
-                
+                await query.edit_message_text(
+                    rules_text,
+                    reply_markup=InlineKeyboardMarkup(keyboard),
+                    parse_mode="Markdown",
+                )
+
         except Exception as e:
             logger.error(f"Error in _handle_general_callback: {e}")
             await query.answer("❌ Error processing request.")
-    
-    async def _process_drop_payment(self, update: Update, context: ContextTypes.DEFAULT_TYPE, gateway: str, topic_id: Optional[int]) -> None:
+
+    async def _process_drop_payment(
+        self,
+        update: Update,
+        context: ContextTypes.DEFAULT_TYPE,
+        gateway: str,
+        topic_id: Optional[int],
+    ) -> None:
         """Process payment for paid drop permission."""
         try:
             query = update.callback_query
             user_id = update.effective_user.id
             chat_id = update.effective_chat.id
-            
+
             group_info = await self.db_manager.get_group(chat_id)
-            drop_amount = group_info.get('drop_payment_amount', 6.00) if group_info else 6.00
-            
+            drop_amount = (
+                group_info.get("drop_payment_amount", 6.00) if group_info else 6.00
+            )
+
             # Create payment
             payment_result = await self.payment_service.create_payment(
                 user_id=user_id,
                 amount=drop_amount,
                 gateway=gateway,
-                purpose='drop_permission',
-                chat_id=chat_id
+                purpose="drop_permission",
+                chat_id=chat_id,
             )
-            
-            if payment_result.get('success'):
+
+            if payment_result.get("success"):
                 payment_info = {
-                    'payment_url': payment_result['payment_url'],
-                    'payment_id': payment_result['payment_id']
+                    "payment_url": payment_result["payment_url"],
+                    "payment_id": payment_result["payment_id"],
                 }
-                
+
                 keyboard = [
-                    [InlineKeyboardButton("💳 Pay Now", url=payment_info['payment_url'])],
                     [
-                        InlineKeyboardButton("🔄 Check Status", callback_data=f"check_payment_{payment_info['payment_id']}"),
-                        InlineKeyboardButton("❌ Cancel", callback_data="cancel_payment")
-                    ]
+                        InlineKeyboardButton(
+                            "💳 Pay Now", url=payment_info["payment_url"]
+                        )
+                    ],
+                    [
+                        InlineKeyboardButton(
+                            "🔄 Check Status",
+                            callback_data=f"check_payment_{payment_info['payment_id']}",
+                        ),
+                        InlineKeyboardButton(
+                            "❌ Cancel", callback_data="cancel_payment"
+                        ),
+                    ],
                 ]
                 reply_markup = InlineKeyboardMarkup(keyboard)
-                
+
                 message = f"""
 💰 **Drop Payment Created**
 
@@ -1084,20 +1659,18 @@ After payment, you'll receive drop permission for this session.
 
 ⏰ Payment expires in 30 minutes.
                 """
-                
+
                 await query.edit_message_text(
-                    message,
-                    reply_markup=reply_markup,
-                    parse_mode='Markdown'
+                    message, reply_markup=reply_markup, parse_mode="Markdown"
                 )
-                
+
             else:
                 await query.answer(f"❌ {payment_result['error']}")
-                
+
         except Exception as e:
             logger.error(f"Error in _process_drop_payment: {e}")
             await query.answer("❌ Error creating payment.")
-    
+
     async def _count_recent_appeals(self, chat_id: int) -> int:
         """Count recent ban appeals."""
         try:

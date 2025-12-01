@@ -2,7 +2,7 @@
 Message handlers for the engagement bot.
 Handles drop processing, reaction detection, and message routing.
 """
- 
+
 import logging
 from typing import Dict, Any, Optional
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
@@ -12,8 +12,13 @@ from ..services.session_service import SessionService
 from ..services.topic_service import TopicService
 from ..services.reaction_service import ReactionService
 from ..utils.constants import (
-    SESSION_MODE, REACTION_20_MODE, REACTION_30_MODE, PAID_MODE,
-    TWITTER_URL_PATTERNS, SIGNOUT_PATTERNS, DEFAULT_LINKS_COUNT
+    SESSION_MODE,
+    REACTION_20_MODE,
+    REACTION_30_MODE,
+    PAID_MODE,
+    TWITTER_URL_PATTERNS,
+    SIGNOUT_PATTERNS,
+    DEFAULT_LINKS_COUNT,
 )
 from math import ceil
 from ..utils.validators import validate_twitter_link, extract_twitter_handle
@@ -23,99 +28,126 @@ from ..utils.messaging import safe_send_dm
 
 logger = logging.getLogger(__name__)
 
+
 class MessageHandlers:
     """Handles all message processing and routing."""
-    
+
     def __init__(self, db_manager: DatabaseManager):
         self.db_manager = db_manager
         self.session_service = SessionService(db_manager)
         self.topic_service = TopicService(db_manager)
         self.reaction_service = ReactionService(db_manager)
-    
-    async def handle_message(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+
+    async def handle_message(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
         """Main message handler - routes messages based on context."""
         try:
             message = update.effective_message
             if not message or not message.text:
                 return
-            
+
             chat_id = message.chat_id
-            topic_id = getattr(message, 'message_thread_id', None)
-            
+            topic_id = getattr(message, "message_thread_id", None)
+
             group_info = await self.db_manager.get_group(chat_id)
             if not group_info:
                 try:
-                    title = getattr(update.effective_chat, 'title', None) or 'Unknown'
+                    title = getattr(update.effective_chat, "title", None) or "Unknown"
                     await self.db_manager.add_group(chat_id, title)
                     group_info = await self.db_manager.get_group(chat_id)
                 except Exception:
                     return
-            
+
             # Route based on topic vs group
             if topic_id:
                 await self._handle_topic_message(update, context, topic_id)
             else:
                 await self._handle_group_message(update, context)
-                
+
         except Exception as e:
             logger.error(f"Error in handle_message: {e}")
-    
-    async def _handle_topic_message(self, update: Update, context: ContextTypes.DEFAULT_TYPE, topic_id: int) -> None:
+
+    async def _handle_topic_message(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE, topic_id: int
+    ) -> None:
         """Handle messages in topics."""
         try:
             message = update.effective_message
             if not message:
                 return
             chat_id = message.chat_id
-            
+
             # Get topic configuration
             topic_info = await self.db_manager.get_topic(chat_id, topic_id)
             if not topic_info:
                 try:
-                    await self.topic_service.register_topic(topic_id, chat_id, auto_approve=True)
+                    await self.topic_service.register_topic(
+                        topic_id, chat_id, auto_approve=True
+                    )
                     topic_info = await self.db_manager.get_topic(chat_id, topic_id)
                 except Exception:
                     topic_info = None
-            if not topic_info or not topic_info.get('approved', False):
+            if not topic_info or not topic_info.get("approved", False):
                 return
-            
-            topic_mode = topic_info.get('mode', SESSION_MODE)
-            
+
+            topic_mode = topic_info.get("mode", SESSION_MODE)
+
             # Handle based on topic mode
             if topic_mode == SESSION_MODE:
-                await self._handle_session_topic_message(update, context, topic_id, topic_info)
-            elif (isinstance(topic_mode, str) and (topic_mode.startswith('links') or topic_mode in [REACTION_20_MODE, REACTION_30_MODE])):
-                await self._handle_reaction_topic_message(update, context, topic_id, topic_info)
+                await self._handle_session_topic_message(
+                    update, context, topic_id, topic_info
+                )
+            elif isinstance(topic_mode, str) and (
+                topic_mode.startswith("links")
+                or topic_mode in [REACTION_20_MODE, REACTION_30_MODE]
+            ):
+                await self._handle_reaction_topic_message(
+                    update, context, topic_id, topic_info
+                )
             elif topic_mode == PAID_MODE:
-                await self._handle_paid_topic_message(update, context, topic_id, topic_info)
-                
+                await self._handle_paid_topic_message(
+                    update, context, topic_id, topic_info
+                )
+
         except Exception as e:
             logger.error(f"Error in _handle_topic_message: {e}")
-    
-    async def _handle_group_message(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+
+    async def _handle_group_message(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
         """Handle messages in main group."""
         try:
             message = update.effective_message
             if not message:
                 return
             chat_id = message.chat_id
-            
+
             # Get group configuration
             group_info = await self.db_manager.get_group(chat_id)
-            group_mode = group_info.get('mode', SESSION_MODE)
-            
+            group_mode = group_info.get("mode", SESSION_MODE)
+
             # Handle based on group mode
             if group_mode == SESSION_MODE:
                 await self._handle_session_group_message(update, context)
-            elif (isinstance(group_mode, str) and (str(group_mode).startswith('links') or group_mode in [REACTION_20_MODE, REACTION_30_MODE])):
+            elif isinstance(group_mode, str) and (
+                str(group_mode).startswith("links")
+                or group_mode in [REACTION_20_MODE, REACTION_30_MODE]
+            ):
                 await self._handle_reaction_group_message(update, context)
             elif group_mode == PAID_MODE:
                 await self._handle_paid_group_message(update, context)
-                
+
         except Exception as e:
             logger.error(f"Error in _handle_group_message: {e}")
-    
-    async def _handle_session_topic_message(self, update: Update, context: ContextTypes.DEFAULT_TYPE, topic_id: int, topic_info: Dict) -> None:
+
+    async def _handle_session_topic_message(
+        self,
+        update: Update,
+        context: ContextTypes.DEFAULT_TYPE,
+        topic_id: int,
+        topic_info: Dict,
+    ) -> None:
         """Handle messages in session mode topics."""
         try:
             message = update.effective_message
@@ -124,49 +156,92 @@ class MessageHandlers:
             chat_id = message.chat_id
             user_id = message.from_user.id
             text = message.text.strip()
-            
+
             # Check if this is signout topic
-            signout_topic_id = topic_info.get('signout_topic_id')
-            
+            signout_topic_id = topic_info.get("signout_topic_id")
+
             if topic_id == signout_topic_id:
                 # Handle signout
                 if any(pattern in text.lower() for pattern in SIGNOUT_PATTERNS):
                     await self._process_signout(update, context, topic_id)
                 return
-            
+
             if validate_twitter_link(text):
                 # Block during signout-active
                 try:
-                    signout_session = await self.db_manager.get_signout_active_session(chat_id)
+                    signout_session = await self.db_manager.get_signout_active_session(
+                        chat_id
+                    )
                     if signout_session:
                         try:
                             await message.delete()
                         except Exception:
                             pass
                         try:
-                            await safe_send_dm(context.bot, user_id, "⚠️ You can’t drop a link while signout is active.", group_id=chat_id, mention_username=(f"@{message.from_user.username}" if message.from_user.username else None))
+                            await safe_send_dm(
+                                context.bot,
+                                user_id,
+                                "⚠️ You can’t drop a link while signout is active.",
+                                group_id=chat_id,
+                                mention_username=(
+                                    f"@{message.from_user.username}"
+                                    if message.from_user.username
+                                    else None
+                                ),
+                            )
                         except Exception:
                             pass
                         return
                 except Exception:
                     pass
-                session = await self.session_service.get_active_session(chat_id, topic_id)
+                session = await self.session_service.get_active_session(
+                    chat_id, topic_id
+                )
                 if not session:
                     try:
                         await message.delete()
                     except Exception:
                         pass
                     try:
-                        await safe_send_dm(context.bot, user_id, "⚠️ No active session right now.", group_id=chat_id, mention_username=(f"@{message.from_user.username}" if message.from_user.username else None))
+                        await safe_send_dm(
+                            context.bot,
+                            user_id,
+                            "⚠️ No active session right now.",
+                            group_id=chat_id,
+                            mention_username=(
+                                f"@{message.from_user.username}"
+                                if message.from_user.username
+                                else None
+                            ),
+                        )
                     except Exception:
                         pass
                     return
-                await self._process_drop(update, context, text, topic_id=topic_id, delete_original=False, resend_structured=False, session_id=session.id if hasattr(session, 'id') else (session.get('id') if isinstance(session, dict) else None), reject_tracking=True)
-                
+                await self._process_drop(
+                    update,
+                    context,
+                    text,
+                    topic_id=topic_id,
+                    delete_original=False,
+                    resend_structured=False,
+                    session_id=(
+                        session.id
+                        if hasattr(session, "id")
+                        else (session.get("id") if isinstance(session, dict) else None)
+                    ),
+                    reject_tracking=True,
+                )
+
         except Exception as e:
             logger.error(f"Error in _handle_session_topic_message: {e}")
-    
-    async def _handle_reaction_topic_message(self, update: Update, context: ContextTypes.DEFAULT_TYPE, topic_id: int, topic_info: Dict) -> None:
+
+    async def _handle_reaction_topic_message(
+        self,
+        update: Update,
+        context: ContextTypes.DEFAULT_TYPE,
+        topic_id: int,
+        topic_info: Dict,
+    ) -> None:
         """Handle messages in reaction mode topics."""
         try:
             message = update.effective_message
@@ -175,16 +250,16 @@ class MessageHandlers:
             chat_id = message.chat_id
             user_id = message.from_user.id
             text = message.text.strip()
-            
+
             # Check for Twitter links
             if validate_twitter_link(text):
-                topic_mode = topic_info.get('mode')
+                topic_mode = topic_info.get("mode")
                 required_reactions = DEFAULT_LINKS_COUNT
                 try:
                     if isinstance(topic_mode, str):
-                        if topic_mode.startswith('links:'):
-                            required_reactions = int(topic_mode.split(':')[1])
-                        elif topic_mode == 'links':
+                        if topic_mode.startswith("links:"):
+                            required_reactions = int(topic_mode.split(":")[1])
+                        elif topic_mode == "links":
                             required_reactions = DEFAULT_LINKS_COUNT
                         elif topic_mode == REACTION_20_MODE:
                             required_reactions = 20
@@ -194,37 +269,71 @@ class MessageHandlers:
                     required_reactions = DEFAULT_LINKS_COUNT
                 # Bootstrap grace: allow first ceil(1.2 * required) accepted drops without reaction requirement
                 bootstrap_count = ceil(required_reactions * 1.2)
-                accepted_so_far = await self.db_manager.get_accepted_drops_in_topic(chat_id, topic_id)
+                accepted_so_far = await self.db_manager.get_accepted_drops_in_topic(
+                    chat_id, topic_id
+                )
 
                 if accepted_so_far < bootstrap_count:
-                    await self._process_drop(update, context, text, topic_id=topic_id, delete_original=True, resend_structured=True, clean_tracking=True, add_reaction_button=True, required_reactions=required_reactions)
-                    await self.reaction_service.reset_user_reactions(chat_id, user_id, topic_id)
+                    await self._process_drop(
+                        update,
+                        context,
+                        text,
+                        topic_id=topic_id,
+                        delete_original=True,
+                        resend_structured=True,
+                        clean_tracking=True,
+                        add_reaction_button=True,
+                        required_reactions=required_reactions,
+                    )
+                    await self.reaction_service.reset_user_reactions(
+                        chat_id, user_id, topic_id
+                    )
                     return
 
                 # Check if user has enough reactions
-                user_reactions = await self.reaction_service.get_user_reaction_count(chat_id, user_id, topic_id)
-                
+                user_reactions = await self.reaction_service.get_user_reaction_count(
+                    chat_id, user_id, topic_id
+                )
+
                 if user_reactions >= required_reactions:
-                    await self._process_drop(update, context, text, topic_id=topic_id, delete_original=True, resend_structured=True, clean_tracking=True, add_reaction_button=True, required_reactions=required_reactions)
+                    await self._process_drop(
+                        update,
+                        context,
+                        text,
+                        topic_id=topic_id,
+                        delete_original=True,
+                        resend_structured=True,
+                        clean_tracking=True,
+                        add_reaction_button=True,
+                        required_reactions=required_reactions,
+                    )
                     # Reset reaction count after successful drop
-                    await self.reaction_service.reset_user_reactions(chat_id, user_id, topic_id)
+                    await self.reaction_service.reset_user_reactions(
+                        chat_id, user_id, topic_id
+                    )
                 else:
                     needed = required_reactions - user_reactions
                     await message.reply_text(
                         f"❌ You need {needed} more reactions before you can drop.\n"
                         f"Current: {user_reactions}/{required_reactions}",
-                        quote=True
+                        quote=True,
                     )
                     # Delete the message
                     try:
                         await message.delete()
                     except Exception:
                         pass
-                
+
         except Exception as e:
             logger.error(f"Error in _handle_reaction_topic_message: {e}")
-    
-    async def _handle_paid_topic_message(self, update: Update, context: ContextTypes.DEFAULT_TYPE, topic_id: int, topic_info: Dict) -> None:
+
+    async def _handle_paid_topic_message(
+        self,
+        update: Update,
+        context: ContextTypes.DEFAULT_TYPE,
+        topic_id: int,
+        topic_info: Dict,
+    ) -> None:
         """Handle messages in paid mode topics."""
         try:
             message = update.effective_message
@@ -233,56 +342,88 @@ class MessageHandlers:
             chat_id = message.chat_id
             user_id = message.from_user.id
             text = message.text.strip()
-            
+
             # Check for Twitter links
             if validate_twitter_link(text):
                 # Check if user has paid for drop permission
-                has_permission = await self.db_manager.check_paid_drop_permission(chat_id, user_id, topic_id)
-                
+                has_permission = await self.db_manager.check_paid_drop_permission(
+                    chat_id, user_id, topic_id
+                )
+
                 if has_permission:
-                    await self._process_drop(update, context, text, topic_id, clean_tracking=True, add_reaction_button=True)
+                    await self._process_drop(
+                        update,
+                        context,
+                        text,
+                        topic_id,
+                        clean_tracking=True,
+                        add_reaction_button=True,
+                    )
                     # Remove permission after use
-                    await self.db_manager.use_paid_drop_permission(chat_id, user_id, topic_id)
+                    await self.db_manager.use_paid_drop_permission(
+                        chat_id, user_id, topic_id
+                    )
                 else:
-                    keyboard = [[InlineKeyboardButton("💰 Buy Drop Permission", callback_data=f"buy_drop_{topic_id}")]]
+                    keyboard = [
+                        [
+                            InlineKeyboardButton(
+                                "💰 Buy Drop Permission",
+                                callback_data=f"buy_drop_{topic_id}",
+                            )
+                        ]
+                    ]
                     reply_markup = InlineKeyboardMarkup(keyboard)
-                    
+
                     await message.reply_text(
                         "❌ You need to purchase drop permission for Drops.\n"
                         "Click the button below to buy access.",
                         reply_markup=reply_markup,
-                        quote=True
+                        quote=True,
                     )
                     # Delete the message
                     try:
                         await message.delete()
                     except Exception:
                         pass
-                
+
         except Exception as e:
             logger.error(f"Error in _handle_paid_topic_message: {e}")
-    
-    async def _handle_session_group_message(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+
+    async def _handle_session_group_message(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
         """Handle messages in session mode group."""
         try:
             message = update.effective_message
             if not message or not message.text:
                 return
             text = message.text.strip()
-            
+
             if validate_twitter_link(text):
                 chat_id = message.chat_id
                 user_id = message.from_user.id
                 # Block during signout-active
                 try:
-                    signout_session = await self.db_manager.get_signout_active_session(chat_id)
+                    signout_session = await self.db_manager.get_signout_active_session(
+                        chat_id
+                    )
                     if signout_session:
                         try:
                             await message.delete()
                         except Exception:
                             pass
                         try:
-                            await safe_send_dm(context.bot, user_id, "⚠️ You can’t drop a link while signout is active.", group_id=chat_id, mention_username=(f"@{message.from_user.username}" if message.from_user.username else None))
+                            await safe_send_dm(
+                                context.bot,
+                                user_id,
+                                "⚠️ You can’t drop a link while signout is active.",
+                                group_id=chat_id,
+                                mention_username=(
+                                    f"@{message.from_user.username}"
+                                    if message.from_user.username
+                                    else None
+                                ),
+                            )
                         except Exception:
                             pass
                         return
@@ -295,16 +436,39 @@ class MessageHandlers:
                     except Exception:
                         pass
                     try:
-                        await safe_send_dm(context.bot, user_id, "⚠️ No active session right now.", group_id=chat_id, mention_username=(f"@{message.from_user.username}" if message.from_user.username else None))
+                        await safe_send_dm(
+                            context.bot,
+                            user_id,
+                            "⚠️ No active session right now.",
+                            group_id=chat_id,
+                            mention_username=(
+                                f"@{message.from_user.username}"
+                                if message.from_user.username
+                                else None
+                            ),
+                        )
                     except Exception:
                         pass
                     return
-                await self._process_drop(update, context, text, delete_original=False, resend_structured=False, session_id=session.id if hasattr(session, 'id') else (session.get('id') if isinstance(session, dict) else None))
-                
+                await self._process_drop(
+                    update,
+                    context,
+                    text,
+                    delete_original=False,
+                    resend_structured=False,
+                    session_id=(
+                        session.id
+                        if hasattr(session, "id")
+                        else (session.get("id") if isinstance(session, dict) else None)
+                    ),
+                )
+
         except Exception as e:
             logger.error(f"Error in _handle_session_group_message: {e}")
-    
-    async def _handle_reaction_group_message(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+
+    async def _handle_reaction_group_message(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
         """Handle messages in reaction mode group."""
         try:
             message = update.effective_message
@@ -313,17 +477,17 @@ class MessageHandlers:
             chat_id = message.chat_id
             user_id = message.from_user.id
             text = message.text.strip()
-            
+
             # Check for Twitter links
             if validate_twitter_link(text):
                 group_info = await self.db_manager.get_group(chat_id)
-                group_mode = group_info.get('mode')
+                group_mode = group_info.get("mode")
                 required_reactions = DEFAULT_LINKS_COUNT
                 try:
                     if isinstance(group_mode, str):
-                        if str(group_mode).startswith('links:'):
-                            required_reactions = int(str(group_mode).split(':')[1])
-                        elif group_mode == 'links':
+                        if str(group_mode).startswith("links:"):
+                            required_reactions = int(str(group_mode).split(":")[1])
+                        elif group_mode == "links":
                             required_reactions = DEFAULT_LINKS_COUNT
                         elif group_mode == REACTION_20_MODE:
                             required_reactions = 20
@@ -334,17 +498,39 @@ class MessageHandlers:
 
                 # Bootstrap grace: first ceil(1.2 * required) accepted drops in group without reactions
                 bootstrap_count = ceil(required_reactions * 1.2)
-                accepted_so_far = await self.db_manager.get_accepted_drops_in_group(chat_id)
+                accepted_so_far = await self.db_manager.get_accepted_drops_in_group(
+                    chat_id
+                )
                 if accepted_so_far < bootstrap_count:
-                    await self._process_drop(update, context, text, delete_original=True, resend_structured=True, clean_tracking=True, add_reaction_button=True, required_reactions=required_reactions)
+                    await self._process_drop(
+                        update,
+                        context,
+                        text,
+                        delete_original=True,
+                        resend_structured=True,
+                        clean_tracking=True,
+                        add_reaction_button=True,
+                        required_reactions=required_reactions,
+                    )
                     await self.reaction_service.reset_user_reactions(chat_id, user_id)
                     return
 
                 # Check if user has enough reactions
-                user_reactions = await self.reaction_service.get_user_reaction_count(chat_id, user_id)
-                
+                user_reactions = await self.reaction_service.get_user_reaction_count(
+                    chat_id, user_id
+                )
+
                 if user_reactions >= required_reactions:
-                    await self._process_drop(update, context, text, delete_original=True, resend_structured=True, clean_tracking=True, add_reaction_button=True, required_reactions=required_reactions)
+                    await self._process_drop(
+                        update,
+                        context,
+                        text,
+                        delete_original=True,
+                        resend_structured=True,
+                        clean_tracking=True,
+                        add_reaction_button=True,
+                        required_reactions=required_reactions,
+                    )
                     # Reset reaction count after successful drop
                     await self.reaction_service.reset_user_reactions(chat_id, user_id)
                 else:
@@ -352,18 +538,20 @@ class MessageHandlers:
                     await message.reply_text(
                         f"❌ You need {needed} more reactions before you can drop.\n"
                         f"Current: {user_reactions}/{required_reactions}",
-                        quote=True
+                        quote=True,
                     )
                     # Delete the message
                     try:
                         await message.delete()
                     except Exception:
                         pass
-                
+
         except Exception as e:
             logger.error(f"Error in _handle_reaction_group_message: {e}")
-    
-    async def _handle_paid_group_message(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+
+    async def _handle_paid_group_message(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
         """Handle messages in paid mode group."""
         try:
             message = update.effective_message
@@ -372,36 +560,63 @@ class MessageHandlers:
             chat_id = message.chat_id
             user_id = message.from_user.id
             text = message.text.strip()
-            
+
             # Check for Twitter links
             if validate_twitter_link(text):
                 # Check if user has paid for drop permission
-                has_permission = await self.db_manager.check_paid_drop_permission(chat_id, user_id)
-                
+                has_permission = await self.db_manager.check_paid_drop_permission(
+                    chat_id, user_id
+                )
+
                 if has_permission:
-                    await self._process_drop(update, context, text, delete_original=True, resend_structured=True)
+                    await self._process_drop(
+                        update,
+                        context,
+                        text,
+                        delete_original=True,
+                        resend_structured=True,
+                    )
                     # Remove permission after use
                     await self.db_manager.use_paid_drop_permission(chat_id, user_id)
                 else:
-                    keyboard = [[InlineKeyboardButton("💰 Buy Drop Permission", callback_data="buy_drop")]]
+                    keyboard = [
+                        [
+                            InlineKeyboardButton(
+                                "💰 Buy Drop Permission", callback_data="buy_drop"
+                            )
+                        ]
+                    ]
                     reply_markup = InlineKeyboardMarkup(keyboard)
-                    
+
                     await message.reply_text(
                         "❌ You need to purchase drop permission.\n"
                         "Click the button below to buy access.",
                         reply_markup=reply_markup,
-                        quote=True
+                        quote=True,
                     )
                     # Delete the message
                     try:
                         await message.delete()
                     except Exception:
                         pass
-                
+
         except Exception as e:
             logger.error(f"Error in _handle_paid_group_message: {e}")
-    
-    async def _process_drop(self, update: Update, context: ContextTypes.DEFAULT_TYPE, link: str, topic_id: Optional[int] = None, delete_original: bool = True, resend_structured: bool = True, session_id: Optional[int] = None, reject_tracking: bool = False, clean_tracking: bool = False, add_reaction_button: bool = False, required_reactions: Optional[int] = None) -> None:
+
+    async def _process_drop(
+        self,
+        update: Update,
+        context: ContextTypes.DEFAULT_TYPE,
+        link: str,
+        topic_id: Optional[int] = None,
+        delete_original: bool = True,
+        resend_structured: bool = True,
+        session_id: Optional[int] = None,
+        reject_tracking: bool = False,
+        clean_tracking: bool = False,
+        add_reaction_button: bool = False,
+        required_reactions: Optional[int] = None,
+    ) -> None:
         """Process a Twitter link drop."""
         try:
             message = update.effective_message
@@ -425,8 +640,9 @@ class MessageHandlers:
 
             # Reject messages containing multiple Twitter/X links
             try:
-                text_full = (message.text or '').strip()
+                text_full = (message.text or "").strip()
                 import re
+
                 matches = []
                 for pattern in TWITTER_URL_PATTERNS:
                     matches.extend(re.findall(pattern, text_full))
@@ -443,7 +659,11 @@ class MessageHandlers:
                             user_id,
                             "❌ Please send exactly one X/Twitter link per message.",
                             group_id=chat_id,
-                            mention_username=(f"@{message.from_user.username}" if message.from_user.username else None)
+                            mention_username=(
+                                f"@{message.from_user.username}"
+                                if message.from_user.username
+                                else None
+                            ),
                         )
                     except Exception:
                         pass
@@ -454,7 +674,7 @@ class MessageHandlers:
             # Block banned users from dropping
             try:
                 active_bans = await self.db_manager.get_active_bans(chat_id)
-                banned_ids = {b.get('tg_id') for b in (active_bans or [])}
+                banned_ids = {b.get("tg_id") for b in (active_bans or [])}
                 if int(user_id) in banned_ids:
                     try:
                         await message.delete()
@@ -466,7 +686,11 @@ class MessageHandlers:
                             user_id,
                             "🚫 You are currently banned in this group. You cannot drop links.",
                             group_id=chat_id,
-                            mention_username=(f"@{message.from_user.username}" if message.from_user.username else None)
+                            mention_username=(
+                                f"@{message.from_user.username}"
+                                if message.from_user.username
+                                else None
+                            ),
                         )
                     except Exception:
                         pass
@@ -476,6 +700,7 @@ class MessageHandlers:
 
             try:
                 from urllib.parse import urlparse, urlunparse
+
                 parsed = urlparse(link.strip())
                 if parsed.query:
                     if reject_tracking:
@@ -489,27 +714,41 @@ class MessageHandlers:
                                 user_id,
                                 "❌ Your link contains tracking parameters and was removed. Please share a clean X/Twitter link.",
                                 group_id=chat_id,
-                                mention_username=(f"@{message.from_user.username}" if message.from_user.username else None)
+                                mention_username=(
+                                    f"@{message.from_user.username}"
+                                    if message.from_user.username
+                                    else None
+                                ),
                             )
                         except Exception:
                             pass
                         return
                     if clean_tracking:
-                        link = urlunparse((parsed.scheme, parsed.netloc, parsed.path, parsed.params, '', parsed.fragment))
+                        link = urlunparse(
+                            (
+                                parsed.scheme,
+                                parsed.netloc,
+                                parsed.path,
+                                parsed.params,
+                                "",
+                                parsed.fragment,
+                            )
+                        )
             except Exception:
                 pass
-            
+
             # Extract Twitter handle from link
             twitter_handle = extract_twitter_handle(link)
             try:
                 from ..utils.validators import extract_tweet_id
+
                 status_id = extract_tweet_id(link) if link else None
             except Exception:
                 status_id = None
-            
+
             # Get user data
             user_data = await self.db_manager.get_user_data(chat_id, user_id)
-            user_handle = user_data.get('twitter_handle') if user_data else None
+            user_handle = user_data.get("twitter_handle") if user_data else None
 
             # Anti-scam: if the link's XID is mapped to a different TG account, reject and DM
             if twitter_handle:
@@ -528,7 +767,11 @@ class MessageHandlers:
                             user_id,
                             f"❌ Your drop was removed because X ID @{twitter_handle} is mapped to another account.\nPlease submit an XID change request with /xid @your_handle.",
                             group_id=chat_id,
-                            mention_username=(f"@{message.from_user.username}" if message.from_user.username else None)
+                            mention_username=(
+                                f"@{message.from_user.username}"
+                                if message.from_user.username
+                                else None
+                            ),
                         )
                     except Exception:
                         pass
@@ -539,10 +782,12 @@ class MessageHandlers:
                     return
                 # If user already has a registered XID and it mismatches link's handle, reject
                 try:
-                    registered_xid = await self.db_manager.get_user_registered_xid(user_id)
+                    registered_xid = await self.db_manager.get_user_registered_xid(
+                        user_id
+                    )
                     if registered_xid:
-                        registered_x = str(registered_xid).lstrip('@').lower()
-                        link_handle = str(twitter_handle).lstrip('@').lower()
+                        registered_x = str(registered_xid).lstrip("@").lower()
+                        link_handle = str(twitter_handle).lstrip("@").lower()
                         if registered_x and link_handle and registered_x != link_handle:
                             try:
                                 await message.delete()
@@ -554,7 +799,11 @@ class MessageHandlers:
                                     user_id,
                                     "⚠️ Your link’s X handle differs from your registered X ID. Use /changexid to update it.",
                                     group_id=chat_id,
-                                    mention_username=(f"@{message.from_user.username}" if message.from_user.username else None)
+                                    mention_username=(
+                                        f"@{message.from_user.username}"
+                                        if message.from_user.username
+                                        else None
+                                    ),
                                 )
                             except Exception:
                                 pass
@@ -566,8 +815,10 @@ class MessageHandlers:
             if session_id is not None:
                 try:
                     group_info = await self.db_manager.get_group(chat_id)
-                    max_drops = (group_info or {}).get('max_drops_per_session') or 1
-                    user_drops_count = await self.db_manager.get_user_drop_count(session_id, chat_id, user_id)
+                    max_drops = (group_info or {}).get("max_drops_per_session") or 1
+                    user_drops_count = await self.db_manager.get_user_drop_count(
+                        session_id, chat_id, user_id
+                    )
                     if user_drops_count >= int(max_drops):
                         try:
                             await message.delete()
@@ -579,7 +830,11 @@ class MessageHandlers:
                                 user_id,
                                 f"❌ You have reached the allowed drops for this session ({max_drops}).",
                                 group_id=chat_id,
-                                mention_username=(f"@{message.from_user.username}" if message.from_user.username else None)
+                                mention_username=(
+                                    f"@{message.from_user.username}"
+                                    if message.from_user.username
+                                    else None
+                                ),
                             )
                         except Exception:
                             pass
@@ -593,14 +848,26 @@ class MessageHandlers:
                 # Duplicate drop check for same tweet id in this session
                 if status_id:
                     try:
-                        is_duplicate = await self.db_manager.has_duplicate_drop(session_id, chat_id, status_id)
+                        is_duplicate = await self.db_manager.has_duplicate_drop(
+                            session_id, chat_id, status_id
+                        )
                         if is_duplicate:
                             try:
                                 await message.delete()
                             except Exception:
                                 pass
                             try:
-                                await safe_send_dm(context.bot, user_id, "❌ Duplicate drop detected for this session. Your link was removed.", group_id=chat_id, mention_username=(f"@{message.from_user.username}" if message.from_user.username else None))
+                                await safe_send_dm(
+                                    context.bot,
+                                    user_id,
+                                    "❌ Duplicate drop detected for this session. Your link was removed.",
+                                    group_id=chat_id,
+                                    mention_username=(
+                                        f"@{message.from_user.username}"
+                                        if message.from_user.username
+                                        else None
+                                    ),
+                                )
                             except Exception:
                                 pass
                             try:
@@ -617,18 +884,22 @@ class MessageHandlers:
                     await message.delete()
                 except Exception:
                     pass
-            
+
             # Create structured drop message
             x_username = user_handle or twitter_handle
             if (not user_handle) and twitter_handle:
                 try:
-                    await self.db_manager.update_user_data(chat_id, user_id, {'tg_username': tg_username, 'twitter_handle': twitter_handle})
+                    await self.db_manager.update_user_data(
+                        chat_id,
+                        user_id,
+                        {"tg_username": tg_username, "twitter_handle": twitter_handle},
+                    )
                 except Exception:
                     pass
             try:
                 if tg_username:
                     record = await self.db_manager.get_user_by_username(tg_username)
-                    if record and int(record.get('tg_id')) != int(user_id):
+                    if record and int(record.get("tg_id")) != int(user_id):
                         try:
                             await message.delete()
                         except Exception:
@@ -639,7 +910,11 @@ class MessageHandlers:
                                 user_id,
                                 "❌ Your Telegram username is already associated with another account in this bot.",
                                 group_id=chat_id,
-                                mention_username=(f"@{message.from_user.username}" if message.from_user.username else None)
+                                mention_username=(
+                                    f"@{message.from_user.username}"
+                                    if message.from_user.username
+                                    else None
+                                ),
                             )
                         except Exception:
                             pass
@@ -650,50 +925,75 @@ class MessageHandlers:
                         return
             except Exception:
                 pass
-            
+
             # Save drop to database
             if session_id is not None:
-                drop_id = await self.db_manager.add_drop(session_id, chat_id, user_id, tg_username, x_username or '', link, topic_id)
-                await self.db_manager.update_drop(drop_id, {'message_id': message.message_id, 'accepted': 1})
+                drop_id = await self.db_manager.add_drop(
+                    session_id,
+                    chat_id,
+                    user_id,
+                    tg_username,
+                    x_username or "",
+                    link,
+                    topic_id,
+                )
+                await self.db_manager.update_drop(
+                    drop_id, {"message_id": message.message_id, "accepted": 1}
+                )
             else:
-                drop_id = await self.db_manager.add_drop_simple(chat_id, user_id, tg_username, x_username, link, topic_id)
-            
+                drop_id = await self.db_manager.add_drop_simple(
+                    chat_id, user_id, tg_username, x_username, link, topic_id
+                )
+
             # Build drop data for formatting
             drop_data: Dict[str, Any] = {
-                'user_id': user_id,
-                'username': tg_username,
-                'twitter_handle': x_username,
-                'link': link,
-                'topic_id': topic_id,
+                "user_id": user_id,
+                "username": tg_username,
+                "twitter_handle": x_username,
+                "link": link,
+                "topic_id": topic_id,
             }
             if resend_structured:
                 formatted_message = format_drop_message(drop_data)
                 keyboard = None
                 if add_reaction_button:
-                    keyboard = InlineKeyboardMarkup([[
-                        InlineKeyboardButton("✔ I engaged", callback_data=f"nreact:{drop_id}"),
-                        InlineKeyboardButton("👥 View reactors", callback_data=f"view_reactors:{drop_id}")
-                    ]])
+                    keyboard = InlineKeyboardMarkup(
+                        [
+                            [
+                                InlineKeyboardButton(
+                                    "✔ I engaged", callback_data=f"nreact:{drop_id}"
+                                ),
+                                InlineKeyboardButton(
+                                    "👥 View reactors",
+                                    callback_data=f"view_reactors:{drop_id}",
+                                ),
+                            ]
+                        ]
+                    )
                 if topic_id:
                     sent_message = await context.bot.send_message(
                         chat_id=chat_id,
                         message_thread_id=topic_id,
                         text=formatted_message,
                         reply_markup=keyboard,
-                        parse_mode='Markdown',
-                        disable_web_page_preview=True
+                        parse_mode="Markdown",
+                        disable_web_page_preview=True,
                     )
                 else:
                     sent_message = await context.bot.send_message(
                         chat_id=chat_id,
                         text=formatted_message,
                         reply_markup=keyboard,
-                        parse_mode='Markdown',
-                        disable_web_page_preview=True
+                        parse_mode="Markdown",
+                        disable_web_page_preview=True,
                     )
-                await self.db_manager.update_drop(drop_id, {'bot_message_id': sent_message.message_id})
-            
-            logger.info(f"Processed drop from user {user_id} in chat {chat_id}, topic {topic_id}")
+                await self.db_manager.update_drop(
+                    drop_id, {"bot_message_id": sent_message.message_id}
+                )
+
+            logger.info(
+                f"Processed drop from user {user_id} in chat {chat_id}, topic {topic_id}"
+            )
 
         except Exception as e:
             logger.error(f"Error in _process_drop: {e}")
@@ -701,8 +1001,10 @@ class MessageHandlers:
                 await message.reply_text("❌ Error processing your drop.", quote=True)
             except Exception:
                 pass
-    
-    async def _process_signout(self, update: Update, context: ContextTypes.DEFAULT_TYPE, topic_id: int) -> None:
+
+    async def _process_signout(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE, topic_id: int
+    ) -> None:
         """Process a session signout."""
         try:
             message = update.effective_message
@@ -710,50 +1012,60 @@ class MessageHandlers:
                 return
             chat_id = message.chat_id
             user_id = message.from_user.id
-            
+
             # Check if user has active session (may be SessionModel, dict, or int)
-            active_session = await self.session_service.get_active_session(chat_id, topic_id)
+            active_session = await self.session_service.get_active_session(
+                chat_id, topic_id
+            )
             if not active_session:
-                await message.reply_text("❌ No active session to sign out from.", quote=True)
+                await message.reply_text(
+                    "❌ No active session to sign out from.", quote=True
+                )
                 return
 
             # Resolve session id from possible types
-            if hasattr(active_session, 'id'):
+            if hasattr(active_session, "id"):
                 sid = active_session.id
             elif isinstance(active_session, dict):
-                sid = active_session.get('id') or active_session.get('session_id')
+                sid = active_session.get("id") or active_session.get("session_id")
             else:
                 try:
                     sid = int(active_session)
                 except Exception:
-                    await message.reply_text("❌ Unable to determine session id.", quote=True)
+                    await message.reply_text(
+                        "❌ Unable to determine session id.", quote=True
+                    )
                     return
 
             # Record signout
-            success = await self.session_service.record_signout(
-                chat_id, user_id, sid
-            )
-            
+            success = await self.session_service.record_signout(chat_id, user_id, sid)
+
             if success:
-                await message.reply_text("✅ Successfully signed out from session.", quote=True)
-                
+                await message.reply_text(
+                    "✅ Successfully signed out from session.", quote=True
+                )
+
                 # Update reputation based on participation
                 # This would be handled by reputation service
-                
+
             else:
-                await message.reply_text("❌ Error signing out. You may have already signed out.", quote=True)
-                
+                await message.reply_text(
+                    "❌ Error signing out. You may have already signed out.", quote=True
+                )
+
         except Exception as e:
             logger.error(f"Error in _process_signout: {e}")
             await message.reply_text("❌ Error processing signout.", quote=True)
-    
-    async def handle_reaction(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+
+    async def handle_reaction(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
         """Handle reaction updates for reaction counting."""
         try:
             # This would be called by a reaction handler
             # Telegram Bot API doesn't provide direct reaction updates
             # This is a placeholder for future implementation or webhook handling
             pass
-            
+
         except Exception as e:
             logger.error(f"Error in handle_reaction: {e}")
