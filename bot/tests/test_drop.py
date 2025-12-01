@@ -4,11 +4,6 @@ Test script to simulate Twitter link drop detection and processing.
 """
 
 import asyncio
-import sys
-import os
-
-# Add the current directory to the path so we can import bot modules
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from bot.utils.validators import validate_twitter_link
 from bot.database.db_manager import DatabaseManager
