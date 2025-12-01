@@ -4,6 +4,7 @@ Provides comprehensive admin menu and management commands.
 """
 
 import logging
+from typing import Dict, Any, Optional
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup, ChatPermissions
 from telegram.ext import ContextTypes
 
@@ -12,11 +13,14 @@ from ..services.topic_service import TopicService
 from ..services.session_service import SessionService
 from ..payments.payment_service import PaymentService
 from ..utils.constants import (
-    DEFAULT_LINKS_COUNT, MIN_LINKS_COUNT, MAX_LINKS_COUNT
+    TOPIC_MODES, SESSION_MODE, REACTION_20_MODE, REACTION_30_MODE,
+    PAID_MODE, ADMIN_COMMANDS, DEFAULT_LINKS_COUNT, MIN_LINKS_COUNT, MAX_LINKS_COUNT
 )
-from ..utils.validators import validate_amount
+from ..utils.formatters import format_admin_stats, format_topic_list
+from ..utils.validators import validate_topic_id, validate_amount
 from ..utils.admin_check import admin_only, admin_only_dm
 from ..utils.validators import validate_telegram_username
+from ..utils.admin_check import is_admin
 from ..utils.messaging import safe_send_dm
 import config
 
