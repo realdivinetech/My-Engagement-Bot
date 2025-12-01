@@ -28,22 +28,26 @@ class GroupLifecycleHandlers:
                         logger.error(f"Failed to register group {chat.id}: {e}")
 
                     adder = getattr(mc, "from_user", None)
-                    from_uname = None
+                    added_by_text = "Unknown"
                     if adder:
-                        from_uname = getattr(adder, "username", None) or getattr(adder, "id", None)
+                        uname = getattr(adder, "username", None)
+                        if uname:
+                            added_by_text = f"@{uname}"
+                        else:
+                            uid = getattr(adder, "id", None)
+                            added_by_text = str(uid) if uid is not None else "Unknown"
 
                     for admin_id in ADMIN_IDS:
                         try:
                             await context.bot.send_message(
                                 chat_id=admin_id,
                                 text=(
-                                    "⚠️ *New group detected!*\n"
-                                    f"• Title: *{chat.title}*\n"
-                                    f"• ID: `{chat.id}`\n"
-                                    f"• Added by: @{from_uname}\n\n"
-                                    f"Use `/approvegroup {chat.id}` to approve this group."
+                                    "⚠️ New group detected!\n"
+                                    f"• Title: {chat.title}\n"
+                                    f"• ID: {chat.id}\n"
+                                    f"• Added by: {added_by_text}\n\n"
+                                    f"Use /approvegroup {chat.id} to approve this group."
                                 ),
-                                parse_mode="Markdown",
                             )
                         except Exception as e:
                             logger.error(f"Failed to notify admin {admin_id}: {e}")
