@@ -1,6 +1,7 @@
 import logging
 from telegram import Update
 from telegram.ext import ContextTypes
+from config import ADMIN_IDS
 
 logger = logging.getLogger(__name__)
 
@@ -17,38 +18,45 @@ class GroupLifecycleHandlers:
             if not mc:
                 return
             chat = mc.chat
-            # Bot added or promoted in a group
             if chat.type in ["group", "supergroup"]:
-                # Register group
-                try:
-                    await self.db_manager.add_group(chat.id, chat.title or "Unknown")
-                except Exception:
-                    pass
-                # Send onboarding message (new group detected template)
-                try:
+                old_status = getattr(getattr(mc, "old_chat_member", None), "status", None)
+                new_status = getattr(getattr(mc, "new_chat_member", None), "status", None)
+                if new_status in ["member", "administrator"] and old_status in ["left", "kicked", "restricted"]:
+                    try:
+                        await self.db_manager.add_group(chat.id, chat.title or "Unknown")
+                    except Exception as e:
+                        logger.error(f"Failed to register group {chat.id}: {e}")
+
                     adder = getattr(mc, "from_user", None)
-                    added_by = None
+                    from_uname = None
                     if adder:
-                        uname = getattr(adder, "username", None)
-                        if uname:
-                            added_by = f"@{uname}"
-                        else:
-                            # Fall back to first/last name if username absent
-                            first = getattr(adder, "first_name", "") or ""
-                            last = getattr(adder, "last_name", "") or ""
-                            name = (first + (" " + last if last else "")).strip()
-                            added_by = (
-                                name if name else str(getattr(adder, "id", "Unknown"))
+                        from_uname = getattr(adder, "username", None) or getattr(adder, "id", None)
+
+                    for admin_id in ADMIN_IDS:
+                        try:
+                            await context.bot.send_message(
+                                chat_id=admin_id,
+                                text=(
+                                    "⚠️ *New group detected!*\n"
+                                    f"• Title: *{chat.title}*\n"
+                                    f"• ID: `{chat.id}`\n"
+                                    f"• Added by: @{from_uname}\n\n"
+                                    f"Use `/approvegroup {chat.id}` to approve this group."
+                                ),
+                                parse_mode="Markdown",
                             )
-                    msg = (
-                        "⚠ New group detected!\n"
-                        f"• Title: {chat.title or 'Unknown'}\n"
-                        f"• ID: {chat.id}\n"
-                        f"• Added by: {added_by or 'Unknown'}\n\n"
-                        "Use /approvegroup in the group to approve this group."
-                    )
-                    await context.bot.send_message(chat_id=chat.id, text=msg)
-                except Exception:
-                    pass
+                        except Exception as e:
+                            logger.error(f"Failed to notify admin {admin_id}: {e}")
+
+                    try:
+                        await context.bot.send_message(
+                            chat_id=chat.id,
+                            text=(
+                                "👋 Hello! This group has been registered.\n\n"
+                                "🚫 You can't start a session or process drops until an admin approves it."
+                            ),
+                        )
+                    except Exception as e:
+                        logger.error(f"Failed to send pending approval message to group {chat.id}: {e}")
         except Exception as e:
             logger.error(f"Error in on_my_chat_member: {e}")
