@@ -23,6 +23,12 @@ class TopicHandlers:
         self.db_manager = db_manager
         self.topic_service = TopicService(db_manager)
     
+    async def _reply(self, update: Update, text: str, **kwargs) -> None:
+        message = update.effective_message
+        if not message:
+            return
+        await message.reply_text(text, **kwargs)
+    
     async def handle_topics_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /topics command - show topic management interface."""
         try:
@@ -35,7 +41,7 @@ class TopicHandlers:
             topics = await self.db_manager.get_group_topics(chat_id)
             
             if not topics:
-                await update.message.reply_text(
+                await self._reply(update,
                     "📋 **No Topics Found**\n\n"
                     "This group doesn't have any topics yet. Topics are created automatically "
                     "when users post in forum threads.\n\n"
@@ -81,11 +87,11 @@ class TopicHandlers:
             topics_text += "• `/setlinkscount <topic_id> <count>` - Set reaction count (5-100)\n"
             topics_text += "• `/setsignout <topic_id>` - Set as signout topic"
             
-            await update.message.reply_text(topics_text, parse_mode='Markdown')
+            await self._reply(update, topics_text, parse_mode='Markdown')
             
         except Exception as e:
             logger.error(f"Error in handle_topics_command: {e}")
-            await update.message.reply_text("❌ Error loading topics list.")
+            await self._reply(update, "❌ Error loading topics list.")
     
     async def set_topic_mode(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /settopicmode command."""
@@ -94,7 +100,7 @@ class TopicHandlers:
                 return
             
             if len(context.args) < 2:
-                await update.message.reply_text(
+                await self._reply(update,
                     "**Usage:** `/settopicmode <topic_id> <mode>`\n\n"
                     "**Available Modes:**\n"
                     "• `session` - Users can drop links during active sessions\n"
@@ -111,11 +117,11 @@ class TopicHandlers:
                 topic_id = int(context.args[0])
                 mode = context.args[1].lower()
             except ValueError:
-                await update.message.reply_text("❌ Invalid topic ID. Must be a number.")
+                await self._reply(update, "❌ Invalid topic ID. Must be a number.")
                 return
             
             if mode not in ['session', 'links']:
-                await update.message.reply_text(
+                await self._reply(update,
                     "❌ Invalid mode. Use `session` or `links`.",
                     parse_mode='Markdown'
                 )
@@ -131,13 +137,13 @@ class TopicHandlers:
                 except Exception:
                     topic = None
             if not topic:
-                await update.message.reply_text(f"❌ Topic {topic_id} not found in this group.")
+                await self._reply(update, f"❌ Topic {topic_id} not found in this group.")
                 return
             
             # Set the mode
             if mode == 'session':
                 await self.topic_service.set_topic_mode(topic_id, chat_id, MODE_SESSION)
-                await update.message.reply_text(
+                await self._reply(update,
                     f"✅ Topic **{topic_id}** set to **Session Mode**\n\n"
                     "Users can now drop links during active sessions.",
                     parse_mode='Markdown'
@@ -154,7 +160,7 @@ class TopicHandlers:
                 
                 new_mode = f"links:{links_count}"
                 await self.topic_service.set_topic_mode(topic_id, chat_id, new_mode)
-                await update.message.reply_text(
+                await self._reply(update,
                     f"✅ Topic **{topic_id}** set to **Links Mode**\n\n"
                     f"Users need **{links_count} reactions** before they can drop links.\n\n"
                     f"Use `/setlinkscount {topic_id} <number>` to change the reaction count.",
@@ -163,7 +169,7 @@ class TopicHandlers:
             
         except Exception as e:
             logger.error(f"Error in set_topic_mode: {e}")
-            await update.message.reply_text("❌ Error setting topic mode.")
+            await self._reply(update, "❌ Error setting topic mode.")
     
     async def set_links_count(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /setlinkscount command."""
@@ -172,7 +178,7 @@ class TopicHandlers:
                 return
             
             if len(context.args) < 2:
-                await update.message.reply_text(
+                await self._reply(update,
                     f"**Usage:** `/setlinkscount <topic_id> <count>`\n\n"
                     f"**Count Range:** {MIN_LINKS_COUNT}-{MAX_LINKS_COUNT}\n\n"
                     f"**Examples:**\n"
@@ -187,11 +193,11 @@ class TopicHandlers:
                 topic_id = int(context.args[0])
                 links_count = int(context.args[1])
             except ValueError:
-                await update.message.reply_text("❌ Invalid format. Both topic ID and count must be numbers.")
+                await self._reply(update, "❌ Invalid format. Both topic ID and count must be numbers.")
                 return
             
             if links_count < MIN_LINKS_COUNT or links_count > MAX_LINKS_COUNT:
-                await update.message.reply_text(
+                await self._reply(update,
                     f"❌ Invalid count. Must be between {MIN_LINKS_COUNT} and {MAX_LINKS_COUNT}."
                 )
                 return
@@ -201,14 +207,14 @@ class TopicHandlers:
             # Check if topic exists
             topic = await self.topic_service.get_topic(topic_id, chat_id)
             if not topic:
-                await update.message.reply_text(f"❌ Topic {topic_id} not found in this group.")
+                await self._reply(update, f"❌ Topic {topic_id} not found in this group.")
                 return
             
             # Set the new links mode with count
             new_mode = f"links:{links_count}"
             await self.topic_service.set_topic_mode(topic_id, chat_id, new_mode)
             
-            await update.message.reply_text(
+            await self._reply(update,
                 f"✅ **Topic {topic_id} Updated**\n\n"
                 f"Users now need **{links_count} reactions** before they can drop links.\n\n"
                 f"**Current Mode:** Links Mode ({links_count} reactions required)",
@@ -217,7 +223,7 @@ class TopicHandlers:
             
         except Exception as e:
             logger.error(f"Error in set_links_count: {e}")
-            await update.message.reply_text("❌ Error setting links count.")
+            await self._reply(update, "❌ Error setting links count.")
     
     async def set_signout_topic(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /setsignout command."""
@@ -226,7 +232,7 @@ class TopicHandlers:
                 return
             
             if len(context.args) < 1:
-                await update.message.reply_text(
+                await self._reply(update,
                     "**Usage:** `/setsignout <topic_id>`\n\n"
                     "Sets a topic as the signout topic where users confirm "
                     "they've completed their engagement tasks.\n\n"
@@ -238,7 +244,7 @@ class TopicHandlers:
             try:
                 topic_id = int(context.args[0])
             except ValueError:
-                await update.message.reply_text("❌ Invalid topic ID. Must be a number.")
+                await self._reply(update, "❌ Invalid topic ID. Must be a number.")
                 return
             
             chat_id = update.effective_chat.id
@@ -246,13 +252,13 @@ class TopicHandlers:
             # Check if topic exists
             topic = await self.topic_service.get_topic(topic_id, chat_id)
             if not topic:
-                await update.message.reply_text(f"❌ Topic {topic_id} not found in this group.")
+                await self._reply(update, f"❌ Topic {topic_id} not found in this group.")
                 return
             
             # Set as signout topic
             await self.db_manager.set_signout_topic(chat_id, topic_id)
             
-            await update.message.reply_text(
+            await self._reply(update,
                 f"✅ **Topic {topic_id} set as Signout Topic**\n\n"
                 "Users will use this topic to confirm completion of their engagement tasks.",
                 parse_mode='Markdown'

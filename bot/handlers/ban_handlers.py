@@ -23,15 +23,21 @@ class BanHandlers:
         self.payment_service = PaymentService(db_manager, db_file)
         self.notification_service = NotificationService(db_manager)
     
+    async def _reply(self, update: Update, text: str, **kwargs) -> None:
+        message = update.effective_message
+        if not message:
+            return
+        await message.reply_text(text, **kwargs)
+    
     async def ban_user(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /ban command."""
         try:
             if not await self._is_admin(update, context):
-                await update.message.reply_text("❌ Admin access required.")
+                await self._reply(update, "❌ Admin access required.")
                 return
             
             if len(context.args) < 1:
-                await update.message.reply_text(
+                await self._reply(update,
                     "Usage: `/ban @username [reason] [days]`\n\n"
                     "Examples:\n"
                     "• `/ban @user spam` - Permanent ban for spam (requires payment to unban)\n"
@@ -61,7 +67,7 @@ class BanHandlers:
 
                     duration_days = days
                 except Exception:
-                    await update.message.reply_text("❌ Invalid duration. Use days (1-366), e.g. `7` or `7d`.")
+                    await self._reply(update, "❌ Invalid duration. Use days (1-366), e.g. `7` or `7d`.")
                     return
             
             chat_id = update.effective_chat.id
@@ -72,13 +78,13 @@ class BanHandlers:
                 # This is a simplified approach - in practice, you'd need to track users
                 user_data = await self.db_manager.find_user_by_username(chat_id, username)
                 if not user_data:
-                    await update.message.reply_text(f"❌ User @{username} not found in database.")
+                    await self._reply(update, f"❌ User @{username} not found in database.")
                     return
                 
                 user_id = user_data['user_id']
                 
             except Exception:
-                await update.message.reply_text(f"❌ Could not find user @{username}.")
+                await self._reply(update, f"❌ Could not find user @{username}.")
                 return
             
             # Execute ban
@@ -88,27 +94,27 @@ class BanHandlers:
             
             if success:
                 duration_text = f" for {duration_days} days" if duration_days else " permanently"
-                await update.message.reply_text(
+                await self._reply(update,
                     f"✅ User @{username} has been banned{duration_text}.\n"
                     f"Reason: {reason}",
                     parse_mode='Markdown'
                 )
             else:
-                await update.message.reply_text("❌ Failed to ban user.")
+                await self._reply(update, "❌ Failed to ban user.")
                 
         except Exception as e:
             logger.error(f"Error in ban_user: {e}")
-            await update.message.reply_text("❌ Error processing ban command.")
+            await self._reply(update, "❌ Error processing ban command.")
     
     async def unban_user(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /unban command."""
         try:
             if not await self._is_admin(update, context):
-                await update.message.reply_text("❌ Admin access required.")
+                await self._reply(update, "❌ Admin access required.")
                 return
             
             if len(context.args) < 1:
-                await update.message.reply_text(
+                await self._reply(update,
                     "Usage: `/unban @username`",
                     parse_mode='Markdown'
                 )
@@ -121,7 +127,7 @@ class BanHandlers:
             # Find user
             user_data = await self.db_manager.find_user_by_username(chat_id, username)
             if not user_data:
-                await update.message.reply_text(f"❌ User @{username} not found.")
+                await self._reply(update, f"❌ User @{username} not found.")
                 return
             
             user_id = user_data['user_id']
@@ -130,13 +136,13 @@ class BanHandlers:
             success = await self._execute_unban(chat_id, user_id, admin_id, context)
             
             if success:
-                await update.message.reply_text(f"✅ User @{username} has been unbanned.")
+                await self._reply(update, f"✅ User @{username} has been unbanned.")
             else:
-                await update.message.reply_text("❌ Failed to unban user or user was not banned.")
+                await self._reply(update, "❌ Failed to unban user or user was not banned.")
                 
         except Exception as e:
             logger.error(f"Error in unban_user: {e}")
-            await update.message.reply_text("❌ Error processing unban command.")
+            await self._reply(update, "❌ Error processing unban command.")
     
     async def handle_ban_appeal(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle ban appeal and payment workflow."""
@@ -146,7 +152,7 @@ class BanHandlers:
             # Check if user is banned
             ban_info = await self.db_manager.get_active_ban(user_id)
             if not ban_info:
-                await update.message.reply_text("❌ You are not currently banned.")
+                await self._reply(update, "❌ You are not currently banned.")
                 return
             
             chat_id = ban_info['chat_id']
@@ -168,15 +174,11 @@ class BanHandlers:
             
             ban_message = format_ban_message(ban_info, fine_amount)
             
-            await update.message.reply_text(
-                ban_message,
-                reply_markup=reply_markup,
-                parse_mode='Markdown'
-            )
+            await self._reply(update, ban_message, reply_markup=reply_markup, parse_mode='Markdown')
             
         except Exception as e:
             logger.error(f"Error in handle_ban_appeal: {e}")
-            await update.message.reply_text("❌ Error processing ban appeal.")
+            await self._reply(update, "❌ Error processing ban appeal.")
     
     async def process_fine_payment(self, update: Update, context: ContextTypes.DEFAULT_TYPE, ban_id: int, gateway: str) -> None:
         """Process fine payment for ban appeal."""

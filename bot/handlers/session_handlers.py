@@ -146,7 +146,6 @@ class SessionHandlers:
 
     async def cmd_signout(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Admin command to start signout period for the active session (group or topic)."""
-        user = update.effective_user
         chat = update.effective_chat
 
         from ..utils.admin_check import admin_only

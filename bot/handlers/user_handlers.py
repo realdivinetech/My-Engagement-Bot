@@ -22,6 +22,12 @@ class UserHandlers:
     def __init__(self, db_manager: DatabaseManager):
         self.db_manager = db_manager
         self.reputation_service = ReputationService(db_manager)
+    
+    async def _reply(self, update: Update, text: str, **kwargs) -> None:
+        message = update.effective_message
+        if not message:
+            return
+        await message.reply_text(text, **kwargs)
 
     async def handle_start(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /start command - show welcome/manual."""
@@ -30,7 +36,7 @@ class UserHandlers:
             await self.handle_manual(update, context)
         except Exception as e:
             logger.error(f"Error in handle_start: {e}")
-            await update.message.reply_text("Welcome! Use /manual to get started.")
+            await self._reply(update, "Welcome! Use /manual to get started.")
 
     async def handle_help(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /help command - show help/manual."""
@@ -38,7 +44,7 @@ class UserHandlers:
             await self.handle_manual(update, context)
         except Exception as e:
             logger.error(f"Error in handle_help: {e}")
-            await update.message.reply_text("Use /manual to see available commands and help.")
+            await self._reply(update, "Use /manual to see available commands and help.")
     
     async def handle_points(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /points command - show user's reputation points."""
@@ -50,7 +56,7 @@ class UserHandlers:
             user_stats = await self.reputation_service.get_user_reputation(chat_id, user_id)
             
             if not user_stats:
-                await update.message.reply_text(
+                await self._reply(update,
                     "📊 **Your Stats**\n\n"
                     "You haven't participated in any sessions yet.\n"
                     "Drop some links and engage to start earning points!",
@@ -77,7 +83,7 @@ class UserHandlers:
             ]
             reply_markup = InlineKeyboardMarkup(keyboard)
             
-            await update.message.reply_text(
+            await self._reply(update,
                 f"📊 **Your Stats**\n\n{stats_text}",
                 reply_markup=reply_markup,
                 parse_mode='Markdown'
@@ -85,7 +91,7 @@ class UserHandlers:
             
         except Exception as e:
             logger.error(f"Error in handle_points: {e}")
-            await update.message.reply_text("❌ Error loading your stats.")
+            await self._reply(update, "❌ Error loading your stats.")
     
     async def handle_drops(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /drops command - show user's recent drops."""
@@ -97,7 +103,7 @@ class UserHandlers:
             drops = await self.db_manager.get_user_drops_scoped(chat_id, user_id, limit=10)
             
             if not drops:
-                await update.message.reply_text(
+                await self._reply(update,
                     "📋 **Your Drops**\n\n"
                     "You haven't dropped any links yet.\n"
                     "Share your X/Twitter links to get started!",
@@ -128,7 +134,7 @@ class UserHandlers:
             ]
             reply_markup = InlineKeyboardMarkup(keyboard)
             
-            await update.message.reply_text(
+            await self._reply(update,
                 message,
                 reply_markup=reply_markup,
                 parse_mode='Markdown'
@@ -136,21 +142,21 @@ class UserHandlers:
             
         except Exception as e:
             logger.error(f"Error in handle_drops: {e}")
-            await update.message.reply_text("❌ Error loading your drops.")
+            await self._reply(update, "❌ Error loading your drops.")
     
     async def handle_changexid(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /changexid command - request change of Twitter handle for admin approval."""
         try:
             if not context.args:
-                await update.message.reply_text("Usage: /changexid @newxid")
+                await self._reply(update, "Usage: /changexid @newxid")
                 return
             user = update.effective_user
             new_xid = context.args[0].lstrip('@')
             if not validate_twitter_handle(new_xid):
-                await update.message.reply_text("❌ Invalid Twitter handle format.")
+                await self._reply(update, "❌ Invalid Twitter handle format.")
                 return
             await self.db_manager.set_pending_xid(user.id, user.username or "", new_xid)
-            await update.message.reply_text(
+            await self._reply(update,
                 f"✅ Your change request to '@{new_xid}' has been recorded and awaits admin approval.\nYour TG ID: {user.id}"
             )
             try:
@@ -159,7 +165,7 @@ class UserHandlers:
                 pass
         except Exception as e:
             logger.error(f"Error in handle_xid: {e}")
-            await update.message.reply_text("❌ Error recording XID change.")
+            await self._reply(update, "❌ Error recording XID change.")
 
     async def handle_myxid(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         try:
@@ -172,17 +178,17 @@ class UserHandlers:
                 async with db.execute("SELECT x_username, pending_x FROM xid_map WHERE tg_id = ?", (user_id,)) as cursor:
                     row = await cursor.fetchone()
             if not row:
-                await update.message.reply_text("No XID set. Drop a link to auto-save, or use /changexid @handle.")
+                await self._reply(update, "No XID set. Drop a link to auto-save, or use /changexid @handle.")
                 return
             cur = row[0] or "-"
             pen = row[1] or ""
             msg = f"Current XID: {cur}"
             if pen:
                 msg += f"\nPending: {pen}"
-            await update.message.reply_text(msg)
+            await self._reply(update, msg)
         except Exception as e:
             logger.error(f"Error in handle_myxid: {e}")
-            await update.message.reply_text("❌ Error loading XID.")
+            await self._reply(update, "❌ Error loading XID.")
     
     async def handle_leaderboard(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Handle /leaderboard command - show top users."""

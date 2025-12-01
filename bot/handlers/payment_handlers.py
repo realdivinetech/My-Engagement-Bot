@@ -24,6 +24,12 @@ class PaymentHandlers:
         """
         self.payment_service = payment_service
     
+    async def _reply(self, update: Update, text: str, **kwargs) -> None:
+        message = update.effective_message
+        if not message:
+            return
+        await message.reply_text(text, **kwargs)
+    
     async def cmd_pay(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """
         Show payment menu.
@@ -40,7 +46,7 @@ class PaymentHandlers:
             ]
         ]
         
-        await update.message.reply_text(
+        await self._reply(update,
             "💳 <b>Payment Menu</b>\n\n"
             "Choose an option:",
             parse_mode="HTML",
