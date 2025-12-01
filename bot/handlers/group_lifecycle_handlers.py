@@ -21,7 +21,7 @@ class GroupLifecycleHandlers:
             if chat.type in ["group", "supergroup"]:
                 old_status = getattr(getattr(mc, "old_chat_member", None), "status", None)
                 new_status = getattr(getattr(mc, "new_chat_member", None), "status", None)
-                if new_status in ["member", "administrator"] and old_status in ["left", "kicked", "restricted"]:
+                if new_status == "administrator" and old_status in ["left", "kicked", "restricted", "member"]:
                     try:
                         await self.db_manager.add_group(chat.id, chat.title or "Unknown")
                     except Exception as e:
