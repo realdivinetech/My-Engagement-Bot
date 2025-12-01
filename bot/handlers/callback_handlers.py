@@ -907,6 +907,16 @@ Select an option to manage bans:
                 user_stats = await reputation_service.get_user_reputation(
                     chat_id, user_id
                 )
+                if user_stats:
+                    eu = update.effective_user
+                    if eu and getattr(eu, "username", None):
+                        user_stats["username"] = eu.username
+                    elif eu:
+                        first = getattr(eu, "first_name", "") or ""
+                        last = getattr(eu, "last_name", "") or ""
+                        name = (first + (" " + last if last else "")).strip()
+                        if name:
+                            user_stats["username"] = name
                 stats_text = (
                     format_user_stats(user_stats)
                     if user_stats

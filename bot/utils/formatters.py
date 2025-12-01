@@ -3,6 +3,7 @@ Formatting utilities for the engagement bot.
 """
 
 import logging
+import re
 from typing import Dict, Any, List, Union
 from ..database.models import Session as SessionModel
 from ..database.db_manager import DatabaseManager
@@ -91,15 +92,16 @@ def format_user_stats(user_data: Dict[str, Any]) -> str:
         username = user_data.get("username", "Unknown")
         points = user_data.get("points", 0)
         drops = user_data.get("drops", 0)
-        reactions = user_data.get("reactions", 0)
+
+        is_handle = bool(re.fullmatch(r"[A-Za-z0-9_]{5,32}", str(username)))
+        username_display = f"@{username}" if is_handle else str(username)
 
         stats = f"""
 👤 **User Statistics**
 
-**Username:** @{username}
+**Username:** {username_display}
 **Points:** {points}
 **Total Drops:** {drops}
-**Total Reactions:** {reactions}
         """
 
         return stats.strip()
