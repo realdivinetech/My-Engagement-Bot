@@ -157,28 +157,23 @@ class AdminHandlers:
         try:
             if not await admin_only(update, context):
                 return
-            admin_id = update.effective_user.id
-            if len(context.args) < 2:
-                await self._reply(update, "Usage: /requestpayout <amount_usd> <USDT_wallet_address>")
-                return
-            try:
-                amount = float(context.args[0])
-            except ValueError:
-                await self._reply(update, "❌ Invalid amount.")
-                return
-            wallet = context.args[1].strip()
-            bal = await self.db_manager.get_admin_balance(admin_id)
-            if amount <= 0:
-                await self._reply(update, "❌ Amount must be greater than 0.")
-                return
-            if amount > bal:
-                await self._reply(update, f"❌ Insufficient balance. Your balance is ${bal:.2f}.")
-                return
-            pid = await self.db_manager.create_payout_request(admin_id, amount, wallet)
-            await self._reply(update, f"✅ Payout request submitted. ID: {pid}. Status: PENDING.")
+            context.user_data["awaiting_payout_amount"] = True
+            await self._reply(update, "💵 Enter payout amount in USD:")
         except Exception as e:
             logger.error(f"Error in request_payout_cmd: {e}")
             await self._reply(update, "❌ Error submitting payout request.")
+
+    async def approve_payout_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        try:
+            creator_id = getattr(config, "CREATOR_ID", 0)
+            if update.effective_user.id != creator_id:
+                await self._reply(update, "❌ Only the bot creator can approve payouts.")
+                return
+            context.user_data["awaiting_approve_payout_id"] = True
+            await self._reply(update, "🪪 Enter payout ID to approve:")
+        except Exception as e:
+            logger.error(f"Error in approve_payout_cmd: {e}")
+            await self._reply(update, "❌ Error starting approval.")
 
     async def handle_admin_text_input(
         self, update: Update, context: ContextTypes.DEFAULT_TYPE
@@ -187,8 +182,10 @@ class AdminHandlers:
         try:
             if update.effective_chat.type != "private":
                 return
-            if not await admin_only_dm(update, context):
-                return
+            creator_id = getattr(config, "CREATOR_ID", 0)
+            if update.effective_user.id != creator_id:
+                if not await admin_only_dm(update, context):
+                    return
 
             msg_obj = update.effective_message
             if not msg_obj:
@@ -348,6 +345,165 @@ class AdminHandlers:
                 lines = ["❌ Fake Done Users Penalized (-20):"]
                 lines += [f"- @{u} ({x})" for _, u, x in fake if u]
                 await self._reply(update, "\n".join(lines))
+                return
+
+            # Payout request flow: amount -> network -> wallet -> confirm
+            if context.user_data.get("awaiting_payout_amount"):
+                context.user_data.pop("awaiting_payout_amount", None)
+                try:
+                    amount = float(text)
+                    if amount <= 0:
+                        raise ValueError()
+                except Exception:
+                    await self._reply(update, "❌ Invalid amount. Enter a positive number.")
+                    return
+                # Check admin balance
+                admin_id = update.effective_user.id
+                bal = await self.db_manager.get_admin_balance(admin_id)
+                if amount > bal:
+                    await self._reply(update, f"❌ Insufficient balance. Your balance is ${bal:.2f}.")
+                    return
+                context.user_data["payout_amount"] = amount
+                context.user_data["awaiting_payout_network"] = True
+                from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+                kb = InlineKeyboardMarkup(
+                    [
+                        [InlineKeyboardButton("Arbitrum One", callback_data="payout_network:arbitrum")],
+                        [InlineKeyboardButton("BSC (BEP-20)", callback_data="payout_network:bsc")],
+                        [InlineKeyboardButton("ETH (ERC-20)", callback_data="payout_network:eth")],
+                        [InlineKeyboardButton("Polygon (ERC-20)", callback_data="payout_network:polygon")],
+                        [InlineKeyboardButton("Solana", callback_data="payout_network:solana")],
+                        [InlineKeyboardButton("TON", callback_data="payout_network:ton")],
+                        [InlineKeyboardButton("Tron (TRC-20)", callback_data="payout_network:tron")],
+                    ]
+                )
+                await self._reply(update, "🌐 Select USDT network for payout:", reply_markup=kb)
+                return
+
+            if context.user_data.get("awaiting_payout_wallet"):
+                context.user_data.pop("awaiting_payout_wallet", None)
+                wallet = text.strip()
+                amount = context.user_data.pop("payout_amount", None)
+                network = context.user_data.get("payout_network")
+                if not amount:
+                    await self._reply(update, "❌ Missing amount. Start again with /requestpayout.")
+                    return
+                if not network:
+                    await self._reply(update, "❌ Missing network. Start again with /requestpayout.")
+                    return
+                try:
+                    from ..utils.validators import validate_usdt_address
+                    if not validate_usdt_address(network, wallet):
+                        await self._reply(update, "❌ Address does not match selected network. Enter a valid address.")
+                        # Re-request wallet
+                        context.user_data["payout_amount"] = amount
+                        context.user_data["awaiting_payout_wallet"] = True
+                        return
+                except Exception:
+                    await self._reply(update, "❌ Error validating address. Try again.")
+                    context.user_data["payout_amount"] = amount
+                    context.user_data["awaiting_payout_wallet"] = True
+                    return
+                context.user_data["payout_wallet"] = wallet
+                from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+                kb = InlineKeyboardMarkup(
+                    [
+                        [InlineKeyboardButton("✅ Confirm", callback_data="payout_confirm")],
+                        [InlineKeyboardButton("❌ Cancel", callback_data="payout_cancel")],
+                    ]
+                )
+                await self._reply(
+                    update,
+                    f"Please confirm payout request:\nAmount: ${amount:.2f} USDT\nNetwork: {network.upper()}\nAddress: {wallet}",
+                    reply_markup=kb,
+                )
+                return
+
+            # Payout approval flow: creator enters payout ID, bot initiates Heleket payout
+            if context.user_data.get("awaiting_approve_payout_id") and update.effective_user.id == getattr(config, "CREATOR_ID", 0):
+                context.user_data.pop("awaiting_approve_payout_id", None)
+                try:
+                    pid = int(text)
+                except Exception:
+                    await self._reply(update, "❌ Invalid payout ID. Enter a number.")
+                    return
+
+                # Load payout details, ensure pending
+                try:
+                    import aiosqlite
+                    async with aiosqlite.connect(self.db_manager.db_path) as db:
+                        db.row_factory = aiosqlite.Row
+                        async with db.execute(
+                            "SELECT admin_id, amount, currency, wallet_address, network, status FROM payouts WHERE id = ?",
+                            (pid,),
+                        ) as cur:
+                            row = await cur.fetchone()
+                        if not row:
+                            await self._reply(update, "❌ Payout not found.")
+                            return
+                        admin_id = int(row["admin_id"]) if row["admin_id"] is not None else None
+                        amount = float(row["amount"]) if row["amount"] is not None else 0.0
+                        currency = str(row["currency"] or "USDT")
+                        wallet = str(row["wallet_address"] or "")
+                        network = str(row["network"] or "")
+                        status = str(row["status"] or "pending")
+                    if status != "pending":
+                        await self._reply(update, f"⚠️ Payout {pid} is already {status}.")
+                        return
+                    if not wallet:
+                        await self._reply(update, "❌ Missing wallet address for this payout.")
+                        return
+                except Exception:
+                    await self._reply(update, "❌ Error loading payout details.")
+                    return
+
+                # Initiate Heleket payout
+                result = await self.payment_service.create_payout(admin_id, amount, wallet, currency, network)
+                if not result.get("success"):
+                    await self._reply(update, f"❌ Payout initiation failed: {result.get('error') or 'unknown_error'}")
+                    return
+
+                payout_status = result.get("status") or "processing"
+                tx_id = result.get("tx_id") or None
+
+                # Record approval and external tx details
+                approver = getattr(config, "CREATOR_USERNAME", "creator") or str(getattr(config, "CREATOR_ID", 0))
+                await self.db_manager.update_payout_status(
+                    pid,
+                    payout_status,
+                    approved_by=approver,
+                    tx_id=tx_id,
+                )
+
+                # Deduct admin balance upon approval
+                try:
+                    if admin_id and amount > 0:
+                        await self.db_manager.update_admin_balance(
+                            admin_id,
+                            -amount,
+                            reason="payout_approved",
+                            metadata=f"payout:{pid},tx:{tx_id or 'n/a'}",
+                        )
+                except Exception:
+                    pass
+
+                # Notify creator and admin
+                await self._reply(
+                    update,
+                    f"✅ Payout {pid} initiated via Heleket. Status: {payout_status}{(' | TX: ' + tx_id) if tx_id else ''}",
+                )
+                try:
+                    if admin_id:
+                        await safe_send_dm(
+                            context.bot,
+                            admin_id,
+                            f"✅ Your payout (ID {pid}) has been initiated. Status: {payout_status}{(' | TX: ' + tx_id) if tx_id else ''}",
+                        )
+                except Exception:
+                    pass
+                return
+
+            # Legacy tx-id step removed; payout is initiated automatically upon approval
         except Exception as e:
             logger.error(f"Error in handle_admin_text_input: {e}")
             try:
@@ -1164,13 +1320,21 @@ class AdminHandlers:
     async def pending_payments(
         self, update: Update, context: ContextTypes.DEFAULT_TYPE
     ) -> None:
-        """Handle /pendingpayments command."""
+        """Handle /pendingpayments command scoped to selected group."""
         try:
-            if not await admin_only(update, context):
+            if not await admin_only_dm(update, context):
                 return
-
-            # Get pending payments
-            payments = await self.db_manager.get_pending_payments()
+            gid = context.user_data.get("target_group")
+            if not gid:
+                await self._reply(update, "Select a group in /admin first.")
+                return
+            async with __import__('aiosqlite').connect(self.db_manager.db_path) as db:
+                db.row_factory = __import__('aiosqlite').Row
+                async with db.execute(
+                    "SELECT user_id, amount, currency, purpose, created_at FROM payments WHERE status='pending' AND chat_id = ? ORDER BY created_at DESC",
+                    (gid,),
+                ) as cursor:
+                    payments = [dict(row) for row in await cursor.fetchall()]
 
             if not payments:
                 await self._reply(

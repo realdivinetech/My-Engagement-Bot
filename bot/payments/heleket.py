@@ -25,7 +25,6 @@ class HeleketGateway(PaymentGateway):
         """
         self.api_key = api_key
         self.shop_id = shop_id
-        # Keep the existing base_url; update later if you have official docs
         self.base_url = "https://api.heleket.com/v1"
 
     async def create_invoice(
@@ -35,145 +34,126 @@ class HeleketGateway(PaymentGateway):
         order_id: str,
         description: str,
         user_id: int,
+        url_callback: Optional[str] = None,
+        url_success: Optional[str] = None,
+        url_return: Optional[str] = None,
     ) -> Dict:
-        """
-        Create Heleket payment invoice.
-        """
         try:
+            data = {
+                "amount": f"{amount}",
+                "currency": currency,
+                "order_id": order_id,
+            }
+            if description:
+                data["additional_data"] = description
+            if url_callback:
+                data["url_callback"] = url_callback
+            if url_success:
+                data["url_success"] = url_success
+            if url_return:
+                data["url_return"] = url_return
+
+            payload = json.dumps(data, separators=(",", ":"), ensure_ascii=False)
+            sign = __import__("hashlib").md5(
+                (__import__("base64").b64encode(payload.encode("utf-8")) + self.api_key.encode("utf-8"))
+            ).hexdigest()
+
             headers = {
-                "Authorization": f"Bearer {self.api_key}",
+                "merchant": self.shop_id,
+                "sign": sign,
                 "Content-Type": "application/json",
             }
 
-            data = {
-                "shop_id": self.shop_id,
-                "amount": amount,
-                "currency": currency,
-                "order_id": order_id,
-                "description": description,
-                "customer_id": str(user_id),
-            }
-
-            timeout = aiohttp.ClientTimeout(total=10)
+            timeout = aiohttp.ClientTimeout(total=15)
             async with aiohttp.ClientSession(timeout=timeout) as session:
                 for attempt in range(2):
                     try:
                         async with session.post(
-                            f"{self.base_url}/invoices", json=data, headers=headers
+                            f"{self.base_url}/payment", json=data, headers=headers
                         ) as response:
+                            raw = await response.text()
                             if response.status != 200:
-                                text = await response.text()
                                 logger.error(
-                                    f"Heleket non-200 response: {response.status} - {text}"
+                                    f"Heleket non-200 response: {response.status} - {raw}"
                                 )
                                 if attempt == 0:
                                     continue
                                 return {"error": f"HTTP {response.status}"}
-
-                            # Read raw text first, then attempt JSON parse so we never read body twice
-                            raw = await response.text()
                             try:
                                 result = json.loads(raw)
                             except JSONDecodeError:
                                 logger.error(f"Heleket invalid JSON response: {raw}")
                                 return {"error": "Invalid JSON from gateway"}
 
-                            return {
-                                "invoice_id": result.get("invoice_id"),
-                                "payment_url": result.get("payment_url"),
-                                "status": "pending",
-                            }
+                            rid = (
+                                (result.get("result") or {}).get("merchant_payment_uuid")
+                                or result.get("merchant_payment_uuid")
+                                or result.get("uuid")
+                                or result.get("invoice_id")
+                            )
+                            pay_url = (
+                                (result.get("result") or {}).get("payment_url")
+                                or result.get("payment_url")
+                                or result.get("pay_url")
+                                or result.get("redirect_url")
+                            )
+                            return {"invoice_id": rid, "payment_url": pay_url, "status": "pending"}
                     except aiohttp.ClientError as e:
-                        logger.warning(
-                            f"Heleket request failed (attempt {attempt+1}): {e}"
-                        )
+                        logger.warning(f"Heleket request failed (attempt {attempt+1}): {e}")
                         if attempt == 0:
                             continue
                         return {"error": str(e)}
-
         except Exception as e:
             logger.error(f"Heleket API error: {e}")
             return {"error": str(e)}
 
     async def check_payment_status(self, invoice_id: str) -> str:
-        """
-        Check Heleket payment status with comprehensive mapping and error handling.
-        """
         try:
-            headers = {
-                "Authorization": f"Bearer {self.api_key}",
-                "Content-Type": "application/json",
-            }
+            data = {"merchant_payment_uuid": invoice_id}
+            payload = json.dumps(data, separators=(",", ":"), ensure_ascii=False)
+            sign = __import__("hashlib").md5(
+                (__import__("base64").b64encode(payload.encode("utf-8")) + self.api_key.encode("utf-8"))
+            ).hexdigest()
+            headers = {"merchant": self.shop_id, "sign": sign, "Content-Type": "application/json"}
 
             timeout = aiohttp.ClientTimeout(total=10)
             async with aiohttp.ClientSession(timeout=timeout) as session:
                 for attempt in range(2):
                     try:
-                        async with session.get(
-                            f"{self.base_url}/invoices/{invoice_id}", headers=headers
-                        ) as response:
+                        async with session.post(f"{self.base_url}/payment/information", json=data, headers=headers) as response:
+                            raw = await response.text()
                             if response.status != 200:
-                                text = await response.text()
-                                logger.error(
-                                    f"Heleket non-200 status: {response.status} - {text}"
-                                )
+                                logger.error(f"Heleket non-200 status: {response.status} - {raw}")
                                 if attempt == 0:
                                     continue
                                 return "error"
-
                             try:
-                                result = await response.json()
-                            except Exception:
-                                logger.error(
-                                    "Heleket returned invalid JSON for status check"
-                                )
+                                result = json.loads(raw)
+                            except JSONDecodeError:
+                                logger.error("Heleket returned invalid JSON for status check")
                                 return "error"
 
-                            status = result.get("status", "unknown")
-                            is_final = result.get("is_final", False)
+                            status = (result.get("result") or {}).get("status") or result.get("status", "unknown")
+                            is_final = (result.get("result") or {}).get("is_final") or result.get("is_final", False)
 
                             if status in {"paid", "paid_over", "refund_paid"}:
                                 return "completed"
-                            elif status in {
-                                "check",
-                                "confirm_check",
-                                "process",
-                                "wrong_amount_waiting",
-                            }:
+                            if status in {"confirm_check", "check", "process", "wrong_amount_waiting"}:
                                 return "pending"
-                            elif status == "wrong_amount":
-                                if result.get("no_further_payment_allowed", False):
-                                    return "failed"
-                                else:
-                                    return "pending"
-                            elif status in {
-                                "fail",
-                                "system_fail",
-                                "refund_fail",
-                                "locked",
-                            }:
+                            if status == "wrong_amount":
+                                return "pending"
+                            if status in {"fail", "system_fail", "refund_fail", "locked"}:
                                 return "failed"
-                            elif status == "refund_process":
-                                # Active refund flow — treat as pending while it completes
+                            if status == "refund_process":
                                 return "pending"
-                            elif status == "cancel" or is_final:
-                                # Condition to distinguish expired or cancelled if possible
-                                # Use cancelled if status is cancel, else expired if is_final True
-                                if status == "cancel":
-                                    return "cancelled"
-                                else:
-                                    return "expired"
-                            else:
-                                return "unknown"
-
+                            if status == "cancel" or is_final:
+                                return "expired"
+                            return "pending"
                     except aiohttp.ClientError as e:
-                        logger.warning(
-                            f"Heleket status request failed (attempt {attempt+1}): {e}"
-                        )
+                        logger.warning(f"Heleket status request failed (attempt {attempt+1}): {e}")
                         if attempt == 0:
                             continue
                         return "error"
-
         except Exception as e:
             logger.error(f"Heleket status check error: {e}", exc_info=True)
             return "error"

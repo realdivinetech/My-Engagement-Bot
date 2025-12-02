@@ -15,6 +15,7 @@ from ..handlers.ban_handlers import BanHandlers
 from ..utils.constants import TOPIC_MODES, DEFAULT_LINKS_COUNT
 from ..services.reaction_service import ReactionService
 from ..utils.formatters import format_admin_stats, format_topic_list, format_user_stats
+from ..utils.messaging import safe_send_dm
 
 logger = logging.getLogger(__name__)
 
@@ -402,6 +403,45 @@ Select an option to manage payments:
                 await query.edit_message_text(
                     message, reply_markup=reply_markup, parse_mode="Markdown"
                 )
+            elif callback_data.startswith("payout_network:"):
+                net = callback_data.split(":")[1]
+                context.user_data["payout_network"] = net
+                context.user_data["awaiting_payout_wallet"] = True
+                await query.edit_message_text("👛 Enter your USDT wallet address for the selected network:")
+            elif callback_data == "payout_confirm":
+                try:
+                    admin_id = update.effective_user.id
+                    amount = context.user_data.pop("payout_amount", None)
+                    wallet = context.user_data.pop("payout_wallet", None)
+                    network = context.user_data.pop("payout_network", None)
+                    context.user_data.pop("awaiting_payout_network", None)
+                    if not amount or not wallet or not network:
+                        await query.answer("❌ Missing payout details. Start again with /requestpayout.")
+                        return
+                    pid = await self.db_manager.create_payout_request(admin_id, amount, wallet, "USDT", network)
+                    await query.edit_message_text(f"✅ Payout request submitted. ID: {pid}. Status: PENDING.")
+                    try:
+                        creator_id = getattr(__import__('config'), "CREATOR_ID", 0)
+                        if creator_id:
+                            await safe_send_dm(
+                                context.bot,
+                                creator_id,
+                                (
+                                    f"🆕 Payout request ID {pid}\n"
+                                    f"Admin: {admin_id}\nAmount: ${amount:.2f} USDT\nNetwork: {network.upper()}\nWallet: {wallet}\n"
+                                    f"Approve with /approvepayout"
+                                ),
+                            )
+                    except Exception:
+                        pass
+                except Exception:
+                    await query.answer("❌ Error submitting payout request.")
+            elif callback_data == "payout_cancel":
+                context.user_data.pop("payout_amount", None)
+                context.user_data.pop("payout_wallet", None)
+                context.user_data.pop("payout_network", None)
+                context.user_data.pop("awaiting_payout_network", None)
+                await query.edit_message_text("❌ Payout request cancelled.")
             elif callback_data == "set_fine":
                 context.user_data["awaiting_set_fine"] = True
                 await query.edit_message_text(
@@ -413,7 +453,17 @@ Select an option to manage payments:
                     "Enter new paid drop amount in USD (e.g., 6.00)"
                 )
             elif callback_data == "pending_payments":
-                rows = await self.db_manager.get_pending_payments()
+                gid = context.user_data.get("target_group") or update.effective_chat.id
+                try:
+                    async with __import__('aiosqlite').connect(self.db_manager.db_path) as db:
+                        db.row_factory = __import__('aiosqlite').Row
+                        async with db.execute(
+                            "SELECT * FROM payments WHERE status='pending' AND chat_id = ? ORDER BY created_at DESC",
+                            (gid,),
+                        ) as cursor:
+                            rows = [dict(row) for row in await cursor.fetchall()]
+                except Exception:
+                    rows = []
                 if not rows:
                     await query.edit_message_text("No pending payments.")
                 else:
@@ -1130,6 +1180,15 @@ Select an option to manage bans:
                         "❌ **Payment Failed**\n\nPlease try again or contact support.",
                         parse_mode="Markdown",
                     )
+
+            elif callback_data == "payment:request_payout":
+                # Start interactive payout request flow (admin-only)
+                from ..utils.admin_check import admin_only
+                if not await admin_only(update, context):
+                    await query.answer("Admin only")
+                    return
+                context.user_data["awaiting_payout_amount"] = True
+                await query.edit_message_text("💵 Enter payout amount in USD:")
 
         except Exception as e:
             logger.error(f"Error in _handle_payment_callback: {e}")

@@ -821,6 +821,7 @@ class DatabaseManager:
         purpose: str,
         chat_id: Optional[int] = None,
         session_id: Optional[int] = None,
+        metadata: Optional[str] = None,
     ) -> int:
         """Create a payment record and return its id."""
         try:
@@ -846,8 +847,8 @@ class DatabaseManager:
                 )
                 cursor = await db.execute(
                     """
-                    INSERT INTO payments (user_id, amount, gateway, invoice_id, purpose, chat_id, session_id)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO payments (user_id, amount, gateway, invoice_id, purpose, chat_id, session_id, metadata)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         user_id,
@@ -857,6 +858,7 @@ class DatabaseManager:
                         purpose,
                         chat_id,
                         session_id,
+                        metadata,
                     ),
                 )
                 pid = cursor.lastrowid
@@ -878,6 +880,103 @@ class DatabaseManager:
                 return True
         except Exception as e:
             logger.error(f"Error updating payment status: {e}")
+            return False
+
+    async def update_payment_metadata(self, invoice_id: str, metadata: str) -> bool:
+        """Update payment metadata by invoice_id."""
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute(
+                    "UPDATE payments SET metadata = ? WHERE invoice_id = ?",
+                    (metadata, invoice_id),
+                )
+                await db.commit()
+                return True
+        except Exception as e:
+            logger.error(f"Error updating payment metadata: {e}")
+            return False
+
+    async def get_payment_by_identifier(self, identifier: str) -> Optional[Dict[str, Any]]:
+        """Lookup payment by id or invoice_id."""
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                db.row_factory = aiosqlite.Row
+                # Try numeric id
+                try:
+                    pid = int(identifier)
+                    async with db.execute(
+                        "SELECT * FROM payments WHERE id = ?", (pid,)
+                    ) as cursor:
+                        row = await cursor.fetchone()
+                        if row:
+                            return dict(row)
+                except Exception:
+                    pass
+                # Fallback to invoice_id
+                async with db.execute(
+                    "SELECT * FROM payments WHERE invoice_id = ?",
+                    (identifier,),
+                ) as cursor:
+                    row = await cursor.fetchone()
+                    return dict(row) if row else None
+        except Exception as e:
+            logger.error(f"Error looking up payment by identifier: {e}")
+            return None
+
+    # Pending paid drops queue
+    async def add_pending_paid_drop(self, chat_id: int, user_id: int, link: str, invoice_id: Optional[str] = None) -> int:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS pending_paid_drops (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        chat_id INTEGER NOT NULL,
+                        user_id INTEGER NOT NULL,
+                        link TEXT NOT NULL,
+                        invoice_id TEXT,
+                        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                        processed_at TIMESTAMP,
+                        status TEXT DEFAULT 'queued'
+                    )
+                    """
+                )
+                cursor = await db.execute(
+                    "INSERT INTO pending_paid_drops (chat_id, user_id, link, invoice_id) VALUES (?, ?, ?, ?)",
+                    (chat_id, user_id, link, invoice_id),
+                )
+                rid = cursor.lastrowid
+                await db.commit()
+                return rid
+        except Exception as e:
+            logger.error(f"Error adding pending paid drop: {e}")
+            raise
+
+    async def get_pending_paid_drops_for_chat(self, chat_id: int, limit: int = 20) -> List[Dict[str, Any]]:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                db.row_factory = aiosqlite.Row
+                async with db.execute(
+                    "SELECT * FROM pending_paid_drops WHERE chat_id = ? AND status = 'queued' ORDER BY created_at ASC LIMIT ?",
+                    (chat_id, limit),
+                ) as cursor:
+                    rows = await cursor.fetchall()
+                    return [dict(row) for row in rows]
+        except Exception as e:
+            logger.error(f"Error getting pending paid drops: {e}")
+            return []
+
+    async def mark_pending_paid_drop_processed(self, drop_queue_id: int) -> bool:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute(
+                    "UPDATE pending_paid_drops SET status = 'sent', processed_at = CURRENT_TIMESTAMP WHERE id = ?",
+                    (drop_queue_id,),
+                )
+                await db.commit()
+                return True
+        except Exception as e:
+            logger.error(f"Error marking pending paid drop processed: {e}")
             return False
 
     # Session/query helpers used by admin summary/export
@@ -1198,33 +1297,7 @@ class DatabaseManager:
             logger.error(f"Error getting user's pending payments: {e}")
             return []
 
-    async def get_payment_by_identifier(
-        self, identifier: str
-    ) -> Optional[Dict[str, Any]]:
-        """Lookup payment by id or invoice_id."""
-        try:
-            async with aiosqlite.connect(self.db_path) as db:
-                db.row_factory = aiosqlite.Row
-                # Try numeric id
-                try:
-                    pid = int(identifier)
-                    async with db.execute(
-                        "SELECT * FROM payments WHERE id = ?", (pid,)
-                    ) as cursor:
-                        row = await cursor.fetchone()
-                        if row:
-                            return dict(row)
-                except Exception:
-                    pass
-                # Fallback to invoice_id
-                async with db.execute(
-                    "SELECT * FROM payments WHERE invoice_id = ?", (identifier,)
-                ) as cursor:
-                    row = await cursor.fetchone()
-                    return dict(row) if row else None
-        except Exception as e:
-            logger.error(f"Error looking up payment by identifier: {e}")
-            return None
+    # duplicate removed: get_payment_by_identifier defined earlier
 
     # Admin balances and payouts
     async def get_admin_balance(self, admin_id: int) -> float:
@@ -1291,7 +1364,7 @@ class DatabaseManager:
             return False
 
     async def create_payout_request(
-        self, admin_id: int, amount: float, wallet_address: str, currency: str = "USDT"
+        self, admin_id: int, amount: float, wallet_address: str, currency: str = "USDT", network: str = ""
     ) -> int:
         try:
             async with aiosqlite.connect(self.db_path) as db:
@@ -1303,6 +1376,7 @@ class DatabaseManager:
                         amount REAL NOT NULL,
                         currency TEXT DEFAULT 'USDT',
                         wallet_address TEXT NOT NULL,
+                        network TEXT,
                         status TEXT DEFAULT 'pending',
                         requested_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                         approved_by TEXT,
@@ -1310,9 +1384,13 @@ class DatabaseManager:
                     )
                     """
                 )
+                try:
+                    await db.execute("ALTER TABLE payouts ADD COLUMN network TEXT")
+                except Exception:
+                    pass
                 cursor = await db.execute(
-                    "INSERT INTO payouts (admin_id, amount, currency, wallet_address) VALUES (?, ?, ?, ?)",
-                    (admin_id, amount, currency, wallet_address),
+                    "INSERT INTO payouts (admin_id, amount, currency, wallet_address, network) VALUES (?, ?, ?, ?, ?)",
+                    (admin_id, amount, currency, wallet_address, network),
                 )
                 pid = cursor.lastrowid
                 await db.commit()

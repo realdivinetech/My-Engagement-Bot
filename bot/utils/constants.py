@@ -30,11 +30,7 @@ ADMIN_COMMANDS = {
     "/setmaxdrops": "Set maximum drops per session",
     "/setsessiontimeout": "Set session timeout in minutes",
     "/pendingpayments": "View pending payments",
-    "/paymentsettings": "Configure payment settings",
-    "/setupgateway": "Setup payment gateway",
-    "/viewgateways": "View configured payment gateways",
-    "/togglegateway": "Enable/disable payment gateway",
-    "/deletegateway": "Delete payment gateway configuration",
+    "/paymentsettings": "View payment info",
 }
 
 # Default values

@@ -1,15 +1,14 @@
 """
 Tests for reputation system functionality.
 """
-
 import pytest
+from unittest.mock import AsyncMock
+from bot.services.reputation_service import ReputationService
 
 # Suppress noisy RuntimeWarning from AsyncMock in this module
 pytestmark = pytest.mark.filterwarnings(
     "ignore:coroutine .* never awaited:RuntimeWarning"
 )
-from unittest.mock import AsyncMock
-from bot.services.reputation_service import ReputationService
 
 
 class TestReputationService:

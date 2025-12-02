@@ -310,6 +310,29 @@ def validate_payment_purpose(purpose: str) -> bool:
         return False
 
 
+def validate_usdt_address(network: str, address: str) -> bool:
+    try:
+        if not network or not address:
+            return False
+        n = network.strip().lower()
+        a = address.strip()
+        if n in {"bsc", "eth", "polygon", "arbitrum"}:
+            return bool(re.fullmatch(r"0x[a-fA-F0-9]{40}", a))
+        if n in {"tron", "trc20"}:
+            return bool(re.fullmatch(r"T[1-9A-HJ-NP-Za-km-z]{33,34}", a))
+        if n in {"sol", "solana"}:
+            return bool(re.fullmatch(r"[1-9A-HJ-NP-Za-km-z]{32,44}", a))
+        if n in {"ton"}:
+            if re.fullmatch(r"(EQ|UQ)[A-Za-z0-9_-]{46}", a):
+                return True
+            if re.fullmatch(r"0:[a-fA-F0-9]{64}", a):
+                return True
+            return False
+        return False
+    except Exception:
+        return False
+
+
 def validate_twitter_link(link: str) -> bool:
     """
     Validate if a link is a valid Twitter/X link.

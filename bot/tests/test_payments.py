@@ -8,12 +8,11 @@ from bot.payments.payment_service import PaymentService
 from bot.payments.cryptomus import CryptomusGateway
 from bot.payments.heleket import HeleketGateway
 
-import pytest
-
 # Suppress noisy RuntimeWarning from AsyncMock in this module
 pytestmark = pytest.mark.filterwarnings(
     "ignore:coroutine .* never awaited:RuntimeWarning"
 )
+
 
 class TestPaymentService:
     """Test cases for PaymentService."""

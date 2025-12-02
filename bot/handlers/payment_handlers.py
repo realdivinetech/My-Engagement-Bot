@@ -71,6 +71,8 @@ class PaymentHandlers:
             await self._show_fine_payment(query, user.id)
         elif data == "pay:drop":
             await self._show_drop_payment(query, user.id)
+        elif data == "payment:add_funds":
+            await self._show_add_funds(query, user.id)
         elif data == "pay:pending":
             await self._show_pending_payments(query, user.id)
         elif data == "pay:close":
@@ -95,17 +97,42 @@ class PaymentHandlers:
             )
         elif data.startswith("pay:gateway:"):
             await self._process_gateway_selection(query, user.id, data)
+        elif data.startswith("pay:check:"):
+            # Poll payment status on-demand for environments without webhook
+            try:
+                parts = data.split(":")
+                invoice_id = parts[2] if len(parts) > 2 else None
+                if not invoice_id:
+                    await query.answer("❌ Invalid payment reference.")
+                    return
+                result = await self.payment_service.check_payment_status(invoice_id)
+                status = result.get("status", "unknown")
+                if status == "completed":
+                    await self.payment_service.process_payment_completion(invoice_id)
+                    await query.edit_message_text(
+                        "✅ Payment confirmed. Your purchase has been processed.",
+                        reply_markup=InlineKeyboardMarkup(
+                            [[InlineKeyboardButton("⬅️ Back", callback_data="pay:back")]]
+                        ),
+                    )
+                else:
+                    await query.edit_message_text(
+                        f"🔍 Payment status: {status}",
+                        reply_markup=InlineKeyboardMarkup(
+                            [[InlineKeyboardButton("🔄 Check Again", callback_data=f"pay:check:{invoice_id}")],
+                             [InlineKeyboardButton("⬅️ Back", callback_data="pay:back")]]
+                        ),
+                    )
+            except Exception:
+                await query.answer("❌ Error checking payment status.")
 
     async def _show_fine_payment(self, query, user_id: int):
         """Show fine payment options."""
         keyboard = [
             [
                 InlineKeyboardButton(
-                    "💳 Cryptomus", callback_data="pay:gateway:fine:cryptomus"
-                ),
-                InlineKeyboardButton(
                     "💰 Heleket", callback_data="pay:gateway:fine:heleket"
-                ),
+                )
             ],
             [InlineKeyboardButton("⬅️ Back", callback_data="pay:back")],
         ]
@@ -123,11 +150,8 @@ class PaymentHandlers:
         keyboard = [
             [
                 InlineKeyboardButton(
-                    "💳 Cryptomus", callback_data="pay:gateway:drop:cryptomus"
-                ),
-                InlineKeyboardButton(
                     "💰 Heleket", callback_data="pay:gateway:drop:heleket"
-                ),
+                )
             ],
             [InlineKeyboardButton("⬅️ Back", callback_data="pay:back")],
         ]
@@ -137,6 +161,18 @@ class PaymentHandlers:
             "Amount: <b>$6.00 USD</b>\n\n"
             "Get one authorized drop without engagement requirement.\n\n"
             "Select payment method:",
+            parse_mode="HTML",
+            reply_markup=InlineKeyboardMarkup(keyboard),
+        )
+
+    async def _show_add_funds(self, query, user_id: int):
+        amt = getattr(__import__('config'), 'SUBSCRIPTION_FEE_USD', 10.0)
+        keyboard = [
+            [InlineKeyboardButton("➕ Heleket", callback_data="pay:gateway:addfunds:heleket")],
+            [InlineKeyboardButton("⬅️ Back", callback_data="pay:back")],
+        ]
+        await query.edit_message_text(
+            f"➕ <b>Add Funds</b>\n\nAmount: <b>${amt:.2f} USD</b>\n\nSelect payment method:",
             parse_mode="HTML",
             reply_markup=InlineKeyboardMarkup(keyboard),
         )
@@ -171,12 +207,22 @@ class PaymentHandlers:
     async def _process_gateway_selection(self, query, user_id: int, data: str):
         """Process gateway selection and create invoice."""
         parts = data.split(":")
-        purpose = parts[2]  # "fine" or "drop"
+        purpose = parts[2]
         gateway = parts[3]  # "cryptomus" or "heleket"
 
         # Determine amount
-        amount = 10.0 if purpose == "fine" else 6.0
-        purpose_text = "Fine Payment" if purpose == "fine" else "Paid Drop Access"
+        if purpose == "fine":
+            amount = 10.0
+            purpose_text = "fine"
+        elif purpose == "drop":
+            amount = 6.0
+            purpose_text = "drop_permission"
+        elif purpose == "addfunds":
+            amount = getattr(__import__('config'), 'SUBSCRIPTION_FEE_USD', 10.0)
+            purpose_text = "add_funds"
+        else:
+            amount = 6.0
+            purpose_text = purpose
 
         # Create payment
         result = await self.payment_service.create_payment(
@@ -203,7 +249,7 @@ class PaymentHandlers:
         await query.edit_message_text(
             f"💳 <b>Payment Created</b>\n\n"
             f"Amount: {format_amount(amount)}\n"
-            f"Purpose: {purpose_text}\n"
+            f"Purpose: {purpose_text.replace('_',' ').title()}\n"
             f"Gateway: {gateway.title()}\n\n"
             f"Click 'Pay Now' to complete payment.",
             parse_mode="HTML",
@@ -219,11 +265,8 @@ class PaymentHandlers:
             keyboard = [
                 [
                     InlineKeyboardButton(
-                        "💳 Cryptomus", callback_data="pay:gateway:drop:cryptomus"
-                    ),
-                    InlineKeyboardButton(
                         "💰 Heleket", callback_data="pay:gateway:drop:heleket"
-                    ),
+                    )
                 ],
                 [InlineKeyboardButton("🔍 Pending", callback_data="pay:pending")],
             ]

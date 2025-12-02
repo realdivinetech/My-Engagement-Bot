@@ -6,7 +6,7 @@ Completely rebuilt and modularized system.
 import logging
 import asyncio
 import warnings
-from telegram.ext import Application, CommandHandler, MessageHandler, CallbackQueryHandler, filters, ConversationHandler
+from telegram.ext import Application, CommandHandler, MessageHandler, CallbackQueryHandler, filters
 from telegram.warnings import PTBUserWarning
 
 # Import configuration from config.py (single source of truth)
@@ -136,11 +136,10 @@ class EngagementBot:
             self.application.add_handler(CommandHandler("setdroppayment", self.handlers['admin'].set_drop_payment))
             self.application.add_handler(CommandHandler("setmaxdrops", self.handlers['admin'].set_max_drops))
             self.application.add_handler(CommandHandler("pendingpayments", self.handlers['admin'].pending_payments))
-            self.application.add_handler(CommandHandler("paymentsettings", self.handlers['admin'].payment_settings))
-            self.application.add_handler(CommandHandler("paymentsetting", self.handlers['admin'].payment_settings))
             # Admin payments: balance and payout
             self.application.add_handler(CommandHandler("balance", self.handlers['admin'].balance_cmd))
             self.application.add_handler(CommandHandler("requestpayout", self.handlers['admin'].request_payout_cmd))
+            self.application.add_handler(CommandHandler("approvepayout", self.handlers['admin'].approve_payout_cmd))
             # Admin stats
             self.application.add_handler(CommandHandler("stats", self.handlers['admin'].stats_cmd))
 
@@ -212,6 +211,98 @@ class EngagementBot:
             # Bot lifecycle: added to group
             from telegram.ext import ChatMemberHandler
             self.application.add_handler(ChatMemberHandler(self.handlers['group_lifecycle'].on_my_chat_member, ChatMemberHandler.MY_CHAT_MEMBER))
+
+            try:
+                async def subscription_job(context):
+                    try:
+                        from datetime import datetime, timezone, timedelta
+                        fee = getattr(__import__('config'), 'SUBSCRIPTION_FEE_USD', 10.0)
+                        admin_ids = getattr(__import__('config'), 'ADMIN_IDS', [])
+                        for aid in admin_ids:
+                            key = f"sub_last_{aid}"
+                            last = await self.db_manager.get_config_value(key)
+                            due = True
+                            if last:
+                                try:
+                                    dt = datetime.fromisoformat(last)
+                                    due = (datetime.now(timezone.utc) - dt) >= timedelta(days=30)
+                                except Exception:
+                                    due = True
+                            bal = await self.db_manager.get_admin_balance(aid)
+                            if due:
+                                if bal >= fee:
+                                    await self.db_manager.update_admin_balance(aid, -fee, reason="subscription_fee", metadata="monthly")
+                                    await self.db_manager.set_config_value(key, datetime.now(timezone.utc).isoformat())
+                                    try:
+                                        await context.bot.send_message(chat_id=aid, text=f"✅ Subscription renewed. ${fee:.2f} deducted from your balance.")
+                                    except Exception:
+                                        pass
+                                else:
+                                    try:
+                                        from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+                                        kb = InlineKeyboardMarkup([[InlineKeyboardButton("➕ Add Funds", callback_data="payment:add_funds")]])
+                                        await context.bot.send_message(chat_id=aid, text="⚠️ Your balance is low. Please add funds within 7 days to renew your subscription.", reply_markup=kb)
+                                    except Exception:
+                                        pass
+                    except Exception:
+                        pass
+                self.application.job_queue.run_repeating(subscription_job, interval=86400, first=10)
+            except Exception:
+                pass
+
+            # Poll Heleket payments if webhook is not available
+            try:
+                async def payment_poll_job(context):
+                    try:
+                        import aiosqlite
+                        # Fetch pending Heleket payments
+                        rows = []
+                        async with aiosqlite.connect(self.db_manager.db_path) as db:
+                            db.row_factory = aiosqlite.Row
+                            async with db.execute(
+                                """
+                                SELECT id, user_id, invoice_id, gateway, purpose
+                                FROM payments
+                                WHERE status='pending' AND gateway='heleket'
+                                ORDER BY created_at ASC
+                                LIMIT 50
+                                """
+                            ) as cur:
+                                rows = await cur.fetchall()
+
+                        for row in rows:
+                            invoice_id = row["invoice_id"] or str(row["id"]) if row["id"] is not None else None
+                            if not invoice_id:
+                                continue
+                            result = await self.payment_service.check_payment_status(invoice_id)
+                            status = result.get("status", "pending")
+                            # On completion, process business logic and notify user
+                            if status == "completed":
+                                await self.payment_service.process_payment_completion(invoice_id)
+                                try:
+                                    await context.bot.send_message(
+                                        chat_id=int(row["user_id"]),
+                                        text="✅ Payment confirmed. Your purchase has been processed.",
+                                    )
+                                except Exception:
+                                    pass
+                            elif status in {"failed", "expired", "error"}:
+                                # Status already updated by check_payment; inform user
+                                try:
+                                    await context.bot.send_message(
+                                        chat_id=int(row["user_id"]),
+                                        text=f"❌ Payment {status}. If money was deducted, please contact support.",
+                                    )
+                                except Exception:
+                                    pass
+                    except Exception:
+                        # Avoid crashing the job loop on transient errors
+                        pass
+
+                # Run polling every 30 seconds, start after initial delay
+                self.application.job_queue.run_repeating(payment_poll_job, interval=30, first=15)
+            except Exception:
+                pass
 
             logger.info("All handlers registered successfully")
 

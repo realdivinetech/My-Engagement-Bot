@@ -1,7 +1,6 @@
 """
 Payment management service.
 """
-
 import logging
 import uuid
 from typing import Dict, Optional, List
@@ -15,7 +14,6 @@ from ..utils.constants import (
     GATEWAY_CRYPTOMUS,
     GATEWAY_HELEKET,
 )
-from .cryptomus import CryptomusGateway
 from .heleket import HeleketGateway
 
 logger = logging.getLogger(__name__)
@@ -63,11 +61,7 @@ class PaymentService:
                 raise ValueError("Heleket gateway is not configured. Set HELEKET_API_KEY and HELEKET_SHOP_ID in .env.")
             return HeleketGateway(api_key=api_key, shop_id=shop_id)
         elif gateway_name == GATEWAY_CRYPTOMUS:
-            # Use DB config if present; support tests that patch this path
-            cfg = await self.config_manager.get_gateway_config(gateway_name)
-            if not cfg or not cfg.get("api_key") or not cfg.get("merchant_id"):
-                raise ValueError("Cryptomus gateway is missing required credentials.")
-            return CryptomusGateway(api_key=cfg["api_key"], merchant_id=cfg["merchant_id"])
+            raise ValueError("Cryptomus gateway is disabled")
 
         else:
             raise ValueError(f"Unknown gateway: {gateway_name}")
@@ -115,13 +109,13 @@ class PaymentService:
             if not available_gateways:
                 return {
                     "success": False,
-                    "error": "No payment gateways configured. Please contact admin to set up payment gateways using /setupgateway.",
+                    "error": "No payment gateway configured. Set HELEKET_API_KEY and HELEKET_SHOP_ID in .env.",
                 }
 
             if gateway not in available_gateways:
                 return {
                     "success": False,
-                    "error": f"Gateway '{gateway}' is not available. Available gateways: {', '.join(available_gateways)}",
+                    "error": f"Gateway '{gateway}' is not available. Use: {', '.join(available_gateways) or 'heleket'}",
                 }
 
             # Generate unique order ID
@@ -129,12 +123,20 @@ class PaymentService:
 
             # Create invoice via gateway
             gateway_obj = await self._get_gateway(gateway)
+            url_cb = None
+            try:
+                base = os.getenv("WEBHOOK_URL") or getattr(config, "WEBHOOK_URL", "")
+                if base and chat_id:
+                    url_cb = f"{base.rstrip('/')}/payments/heleket/{chat_id}"
+            except Exception:
+                url_cb = None
             result = await gateway_obj.create_invoice(
                 amount=amount,
                 currency="USD",
                 order_id=order_id,
                 description=purpose,
                 user_id=user_id,
+                url_callback=url_cb,
             )
 
             if "error" in result:
@@ -225,8 +227,8 @@ class PaymentService:
                     "payment_id": (record or {}).get("id"),
                 }
 
-            # Try known gateways; log and continue on failure
-            for g in [GATEWAY_HELEKET, GATEWAY_CRYPTOMUS]:
+            # Try Heleket only
+            for g in [GATEWAY_HELEKET]:
                 try:
                     status = await self.check_payment(invoice_id, g)
                     return {"status": status, "invoice_id": invoice_id, "gateway": g}
@@ -262,12 +264,46 @@ class PaymentService:
             amount = float(record.get("amount", 0)) if record else 0.0
             fee_pct = float(os.getenv("PLATFORM_FEE_PERCENT", getattr(config, "PLATFORM_FEE_PERCENT", 0.05)))
             net_amount = round(amount * (1.0 - fee_pct), 2)
-            owner_id = getattr(config, "CREATOR_ID", 0) or (config.ADMIN_IDS[0] if config.ADMIN_IDS else None)
-            if owner_id and net_amount > 0:
-                await self.db.update_admin_balance(owner_id, net_amount, reason=record.get("purpose", "payment"), metadata=f"invoice:{invoice_id}")
+            admin_id = (config.ADMIN_IDS[0] if getattr(config, "ADMIN_IDS", []) else None)
+            if admin_id and net_amount > 0:
+                await self.db.update_admin_balance(admin_id, net_amount, reason=(record.get("purpose") or "payment"), metadata=f"invoice:{invoice_id}")
         except Exception as e:
             logger.error(f"Error crediting admin balance for {invoice_id}: {e}")
 
-        # Return payment details for further processing
-        # (unban logic will be in ban service)
-        return {"invoice_id": invoice_id, "status": PAYMENT_COMPLETED}
+    async def create_payout(self, admin_id: int, amount: float, wallet: str, currency: str = "USDT", network: Optional[str] = None) -> Dict:
+        try:
+            api_key = os.getenv("HELEKET_PAYOUT_API_KEY") or getattr(config, "HELEKET_PAYOUT_API_KEY", "")
+            shop_id = os.getenv("HELEKET_SHOP_ID") or getattr(config, "HELEKET_SHOP_ID", "")
+            if not api_key or not shop_id:
+                return {"success": False, "error": "Payout API not configured"}
+            payload = {
+                "amount": f"{amount}",
+                "currency": currency,
+                "wallet": wallet,
+            }
+            if network:
+                payload["network"] = str(network).upper()
+            import base64
+            import hashlib
+            import aiohttp
+            import json as _json
+            sign = hashlib.md5(base64.b64encode(_json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")) + api_key.encode("utf-8")).hexdigest()
+            headers = {"merchant": shop_id, "sign": sign, "Content-Type": "application/json"}
+            timeout = aiohttp.ClientTimeout(total=15)
+            async with aiohttp.ClientSession(timeout=timeout) as session:
+                async with session.post("https://api.heleket.com/v1/payout/create", json=payload, headers=headers) as resp:
+                    raw = await resp.text()
+                    if resp.status != 200:
+                        return {"success": False, "error": f"HTTP {resp.status}"}
+                    try:
+                        data = _json.loads(raw)
+                    except Exception:
+                        return {"success": False, "error": "Invalid JSON"}
+                    rid = (data.get("result") or {}).get("uuid") or data.get("uuid")
+                    status = (data.get("result") or {}).get("status") or data.get("status") or "processing"
+                    tx_id = (data.get("result") or {}).get("txid") or data.get("txid")
+                    return {"success": True, "payout_id": rid, "status": status, "tx_id": tx_id}
+        except Exception as e:
+            logger.error(f"Error creating payout: {e}")
+            return {"success": False, "error": str(e)}
+
