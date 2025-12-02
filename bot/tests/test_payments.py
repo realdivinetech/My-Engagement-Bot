@@ -45,10 +45,14 @@ class TestPaymentService:
         purpose = "fine"
 
         with patch.object(
-            payment_service, "get_available_gateways", return_value=["cryptomus"]
+            payment_service,
+            "get_available_gateways",
+            new=AsyncMock(return_value=["cryptomus"]),
         ):
             with patch.object(
-                payment_service, "_get_gateway", return_value=mock_cryptomus
+                payment_service,
+                "_get_gateway",
+                new=AsyncMock(return_value=mock_cryptomus),
             ):
                 mock_cryptomus.create_invoice.return_value = {
                     "invoice_id": "crypto_123",
@@ -84,7 +88,9 @@ class TestPaymentService:
 
         # Act
         with patch.object(
-            payment_service, "get_available_gateways", return_value=["cryptomus"]
+            payment_service,
+            "get_available_gateways",
+            new=AsyncMock(return_value=["cryptomus"]),
         ):
             result = await payment_service.create_payment(
                 user_id, amount, gateway, purpose, chat_id
@@ -112,7 +118,9 @@ class TestPaymentService:
 
         mock_db_manager.get_payment.return_value = mock_payment_data
 
-        with patch.object(payment_service, "_get_gateway", return_value=mock_cryptomus):
+        with patch.object(
+            payment_service, "_get_gateway", new=AsyncMock(return_value=mock_cryptomus)
+        ):
             mock_cryptomus.check_payment_status.return_value = "completed"
             mock_db_manager.update_payment_status.return_value = True
 
