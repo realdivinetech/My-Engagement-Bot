@@ -176,8 +176,8 @@ class TestCryptomusGateway:
         }
 
         with patch("aiohttp.ClientSession.post") as mock_post:
-            mock_post.return_value.__aenter__.return_value.json.return_value = (
-                mock_response
+            mock_post.return_value.__aenter__.return_value.json = AsyncMock(
+                return_value=mock_response
             )
             mock_post.return_value.__aenter__.return_value.status = 200
 
@@ -212,7 +212,9 @@ class TestHeleketGateway:
 
         with patch("aiohttp.ClientSession.post") as mock_post:
             # Heleket create_invoice parses raw text via json.loads
-            mock_post.return_value.__aenter__.return_value.text.return_value = '{"invoice_id": "heleket_payment_123", "payment_url": "https://heleket.io/pay/123"}'
+            mock_post.return_value.__aenter__.return_value.text = AsyncMock(
+                return_value='{"invoice_id": "heleket_payment_123", "payment_url": "https://heleket.io/pay/123"}'
+            )
             mock_post.return_value.__aenter__.return_value.status = 200
 
             # Act
