@@ -1147,6 +1147,36 @@ Select an option to manage bans:
 
                 await self._process_drop_payment(update, context, gateway, topic_id)
 
+            elif callback_data.startswith("pay_addfunds_"):
+                parts = callback_data.split("_")
+                gateway = parts[2]
+                admin_id = update.effective_user.id
+                amt = getattr(__import__('config'), 'SUBSCRIPTION_FEE_USD', 10.0)
+                payment_result = await self.payment_service.create_payment(
+                    user_id=admin_id,
+                    amount=amt,
+                    gateway=gateway,
+                    purpose="add_funds",
+                )
+                if payment_result.get("success"):
+                    keyboard = [
+                        [InlineKeyboardButton("💳 Pay Now", url=payment_result["payment_url"])],
+                        [
+                            InlineKeyboardButton(
+                                "🔄 Check Status",
+                                callback_data=f"check_payment_{payment_result['payment_id']}",
+                            ),
+                            InlineKeyboardButton("❌ Cancel", callback_data="cancel_payment"),
+                        ],
+                    ]
+                    await query.edit_message_text(
+                        f"➕ Add Funds\n\nAmount: ${amt:.2f}\nGateway: {gateway.title()}\n\nOpen the payment link to complete.",
+                        reply_markup=InlineKeyboardMarkup(keyboard),
+                        parse_mode="Markdown",
+                    )
+                else:
+                    await query.answer(f"❌ {payment_result.get('error', 'Payment error')}")
+
             elif callback_data.startswith("check_payment_"):
                 payment_id = callback_data.split("_")[2]
 
@@ -1189,6 +1219,21 @@ Select an option to manage bans:
                     return
                 context.user_data["awaiting_payout_amount"] = True
                 await query.edit_message_text("💵 Enter payout amount in USD:")
+
+            elif callback_data == "payment:add_funds":
+                from ..utils.admin_check import admin_only
+                if not await admin_only(update, context):
+                    await query.answer("Admin only")
+                    return
+                amt = getattr(__import__('config'), 'SUBSCRIPTION_FEE_USD', 10.0)
+                keyboard = [
+                    [InlineKeyboardButton("➕ Heleket", callback_data="pay_addfunds_heleket")],
+                    [InlineKeyboardButton("⬅️ Back", callback_data="admin_payments")],
+                ]
+                await query.edit_message_text(
+                    f"➕ Add Funds\n\nAmount: ${amt:.2f} USD\n\nSelect payment method:",
+                    reply_markup=InlineKeyboardMarkup(keyboard),
+                )
 
         except Exception as e:
             logger.error(f"Error in _handle_payment_callback: {e}")
