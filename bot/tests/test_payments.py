@@ -8,6 +8,12 @@ from bot.payments.payment_service import PaymentService
 from bot.payments.cryptomus import CryptomusGateway
 from bot.payments.heleket import HeleketGateway
 
+import pytest
+
+# Suppress noisy RuntimeWarning from AsyncMock in this module
+pytestmark = pytest.mark.filterwarnings(
+    "ignore:coroutine .* never awaited:RuntimeWarning"
+)
 
 class TestPaymentService:
     """Test cases for PaymentService."""
@@ -116,7 +122,7 @@ class TestPaymentService:
             "status": "pending",
         }
 
-        mock_db_manager.get_payment.return_value = mock_payment_data
+        mock_db_manager.get_payment_by_identifier.return_value = mock_payment_data
 
         with patch.object(
             payment_service, "_get_gateway", new=AsyncMock(return_value=mock_cryptomus)
@@ -138,7 +144,7 @@ class TestPaymentService:
         """Test checking payment status - payment not found."""
         # Arrange
         payment_id = "nonexistent_payment"
-        mock_db_manager.get_payment.return_value = None
+        mock_db_manager.get_payment_by_identifier.return_value = None
 
         # Act
         result = await payment_service.check_payment_status(payment_id)
