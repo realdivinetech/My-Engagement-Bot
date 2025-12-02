@@ -94,6 +94,12 @@ class MessageHandlers:
             topic_mode = topic_info.get("mode", SESSION_MODE)
 
             # Handle based on topic mode
+            try:
+                logger.info(
+                    f"Topic message route chat={chat_id} thread={topic_id} mode={topic_mode}"
+                )
+            except Exception:
+                pass
             if topic_mode == SESSION_MODE:
                 await self._handle_session_topic_message(
                     update, context, topic_id, topic_info
@@ -256,6 +262,12 @@ class MessageHandlers:
                 topic_mode = topic_info.get("mode")
                 required_reactions = DEFAULT_LINKS_COUNT
                 try:
+                    logger.info(
+                        f"Links topic drop detected chat={chat_id} thread={topic_id} mode={topic_mode}"
+                    )
+                except Exception:
+                    pass
+                try:
                     if isinstance(topic_mode, str):
                         if topic_mode.startswith("links:"):
                             required_reactions = int(topic_mode.split(":")[1])
@@ -272,8 +284,20 @@ class MessageHandlers:
                 accepted_so_far = await self.db_manager.get_accepted_drops_in_topic(
                     chat_id, topic_id
                 )
+                try:
+                    logger.info(
+                        f"Links topic counters chat={chat_id} thread={topic_id} required={required_reactions} accepted_so_far={accepted_so_far}"
+                    )
+                except Exception:
+                    pass
 
                 if accepted_so_far < bootstrap_count:
+                    try:
+                        logger.info(
+                            f"Links topic bootstrap accept chat={chat_id} thread={topic_id}"
+                        )
+                    except Exception:
+                        pass
                     await self._process_drop(
                         update,
                         context,
@@ -296,6 +320,12 @@ class MessageHandlers:
                 )
 
                 if user_reactions >= required_reactions:
+                    try:
+                        logger.info(
+                            f"Links topic accept by reactions chat={chat_id} thread={topic_id} user_reactions={user_reactions}"
+                        )
+                    except Exception:
+                        pass
                     await self._process_drop(
                         update,
                         context,
@@ -312,6 +342,12 @@ class MessageHandlers:
                         chat_id, user_id, topic_id
                     )
                 else:
+                    try:
+                        logger.info(
+                            f"Links topic insufficient reactions chat={chat_id} thread={topic_id} user_reactions={user_reactions} needed={required_reactions - user_reactions}"
+                        )
+                    except Exception:
+                        pass
                     needed = required_reactions - user_reactions
                     await message.reply_text(
                         f"❌ You need {needed} more reactions before you can drop.\n"
@@ -625,6 +661,12 @@ class MessageHandlers:
             chat_id = message.chat_id
             user_id = message.from_user.id
             tg_username = message.from_user.username or message.from_user.first_name
+            try:
+                logger.info(
+                    f"Process drop flags chat={chat_id} topic={topic_id} delete_original={delete_original} resend_structured={resend_structured} clean_tracking={clean_tracking} reject_tracking={reject_tracking} add_reaction_button={add_reaction_button}"
+                )
+            except Exception:
+                pass
 
             # Ignore admin drops entirely (do not record)
             try:
@@ -724,6 +766,7 @@ class MessageHandlers:
                             pass
                         return
                     if clean_tracking:
+                        original_link = link
                         link = urlunparse(
                             (
                                 parsed.scheme,
@@ -734,6 +777,12 @@ class MessageHandlers:
                                 parsed.fragment,
                             )
                         )
+                        try:
+                            logger.info(
+                                f"Cleaned tracking chat={chat_id} topic={topic_id} from={original_link} to={link}"
+                            )
+                        except Exception:
+                            pass
             except Exception:
                 pass
 

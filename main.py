@@ -143,9 +143,7 @@ class EngagementBot:
             self.application.add_handler(CommandHandler("clearsession", self.handlers['admin'].handle_clearsession))
             self.application.add_handler(CommandHandler("setreminder", self.handlers['admin'].set_reminder))
             self.application.add_handler(CommandHandler("setlinkscount", self.handlers['topic'].set_links_count))
-            # Topic approval commands (renamed to avoid conflict with XID approval)
-            self.application.add_handler(CommandHandler("approvetopic", self.handlers['admin'].approve_topic_cmd))
-            self.application.add_handler(CommandHandler("unapprovetopic", self.handlers['admin'].unapprove_topic_cmd))
+            # Topic approval commands removed: topics are auto-approved when mode/signout is set
             # XID change approval commands
             self.application.add_handler(CommandHandler("viewpending", self.handlers['admin'].viewpending_cmd))
             self.application.add_handler(CommandHandler("approve", self.handlers['admin'].approve_cmd))

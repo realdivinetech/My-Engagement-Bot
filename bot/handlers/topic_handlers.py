@@ -86,9 +86,10 @@ class TopicHandlers:
 
                 topics_text += f"{status_emoji} **{topic_name}** (ID: {topic_id})\n"
                 topics_text += f"   Mode: {mode_text}\n"
-                topics_text += (
-                    f"   Status: {'Approved' if approved else 'Pending Approval'}\n\n"
+                status_text = (
+                    "Approved (auto)" if approved else "Pending (auto-approve when mode/signout set)"
                 )
+                topics_text += f"   Status: {status_text}\n\n"
 
             topics_text += "**Management Commands:**\n"
             topics_text += (
@@ -99,6 +100,9 @@ class TopicHandlers:
                 "• `/setlinkscount <topic_id> <count>` - Set reaction count (5-100)\n"
             )
             topics_text += "• `/setsignout <topic_id>` - Set as signout topic"
+            topics_text += (
+                "\n\n**Auto Approval:**\nTopics are automatically approved when you set their mode (session/links) or set them as signout."
+            )
 
             await self._reply(update, topics_text, parse_mode="Markdown")
 
@@ -295,6 +299,10 @@ class TopicHandlers:
 
             # Set as signout topic
             await self.db_manager.set_signout_topic(chat_id, topic_id)
+            try:
+                await self.topic_service.approve_topic(topic_id, True)
+            except Exception:
+                pass
 
             await self._reply(
                 update,

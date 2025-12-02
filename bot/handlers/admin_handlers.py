@@ -342,9 +342,10 @@ class AdminHandlers:
 
                 topics_text += f"{status_emoji} **{topic_name}** (ID: {topic_id})\n"
                 topics_text += f"   Mode: {mode_text}\n"
-                topics_text += (
-                    f"   Status: {'Approved' if approved else 'Pending Approval'}\n\n"
+                status_text = (
+                    "Approved (auto)" if approved else "Pending (auto-approve when mode/signout set)"
                 )
+                topics_text += f"   Status: {status_text}\n\n"
 
             topics_text += "**Management Commands:**\n"
             topics_text += (
@@ -353,6 +354,10 @@ class AdminHandlers:
             topics_text += "• `/settopicmode <topic_id> links` - Set to links mode\n"
             topics_text += f"• `/setlinkscount <topic_id> <count>` - Set reaction count ({MIN_LINKS_COUNT}-{MAX_LINKS_COUNT})\n"
             topics_text += "• `/setsignout <topic_id>` - Set as signout topic\n\n"
+            topics_text += "**Auto Approval:**\n"
+            topics_text += (
+                "Topics are automatically approved when you set their mode (session/links) or set them as signout.\n\n"
+            )
             topics_text += "**Examples:**\n"
             topics_text += "• `/setlinkscount 123 25` - Require 25 reactions\n"
             topics_text += "• `/setlinkscount 456 50` - Require 50 reactions"
@@ -414,6 +419,10 @@ class AdminHandlers:
             # Set the mode
             if mode == "session":
                 await self.topic_service.set_topic_mode(topic_id, chat_id, "session")
+                try:
+                    await self.topic_service.approve_topic(topic_id, True)
+                except Exception:
+                    pass
                 await self._reply(
                     update,
                     f"✅ Topic **{topic_id}** set to **Session Mode**\n\n"
@@ -432,6 +441,10 @@ class AdminHandlers:
 
                 new_mode = f"links:{links_count}"
                 await self.topic_service.set_topic_mode(topic_id, chat_id, new_mode)
+                try:
+                    await self.topic_service.approve_topic(topic_id, True)
+                except Exception:
+                    pass
                 await self._reply(
                     update,
                     f"✅ Topic **{topic_id}** set to **Links Mode**\n\n"
