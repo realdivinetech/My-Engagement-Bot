@@ -272,10 +272,11 @@ class PaymentService:
 
     async def create_payout(self, admin_id: int, amount: float, wallet: str, currency: str = "USDT", network: Optional[str] = None) -> Dict:
         try:
-            api_key = os.getenv("HELEKET_PAYOUT_API_KEY") or getattr(config, "HELEKET_PAYOUT_API_KEY", "")
+            payout_key = os.getenv("HELEKET_PAYOUT_API_KEY") or getattr(config, "HELEKET_PAYOUT_API_KEY", "")
+            api_key = payout_key or os.getenv("HELEKET_API_KEY") or getattr(config, "HELEKET_API_KEY", "")
             shop_id = os.getenv("HELEKET_SHOP_ID") or getattr(config, "HELEKET_SHOP_ID", "")
             if not api_key or not shop_id:
-                return {"success": False, "error": "Payout API not configured"}
+                return {"success": False, "error": "Heleket credentials missing (HELEKET_API_KEY/HELEKET_SHOP_ID)"}
             payload = {
                 "amount": f"{amount}",
                 "currency": currency,
@@ -287,14 +288,17 @@ class PaymentService:
             import hashlib
             import aiohttp
             import json as _json
-            sign = hashlib.md5(base64.b64encode(_json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")) + api_key.encode("utf-8")).hexdigest()
+            sign = hashlib.md5(
+                base64.b64encode(_json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
+                + api_key.encode("utf-8")
+            ).hexdigest()
             headers = {"merchant": shop_id, "sign": sign, "Content-Type": "application/json"}
             timeout = aiohttp.ClientTimeout(total=15)
             async with aiohttp.ClientSession(timeout=timeout) as session:
                 async with session.post("https://api.heleket.com/v1/payout/create", json=payload, headers=headers) as resp:
                     raw = await resp.text()
                     if resp.status != 200:
-                        return {"success": False, "error": f"HTTP {resp.status}"}
+                        return {"success": False, "error": f"HTTP {resp.status}", "raw": raw[:300]}
                     try:
                         data = _json.loads(raw)
                     except Exception:
