@@ -114,6 +114,72 @@ class AdminHandlers:
             logger.error(f"Error in setsupport_cmd: {e}")
             await self._reply(update, "❌ Error setting support username.")
 
+    async def balance_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        try:
+            if not await admin_only(update, context):
+                return
+            admin_id = update.effective_user.id
+            bal = await self.db_manager.get_admin_balance(admin_id)
+            payouts = await self.db_manager.get_payouts_for_admin(admin_id, limit=10)
+
+            text = (
+                f"💼 <b>Your Balance</b>\n\n"
+                f"Balance: <b>${bal:.2f}</b> USD\n"
+                f"Platform fee: {int(config.PLATFORM_FEE_PERCENT * 100)}% per payment\n"
+                f"Monthly subscription: ${config.SUBSCRIPTION_FEE_USD:.2f}\n\n"
+            )
+            if payouts:
+                text += "<b>Recent Payouts</b>\n"
+                for p in payouts:
+                    text += (
+                        f"• ID {p.get('id')} - ${p.get('amount'):.2f} {p.get('currency','USDT')} - "
+                        f"{p.get('status','pending').upper()}"
+                    )
+                    tx = p.get('tx_id')
+                    if tx:
+                        text += f" (tx: {tx})"
+                    text += "\n"
+            else:
+                text += "No payout history yet.\n"
+
+            keyboard = [
+                [
+                    InlineKeyboardButton("➕ Add Funds", callback_data="payment:add_funds"),
+                    InlineKeyboardButton("💸 Request Payout", callback_data="payment:request_payout"),
+                ]
+            ]
+            await self._reply(update, text, parse_mode="HTML", reply_markup=InlineKeyboardMarkup(keyboard))
+        except Exception as e:
+            logger.error(f"Error in balance_cmd: {e}")
+            await self._reply(update, "❌ Error loading balance.")
+
+    async def request_payout_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        try:
+            if not await admin_only(update, context):
+                return
+            admin_id = update.effective_user.id
+            if len(context.args) < 2:
+                await self._reply(update, "Usage: /requestpayout <amount_usd> <USDT_wallet_address>")
+                return
+            try:
+                amount = float(context.args[0])
+            except ValueError:
+                await self._reply(update, "❌ Invalid amount.")
+                return
+            wallet = context.args[1].strip()
+            bal = await self.db_manager.get_admin_balance(admin_id)
+            if amount <= 0:
+                await self._reply(update, "❌ Amount must be greater than 0.")
+                return
+            if amount > bal:
+                await self._reply(update, f"❌ Insufficient balance. Your balance is ${bal:.2f}.")
+                return
+            pid = await self.db_manager.create_payout_request(admin_id, amount, wallet)
+            await self._reply(update, f"✅ Payout request submitted. ID: {pid}. Status: PENDING.")
+        except Exception as e:
+            logger.error(f"Error in request_payout_cmd: {e}")
+            await self._reply(update, "❌ Error submitting payout request.")
+
     async def handle_admin_text_input(
         self, update: Update, context: ContextTypes.DEFAULT_TYPE
     ) -> None:

@@ -7,6 +7,8 @@ import uuid
 from typing import Dict, Optional, List
 from ..database.db_manager import DatabaseManager
 from ..database.payment_config import PaymentConfigManager
+import config
+import os
 from ..utils.constants import (
     PAYMENT_PENDING,
     PAYMENT_COMPLETED,
@@ -53,33 +55,19 @@ class PaymentService:
         Raises:
             ValueError: If gateway not configured or invalid
         """
-        # Get admin-configured credentials from database
-        config = await self.config_manager.get_gateway_config(gateway_name)
-
-        if not config:
-            raise ValueError(
-                f"Gateway '{gateway_name}' is not configured. Please use /setupgateway to configure it."
-            )
-
-        if not config.get("enabled"):
-            raise ValueError(
-                f"Gateway '{gateway_name}' is disabled. Please use /togglegateway to enable it."
-            )
-
-        # Initialize gateway with admin-configured credentials
-        if gateway_name == GATEWAY_CRYPTOMUS:
-            if not config.get("api_key") or not config.get("merchant_id"):
+        # Centralized config: prefer env for Heleket; keep Cryptomus for tests/backwards compat
+        if gateway_name == GATEWAY_HELEKET:
+            api_key = os.getenv("HELEKET_API_KEY") or getattr(config, "HELEKET_API_KEY", "")
+            shop_id = os.getenv("HELEKET_SHOP_ID") or getattr(config, "HELEKET_SHOP_ID", "")
+            if not api_key or not shop_id:
+                raise ValueError("Heleket gateway is not configured. Set HELEKET_API_KEY and HELEKET_SHOP_ID in .env.")
+            return HeleketGateway(api_key=api_key, shop_id=shop_id)
+        elif gateway_name == GATEWAY_CRYPTOMUS:
+            # Use DB config if present; support tests that patch this path
+            cfg = await self.config_manager.get_gateway_config(gateway_name)
+            if not cfg or not cfg.get("api_key") or not cfg.get("merchant_id"):
                 raise ValueError("Cryptomus gateway is missing required credentials.")
-
-            return CryptomusGateway(
-                api_key=config["api_key"], merchant_id=config["merchant_id"]
-            )
-
-        elif gateway_name == GATEWAY_HELEKET:
-            if not config.get("api_key") or not config.get("shop_id"):
-                raise ValueError("Heleket gateway is missing required credentials.")
-
-            return HeleketGateway(api_key=config["api_key"], shop_id=config["shop_id"])
+            return CryptomusGateway(api_key=cfg["api_key"], merchant_id=cfg["merchant_id"])
 
         else:
             raise ValueError(f"Unknown gateway: {gateway_name}")
@@ -91,12 +79,12 @@ class PaymentService:
         Returns:
             List of gateway names
         """
-        gateways = []
-
-        for gateway_name in [GATEWAY_CRYPTOMUS, GATEWAY_HELEKET]:
-            if await self.config_manager.is_gateway_configured(gateway_name):
-                gateways.append(gateway_name)
-
+        # Only Heleket via env for production
+        gateways: List[str] = []
+        api_key = os.getenv("HELEKET_API_KEY") or getattr(config, "HELEKET_API_KEY", "")
+        shop_id = os.getenv("HELEKET_SHOP_ID") or getattr(config, "HELEKET_SHOP_ID", "")
+        if api_key and shop_id:
+            gateways.append(GATEWAY_HELEKET)
         return gateways
 
     async def create_payment(
@@ -238,7 +226,7 @@ class PaymentService:
                 }
 
             # Try known gateways; log and continue on failure
-            for g in [GATEWAY_CRYPTOMUS, GATEWAY_HELEKET]:
+            for g in [GATEWAY_HELEKET, GATEWAY_CRYPTOMUS]:
                 try:
                     status = await self.check_payment(invoice_id, g)
                     return {"status": status, "invoice_id": invoice_id, "gateway": g}
@@ -267,6 +255,18 @@ class PaymentService:
 
         # Update status
         await self.db.update_payment_status(invoice_id, PAYMENT_COMPLETED)
+
+        # Credit admin balance (net of platform fee)
+        try:
+            record = await self.db.get_payment_by_identifier(invoice_id)
+            amount = float(record.get("amount", 0)) if record else 0.0
+            fee_pct = float(os.getenv("PLATFORM_FEE_PERCENT", getattr(config, "PLATFORM_FEE_PERCENT", 0.05)))
+            net_amount = round(amount * (1.0 - fee_pct), 2)
+            owner_id = getattr(config, "CREATOR_ID", 0) or (config.ADMIN_IDS[0] if config.ADMIN_IDS else None)
+            if owner_id and net_amount > 0:
+                await self.db.update_admin_balance(owner_id, net_amount, reason=record.get("purpose", "payment"), metadata=f"invoice:{invoice_id}")
+        except Exception as e:
+            logger.error(f"Error crediting admin balance for {invoice_id}: {e}")
 
         # Return payment details for further processing
         # (unban logic will be in ban service)

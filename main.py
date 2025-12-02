@@ -24,11 +24,7 @@ from bot.handlers.session_handlers import SessionHandlers
 from bot.handlers.topic_handlers import TopicHandlers
 from bot.handlers.group_lifecycle_handlers import GroupLifecycleHandlers
 from bot.handlers.payment_handlers import PaymentHandlers
-from bot.handlers.payment_config_handlers import PaymentConfigHandlers
-from bot.handlers.payment_config_handlers import (
-    GATEWAY_SELECT, CRYPTOMUS_API_KEY, CRYPTOMUS_MERCHANT_ID, CRYPTOMUS_TEST_MODE,
-    HELEKET_API_KEY, HELEKET_SHOP_ID, HELEKET_TEST_MODE
-)
+# PaymentConfigHandlers removed from runtime registration; payments are centrally managed
 # Defaulter commands are implemented in modular handlers (BanHandlers)
 
 
@@ -90,7 +86,7 @@ class EngagementBot:
                 'topic': TopicHandlers(self.db_manager),
                 'group_lifecycle': GroupLifecycleHandlers(self.db_manager),
                 'payment': PaymentHandlers(self.payment_service),
-                'payment_config': PaymentConfigHandlers(self.db_path)
+                'payment_config': None
             }
 
             logger.info("All handlers initialized successfully")
@@ -105,27 +101,7 @@ class EngagementBot:
             # Create application
             self.application = Application.builder().token(self.token).build()
 
-            # Payment Gateway Configuration Conversation Handler
-            payment_config_conv = ConversationHandler(
-                entry_points=[CommandHandler("setupgateway", self.handlers['payment_config'].setup_payment_gateway)],
-                states={
-                    GATEWAY_SELECT: [CallbackQueryHandler(self.handlers['payment_config'].gateway_selected)],
-                    CRYPTOMUS_API_KEY: [MessageHandler(filters.TEXT & ~filters.COMMAND, self.handlers['payment_config'].cryptomus_api_key)],
-                    CRYPTOMUS_MERCHANT_ID: [MessageHandler(filters.TEXT & ~filters.COMMAND, self.handlers['payment_config'].cryptomus_merchant_id)],
-                    CRYPTOMUS_TEST_MODE: [CallbackQueryHandler(self.handlers['payment_config'].cryptomus_test_mode)],
-                    HELEKET_API_KEY: [MessageHandler(filters.TEXT & ~filters.COMMAND, self.handlers['payment_config'].heleket_api_key)],
-                    HELEKET_SHOP_ID: [MessageHandler(filters.TEXT & ~filters.COMMAND, self.handlers['payment_config'].heleket_shop_id)],
-                    HELEKET_TEST_MODE: [CallbackQueryHandler(self.handlers['payment_config'].heleket_test_mode)],
-                },
-                fallbacks=[CommandHandler("cancel", self.handlers['payment_config'].cancel_setup)],
-                per_user=True
-            )
-            self.application.add_handler(payment_config_conv)
-
-            # Payment Gateway Management Commands
-            self.application.add_handler(CommandHandler("viewgateways", self.handlers['payment_config'].view_gateways))
-            self.application.add_handler(CommandHandler("togglegateway", self.handlers['payment_config'].toggle_gateway))
-            self.application.add_handler(CommandHandler("deletegateway", self.handlers['payment_config'].delete_gateway))
+            # Payment gateways are centrally managed; admin gateway commands are unregistered
 
             # Admin commands
             self.application.add_handler(CommandHandler("admin", self.handlers['admin'].admin_menu))
@@ -162,6 +138,9 @@ class EngagementBot:
             self.application.add_handler(CommandHandler("pendingpayments", self.handlers['admin'].pending_payments))
             self.application.add_handler(CommandHandler("paymentsettings", self.handlers['admin'].payment_settings))
             self.application.add_handler(CommandHandler("paymentsetting", self.handlers['admin'].payment_settings))
+            # Admin payments: balance and payout
+            self.application.add_handler(CommandHandler("balance", self.handlers['admin'].balance_cmd))
+            self.application.add_handler(CommandHandler("requestpayout", self.handlers['admin'].request_payout_cmd))
             # Admin stats
             self.application.add_handler(CommandHandler("stats", self.handlers['admin'].stats_cmd))
 

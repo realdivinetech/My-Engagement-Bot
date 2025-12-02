@@ -136,3 +136,26 @@ GROUP_SETTINGS = {
     'auto_ban_violations': 3,
     'reputation_threshold': -50,
 }
+
+# Payment gateway: Heleket-only configuration
+HELEKET_API_KEY = os.getenv('HELEKET_API_KEY', '')
+HELEKET_SHOP_ID = os.getenv('HELEKET_SHOP_ID', '')
+
+# Platform fee percent (e.g., 0.05 for 5%)
+try:
+    PLATFORM_FEE_PERCENT = float(os.getenv('PLATFORM_FEE_PERCENT', '0.05'))
+except ValueError:
+    PLATFORM_FEE_PERCENT = 0.05
+
+# Monthly subscription amount in USD
+try:
+    SUBSCRIPTION_FEE_USD = float(os.getenv('SUBSCRIPTION_FEE_USD', '10.0'))
+except ValueError:
+    SUBSCRIPTION_FEE_USD = 10.0
+
+# Bot creator/approver for payouts
+try:
+    CREATOR_ID = int(os.getenv('CREATOR_ID', '0'))
+except ValueError:
+    CREATOR_ID = 0
+CREATOR_USERNAME = os.getenv('CREATOR_USERNAME', '@thedefiexpert1')

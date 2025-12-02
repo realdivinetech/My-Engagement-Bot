@@ -812,6 +812,74 @@ class DatabaseManager:
             logger.error(f"Error getting payment history: {e}")
             return []
 
+    async def create_payment(
+        self,
+        user_id: int,
+        amount: float,
+        gateway: str,
+        invoice_id: str,
+        purpose: str,
+        chat_id: Optional[int] = None,
+        session_id: Optional[int] = None,
+    ) -> int:
+        """Create a payment record and return its id."""
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS payments (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        user_id INTEGER NOT NULL,
+                        amount REAL NOT NULL,
+                        currency TEXT DEFAULT 'USD',
+                        gateway TEXT NOT NULL,
+                        invoice_id TEXT UNIQUE,
+                        status TEXT DEFAULT 'pending',
+                        purpose TEXT NOT NULL,
+                        chat_id INTEGER,
+                        session_id INTEGER,
+                        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                        completed_at TIMESTAMP,
+                        metadata TEXT
+                    )
+                    """
+                )
+                cursor = await db.execute(
+                    """
+                    INSERT INTO payments (user_id, amount, gateway, invoice_id, purpose, chat_id, session_id)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        user_id,
+                        amount,
+                        gateway,
+                        invoice_id,
+                        purpose,
+                        chat_id,
+                        session_id,
+                    ),
+                )
+                pid = cursor.lastrowid
+                await db.commit()
+                return pid
+        except Exception as e:
+            logger.error(f"Error creating payment: {e}")
+            raise
+
+    async def update_payment_status(self, invoice_id: str, status: str) -> bool:
+        """Update payment status by invoice_id."""
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute(
+                    "UPDATE payments SET status = ?, completed_at = CASE WHEN ? = 'completed' THEN CURRENT_TIMESTAMP ELSE completed_at END WHERE invoice_id = ?",
+                    (status, status, invoice_id),
+                )
+                await db.commit()
+                return True
+        except Exception as e:
+            logger.error(f"Error updating payment status: {e}")
+            return False
+
     # Session/query helpers used by admin summary/export
     async def get_last_concluded_session(self, chat_id: int) -> Optional[int]:
         """Return the most recent concluded (inactive) session id for the chat, or None."""
@@ -1157,6 +1225,130 @@ class DatabaseManager:
         except Exception as e:
             logger.error(f"Error looking up payment by identifier: {e}")
             return None
+
+    # Admin balances and payouts
+    async def get_admin_balance(self, admin_id: int) -> float:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS admin_balances (
+                        admin_id INTEGER PRIMARY KEY,
+                        balance REAL DEFAULT 0,
+                        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """
+                )
+                async with db.execute(
+                    "SELECT balance FROM admin_balances WHERE admin_id = ?",
+                    (admin_id,),
+                ) as cursor:
+                    row = await cursor.fetchone()
+                    return float(row[0]) if row and row[0] is not None else 0.0
+        except Exception as e:
+            logger.error(f"Error getting admin balance: {e}")
+            return 0.0
+
+    async def update_admin_balance(
+        self, admin_id: int, delta: float, reason: str = "", metadata: str = ""
+    ) -> bool:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS admin_balances (
+                        admin_id INTEGER PRIMARY KEY,
+                        balance REAL DEFAULT 0,
+                        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """
+                )
+                await db.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS admin_balance_ledger (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        admin_id INTEGER NOT NULL,
+                        delta REAL NOT NULL,
+                        reason TEXT,
+                        metadata TEXT,
+                        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """
+                )
+                # Upsert balance
+                await db.execute(
+                    "INSERT INTO admin_balances (admin_id, balance) VALUES (?, COALESCE((SELECT balance FROM admin_balances WHERE admin_id = ?), 0) + ?) ON CONFLICT(admin_id) DO UPDATE SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP",
+                    (admin_id, admin_id, delta, delta),
+                )
+                await db.execute(
+                    "INSERT INTO admin_balance_ledger (admin_id, delta, reason, metadata) VALUES (?, ?, ?, ?)",
+                    (admin_id, delta, reason, metadata),
+                )
+                await db.commit()
+                return True
+        except Exception as e:
+            logger.error(f"Error updating admin balance: {e}")
+            return False
+
+    async def create_payout_request(
+        self, admin_id: int, amount: float, wallet_address: str, currency: str = "USDT"
+    ) -> int:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS payouts (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        admin_id INTEGER NOT NULL,
+                        amount REAL NOT NULL,
+                        currency TEXT DEFAULT 'USDT',
+                        wallet_address TEXT NOT NULL,
+                        status TEXT DEFAULT 'pending',
+                        requested_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                        approved_by TEXT,
+                        tx_id TEXT
+                    )
+                    """
+                )
+                cursor = await db.execute(
+                    "INSERT INTO payouts (admin_id, amount, currency, wallet_address) VALUES (?, ?, ?, ?)",
+                    (admin_id, amount, currency, wallet_address),
+                )
+                pid = cursor.lastrowid
+                await db.commit()
+                return pid
+        except Exception as e:
+            logger.error(f"Error creating payout request: {e}")
+            raise
+
+    async def update_payout_status(
+        self, payout_id: int, status: str, approved_by: Optional[str] = None, tx_id: Optional[str] = None
+    ) -> bool:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute(
+                    "UPDATE payouts SET status = ?, approved_by = COALESCE(?, approved_by), tx_id = COALESCE(?, tx_id) WHERE id = ?",
+                    (status, approved_by, tx_id, payout_id),
+                )
+                await db.commit()
+                return True
+        except Exception as e:
+            logger.error(f"Error updating payout status: {e}")
+            return False
+
+    async def get_payouts_for_admin(self, admin_id: int, limit: int = 20) -> List[Dict[str, Any]]:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                db.row_factory = aiosqlite.Row
+                async with db.execute(
+                    "SELECT * FROM payouts WHERE admin_id = ? ORDER BY requested_at DESC LIMIT ?",
+                    (admin_id, limit),
+                ) as cursor:
+                    rows = await cursor.fetchall()
+                    return [dict(row) for row in rows]
+        except Exception as e:
+            logger.error(f"Error getting payouts for admin: {e}")
+            return []
 
     # Bot config key-value storage
     async def set_config_value(self, key: str, value: str) -> bool:

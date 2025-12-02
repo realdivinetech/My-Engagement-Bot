@@ -87,3 +87,4 @@ issuesandfixes.txt
 settings.json
 .flake8/
 flake8
+.env
