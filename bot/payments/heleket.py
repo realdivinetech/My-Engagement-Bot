@@ -44,7 +44,6 @@ class HeleketGateway(PaymentGateway):
                 "amount": amt_str,
                 "currency": currency,
                 "order_id": order_id,
-                "user_id": str(user_id),
             }
             if description:
                 data["additional_data"] = description
@@ -58,8 +57,18 @@ class HeleketGateway(PaymentGateway):
             payload = json.dumps(data, separators=(",", ":"), ensure_ascii=False)
             b64 = __import__("base64").b64encode(payload.encode("utf-8"))
             import hashlib as _hashlib
-            sign_primary = _hashlib.md5(b64 + self.api_key.encode("utf-8")).hexdigest()
-            headers = {"merchant": self.shop_id, "sign": sign_primary, "Content-Type": "application/json"}
+            # Attempt order:
+            # 0) md5(base64 + key)
+            # 1) md5(key + base64)
+            # 2) md5(base64 + key + merchant)
+            def compute_sign(mode: int) -> str:
+                if mode == 0:
+                    return _hashlib.md5(b64 + self.api_key.encode("utf-8")).hexdigest()
+                if mode == 1:
+                    return _hashlib.md5(self.api_key.encode("utf-8") + b64).hexdigest()
+                return _hashlib.md5(b64 + self.api_key.encode("utf-8") + self.shop_id.encode("utf-8")).hexdigest()
+            sign_mode = 0
+            headers = {"merchant": self.shop_id, "sign": compute_sign(sign_mode), "Content-Type": "application/json"}
 
             timeout = aiohttp.ClientTimeout(total=15)
             async with aiohttp.ClientSession(timeout=timeout) as session:
@@ -78,10 +87,8 @@ class HeleketGateway(PaymentGateway):
                                     msg = None
                                 logger.error(f"Heleket non-200 response: {response.status} - {raw}")
                                 if response.status == 401 and attempt < 2:
-                                    if attempt == 0:
-                                        headers["sign"] = _hashlib.md5((b64 + self.api_key.encode("utf-8"))).hexdigest().upper()
-                                    else:
-                                        headers["sign"] = _hashlib.md5((b64 + self.api_key.encode("utf-8") + self.shop_id.encode("utf-8"))).hexdigest()
+                                    sign_mode += 1
+                                    headers["sign"] = compute_sign(sign_mode)
                                     continue
                                 return {"error": (msg or f"HTTP {response.status}")}
                             try:

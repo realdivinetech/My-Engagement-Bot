@@ -1176,11 +1176,12 @@ Select an option to manage bans:
                     )
                 else:
                     err = payment_result.get("error", "Payment error")
+                    hint = "\n\nTip: Verify HELEKET_API_KEY and HELEKET_SHOP_ID/HELEKET_MERCHANT_ID are correct." if "Invalid Sign" in str(err) else ""
                     keyboard = [
                         [InlineKeyboardButton("⬅️ Back", callback_data="payment:add_funds")],
                     ]
                     await query.edit_message_text(
-                        f"❌ **Add Funds Failed**\n\nGateway: {gateway.title()}\nReason: {err}",
+                        f"❌ **Add Funds Failed**\n\nGateway: {gateway.title()}\nReason: {err}{hint}",
                         reply_markup=InlineKeyboardMarkup(keyboard),
                         parse_mode="Markdown",
                     )
