@@ -1195,30 +1195,45 @@ Select an option to manage bans:
                     payment_id
                 )
 
-                if payment_status["status"] == "completed":
+                inv = payment_status.get("invoice_id", str(payment_id))
+                gw = payment_status.get("gateway", "Heleket").title()
+                status = payment_status.get("status", "unknown")
+
+                if status == "completed":
+                    keyboard = [[InlineKeyboardButton("⬅️ Back", callback_data="admin_payments")]]
                     await query.edit_message_text(
-                        "✅ **Payment Confirmed**\n\nYour payment has been processed successfully!",
+                        f"✅ **Payment Confirmed**\n\nInvoice: `{inv}`\nGateway: {gw}",
+                        reply_markup=InlineKeyboardMarkup(keyboard),
                         parse_mode="Markdown",
                     )
-                elif payment_status["status"] == "pending":
+                elif status == "pending":
                     keyboard = [
                         [
                             InlineKeyboardButton(
                                 "🔄 Check Again",
                                 callback_data=f"check_payment_{payment_id}",
                             )
-                        ]
+                        ],
+                        [InlineKeyboardButton("⬅️ Back", callback_data="admin_payments")],
                     ]
-                    reply_markup = InlineKeyboardMarkup(keyboard)
-
                     await query.edit_message_text(
-                        "⏳ **Payment Pending**\n\nYour payment is still being processed. If you paid less than the full amount, complete the remaining and check again.",
-                        reply_markup=reply_markup,
+                        f"⏳ **Payment Pending**\n\nInvoice: `{inv}`\nGateway: {gw}\n\nIf you paid less than the full amount, complete the remaining and check again.",
+                        reply_markup=InlineKeyboardMarkup(keyboard),
                         parse_mode="Markdown",
                     )
                 else:
+                    keyboard = [
+                        [
+                            InlineKeyboardButton(
+                                "🔄 Check Again",
+                                callback_data=f"check_payment_{payment_id}",
+                            )
+                        ],
+                        [InlineKeyboardButton("⬅️ Back", callback_data="admin_payments")],
+                    ]
                     await query.edit_message_text(
-                        "❌ **Payment Failed**\n\nPlease try again or contact support.",
+                        f"❌ **Payment {status.title()}**\n\nInvoice: `{inv}`\nGateway: {gw}\n\nPlease try again or contact support.",
+                        reply_markup=InlineKeyboardMarkup(keyboard),
                         parse_mode="Markdown",
                     )
 

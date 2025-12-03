@@ -286,7 +286,7 @@ class EngagementBot:
                                     )
                                 except Exception:
                                     pass
-                            elif status in {"failed", "expired", "error"}:
+                            elif status in {"failed", "expired"}:
                                 # Status already updated by check_payment; inform user
                                 try:
                                     await context.bot.send_message(

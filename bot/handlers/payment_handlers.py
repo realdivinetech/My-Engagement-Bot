@@ -191,17 +191,29 @@ class PaymentHandlers:
             return
 
         text = "📄 <b>Pending Payments</b>\n\n"
+        keyboard_rows = []
         for p in pending:
+            pid = p.get("id")
+            inv = p.get("invoice_id") or pid
             text += f"• {p['purpose']}: {format_amount(p['amount'])}\n"
             text += f"  Gateway: {p['gateway'].title()}\n"
-            text += f"  Created: {p['created_at'][:10]}\n\n"
+            text += f"  Invoice: <code>{inv}</code>\n"
+            text += f"  Created: {p['created_at'][:16]}\n\n"
+            if pid:
+                keyboard_rows.append([
+                    InlineKeyboardButton(
+                        f"🔄 Check #{pid}", callback_data=f"check_payment_{pid}"
+                    )
+                ])
+
+        # Limit buttons to the first 5 to avoid huge keyboards
+        keyboard_rows = keyboard_rows[:5]
+        keyboard_rows.append([InlineKeyboardButton("⬅️ Back", callback_data="pay:back")])
 
         await query.edit_message_text(
             text,
             parse_mode="HTML",
-            reply_markup=InlineKeyboardMarkup(
-                [[InlineKeyboardButton("⬅️ Back", callback_data="pay:back")]]
-            ),
+            reply_markup=InlineKeyboardMarkup(keyboard_rows),
         )
 
     async def _process_gateway_selection(self, query, user_id: int, data: str):
@@ -240,7 +252,7 @@ class PaymentHandlers:
             [InlineKeyboardButton("💳 Pay Now", url=result["payment_url"])],
             [
                 InlineKeyboardButton(
-                    "🔍 Check Status", callback_data=f"pay:check:{result['invoice_id']}"
+                    "🔍 Check Status", callback_data=f"check_payment_{result['payment_id']}"
                 )
             ],
             [InlineKeyboardButton("❌ Cancel", callback_data="pay:close")],

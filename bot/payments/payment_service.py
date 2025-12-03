@@ -292,25 +292,35 @@ class PaymentService:
             )
             if not api_key or not shop_id:
                 return {"success": False, "error": "Heleket credentials missing (HELEKET_API_KEY/HELEKET_SHOP_ID)"}
-            payload = {
+            # Build JSON exactly as sent in the request body to avoid signature mismatches
+            payload_obj = {
                 "amount": f"{amount}",
                 "currency": currency,
                 "wallet": wallet,
             }
             if network:
-                payload["network"] = str(network).upper()
+                payload_obj["network"] = str(network).upper()
             import base64
             import hashlib
             import aiohttp
             import json as _json
-            sign = hashlib.md5(
-                base64.b64encode(_json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
-                + api_key.encode("utf-8")
-            ).hexdigest()
+            payload_str = _json.dumps(payload_obj, separators=(",", ":"), ensure_ascii=False)
+            b64 = base64.b64encode(payload_str.encode("utf-8")).decode("ascii")
+            sign = hashlib.md5((b64 + api_key).encode("utf-8")).hexdigest()
             headers = {"merchant": shop_id, "sign": sign, "Content-Type": "application/json"}
             timeout = aiohttp.ClientTimeout(total=15)
             async with aiohttp.ClientSession(timeout=timeout) as session:
-                async with session.post("https://api.heleket.com/v1/payout/create", json=payload, headers=headers) as resp:
+                # Optional debug logging without exposing secrets
+                if (os.getenv("HELEKET_DEBUG") or "").strip() in {"1", "true", "True"}:
+                    try:
+                        import logging as _logging
+                        _logging.getLogger(__name__).debug(
+                            f"Heleket payout payload_len={len(payload_str)} b64_preview={b64[:32]} sign_preview={sign[:12]}"
+                        )
+                    except Exception:
+                        pass
+                # Send EXACT payload string to match signature
+                async with session.post("https://api.heleket.com/v1/payout/create", data=payload_str, headers=headers) as resp:
                     raw = await resp.text()
                     if resp.status != 200:
                         return {"success": False, "error": f"HTTP {resp.status}", "raw": raw[:300]}
