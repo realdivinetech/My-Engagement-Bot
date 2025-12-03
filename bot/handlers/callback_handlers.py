@@ -1174,7 +1174,15 @@ Select an option to manage bans:
                         parse_mode="Markdown",
                     )
                 else:
-                    await query.answer(f"❌ {payment_result.get('error', 'Payment error')}")
+                    err = payment_result.get("error", "Payment error")
+                    keyboard = [
+                        [InlineKeyboardButton("⬅️ Back", callback_data="payment:add_funds")],
+                    ]
+                    await query.edit_message_text(
+                        f"❌ **Add Funds Failed**\n\nGateway: {gateway.title()}\nReason: {err}",
+                        reply_markup=InlineKeyboardMarkup(keyboard),
+                        parse_mode="Markdown",
+                    )
 
             elif callback_data.startswith("check_payment_"):
                 payment_id = callback_data.split("_")[2]

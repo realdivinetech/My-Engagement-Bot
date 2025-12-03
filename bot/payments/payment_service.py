@@ -56,9 +56,16 @@ class PaymentService:
         # Centralized config: prefer env for Heleket; keep Cryptomus for tests/backwards compat
         if gateway_name == GATEWAY_HELEKET:
             api_key = os.getenv("HELEKET_API_KEY") or getattr(config, "HELEKET_API_KEY", "")
-            shop_id = os.getenv("HELEKET_SHOP_ID") or getattr(config, "HELEKET_SHOP_ID", "")
+            shop_id = (
+                os.getenv("HELEKET_SHOP_ID")
+                or getattr(config, "HELEKET_SHOP_ID", "")
+                or os.getenv("HELEKET_MERCHANT_ID")
+                or getattr(config, "HELEKET_MERCHANT_ID", "")
+            )
             if not api_key or not shop_id:
-                raise ValueError("Heleket gateway is not configured. Set HELEKET_API_KEY and HELEKET_SHOP_ID in .env.")
+                raise ValueError(
+                    "Heleket gateway is not configured. Set HELEKET_API_KEY and HELEKET_SHOP_ID (or HELEKET_MERCHANT_ID) in .env."
+                )
             return HeleketGateway(api_key=api_key, shop_id=shop_id)
         elif gateway_name == GATEWAY_CRYPTOMUS:
             raise ValueError("Cryptomus gateway is disabled")
@@ -76,7 +83,12 @@ class PaymentService:
         # Only Heleket via env for production
         gateways: List[str] = []
         api_key = os.getenv("HELEKET_API_KEY") or getattr(config, "HELEKET_API_KEY", "")
-        shop_id = os.getenv("HELEKET_SHOP_ID") or getattr(config, "HELEKET_SHOP_ID", "")
+        shop_id = (
+            os.getenv("HELEKET_SHOP_ID")
+            or getattr(config, "HELEKET_SHOP_ID", "")
+            or os.getenv("HELEKET_MERCHANT_ID")
+            or getattr(config, "HELEKET_MERCHANT_ID", "")
+        )
         if api_key and shop_id:
             gateways.append(GATEWAY_HELEKET)
         return gateways
@@ -274,7 +286,12 @@ class PaymentService:
         try:
             payout_key = os.getenv("HELEKET_PAYOUT_API_KEY") or getattr(config, "HELEKET_PAYOUT_API_KEY", "")
             api_key = payout_key or os.getenv("HELEKET_API_KEY") or getattr(config, "HELEKET_API_KEY", "")
-            shop_id = os.getenv("HELEKET_SHOP_ID") or getattr(config, "HELEKET_SHOP_ID", "")
+            shop_id = (
+                os.getenv("HELEKET_SHOP_ID")
+                or getattr(config, "HELEKET_SHOP_ID", "")
+                or os.getenv("HELEKET_MERCHANT_ID")
+                or getattr(config, "HELEKET_MERCHANT_ID", "")
+            )
             if not api_key or not shop_id:
                 return {"success": False, "error": "Heleket credentials missing (HELEKET_API_KEY/HELEKET_SHOP_ID)"}
             payload = {
