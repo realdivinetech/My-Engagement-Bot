@@ -57,10 +57,12 @@ class HeleketGateway(PaymentGateway):
             if url_return:
                 data["url_return"] = url_return
 
+            # Build JSON exactly as sent in the request body to avoid signature mismatches
             payload = json.dumps(data, separators=(",", ":"), ensure_ascii=False)
             import base64 as _b64
-            b64 = _b64.b64encode(payload.encode("utf-8"))
-            b64_no_pad = b64.rstrip(b"=")
+            b64_bytes = _b64.b64encode(payload.encode("utf-8"))
+            b64_text = b64_bytes.decode("ascii")
+            b64_no_pad = b64_bytes.rstrip(b"=")
             b64_url = _b64.urlsafe_b64encode(payload.encode("utf-8"))
             import hashlib as _hashlib
             mode = (os.getenv("HELEKET_SIGN_MODE") or "").strip().lower()
@@ -68,11 +70,11 @@ class HeleketGateway(PaymentGateway):
                 k = self.api_key.encode("utf-8")
                 m = self.shop_id.encode("utf-8")
                 if mode_name == "b64_plus_key":
-                    return _hashlib.md5(b64 + k).hexdigest()
+                    return _hashlib.md5((b64_text + self.api_key).encode("utf-8")).hexdigest()
                 if mode_name == "key_plus_b64":
-                    return _hashlib.md5(k + b64).hexdigest()
+                    return _hashlib.md5((self.api_key + b64_text).encode("utf-8")).hexdigest()
                 if mode_name == "b64_plus_key_plus_merchant":
-                    return _hashlib.md5(b64 + k + m).hexdigest()
+                    return _hashlib.md5((b64_text + self.api_key + self.shop_id).encode("utf-8")).hexdigest()
                 if mode_name == "raw_plus_key":
                     return _hashlib.md5(payload.encode("utf-8") + k).hexdigest()
                 if mode_name == "key_plus_raw":
@@ -80,9 +82,9 @@ class HeleketGateway(PaymentGateway):
                 if mode_name == "raw_plus_key_plus_merchant":
                     return _hashlib.md5(payload.encode("utf-8") + k + m).hexdigest()
                 if mode_name == "upper_b64_plus_key":
-                    return _hashlib.md5(b64 + k).hexdigest().upper()
+                    return _hashlib.md5((b64_text + self.api_key).encode("utf-8")).hexdigest().upper()
                 if mode_name == "upper_key_plus_b64":
-                    return _hashlib.md5(k + b64).hexdigest().upper()
+                    return _hashlib.md5((self.api_key + b64_text).encode("utf-8")).hexdigest().upper()
                 return ""
             def candidates():
                 base = [
@@ -103,67 +105,52 @@ class HeleketGateway(PaymentGateway):
 
             timeout = aiohttp.ClientTimeout(total=15)
             async with aiohttp.ClientSession(timeout=timeout) as session:
-                if mode:
-                    sign = compute(mode)
-                    headers["sign"] = sign
+                # Choose signature: default to canonical b64_plus_key if not set
+                sign = compute(mode or "b64_plus_key") or compute("b64_plus_key")
+                headers["sign"] = sign
+                # Optional debug logging without exposing secrets
+                if (os.getenv("HELEKET_DEBUG") or "").strip() in {"1", "true", "True"}:
                     try:
-                        async with session.post(f"{self.base_url}/payment/invoice", json=data, headers=headers) as response:
-                            raw = await response.text()
-                            if response.status != 200:
-                                msg = None
-                                try:
-                                    obj = json.loads(raw)
-                                    msg = obj.get("message") or (obj.get("error") or {}).get("message")
-                                except Exception:
-                                    msg = None
-                                logger.error(f"Heleket non-200 response: {response.status} - {raw}")
-                                return {"error": (msg or f"HTTP {response.status}")}
+                        logger.debug(
+                            f"Heleket create_invoice payload_len={len(payload)} b64_preview={b64_text[:32]} sign_preview={sign[:12]} mode={mode or 'b64_plus_key'}"
+                        )
+                    except Exception:
+                        pass
+                try:
+                    # Send EXACT payload string to match signature
+                    async with session.post(
+                        f"{self.base_url}/payment",
+                        data=payload,
+                        headers=headers,
+                    ) as response:
+                        raw = await response.text()
+                        if response.status != 200:
+                            msg = None
                             try:
-                                result = json.loads(raw)
-                            except JSONDecodeError:
-                                logger.error(f"Heleket invalid JSON response: {raw}")
-                                return {"error": "Invalid JSON from gateway"}
-                            rid = ((result.get("result") or {}).get("merchant_payment_uuid") or result.get("merchant_payment_uuid") or result.get("uuid") or result.get("invoice_id"))
-                            pay_url = (
-                                (result.get("result") or {}).get("payment_url")
-                                or (result.get("result") or {}).get("url")
-                                or result.get("url")
-                                or result.get("payment_url")
-                                or result.get("pay_url")
-                                or result.get("redirect_url")
-                            )
-                            return {"invoice_id": rid, "payment_url": pay_url, "status": "pending"}
-                    except aiohttp.ClientError as e:
-                        logger.warning(f"Heleket request failed: {e}")
-                        return {"error": str(e)}
-                for sig in candidates():
-                    try:
-                        headers["sign"] = sig
-                        async with session.post(f"{self.base_url}/payment", json=data, headers=headers) as response:
-                            raw = await response.text()
-                            if response.status != 200:
+                                obj = json.loads(raw)
+                                msg = obj.get("message") or (obj.get("error") or {}).get("message")
+                            except Exception:
                                 msg = None
-                                try:
-                                    obj = json.loads(raw)
-                                    msg = obj.get("message") or (obj.get("error") or {}).get("message")
-                                except Exception:
-                                    msg = None
-                                logger.error(f"Heleket non-200 response: {response.status} - {raw}")
-                                if response.status == 401:
-                                    continue
-                                return {"error": (msg or f"HTTP {response.status}")}
-                            try:
-                                result = json.loads(raw)
-                            except JSONDecodeError:
-                                logger.error(f"Heleket invalid JSON response: {raw}")
-                                return {"error": "Invalid JSON from gateway"}
-                            rid = ((result.get("result") or {}).get("merchant_payment_uuid") or result.get("merchant_payment_uuid") or result.get("uuid") or result.get("invoice_id"))
-                            pay_url = ((result.get("result") or {}).get("payment_url") or result.get("payment_url") or result.get("pay_url") or result.get("redirect_url"))
-                            return {"invoice_id": rid, "payment_url": pay_url, "status": "pending"}
-                    except aiohttp.ClientError as e:
-                        logger.warning(f"Heleket request failed: {e}")
-                        continue
-                return {"error": "Invalid Sign."}
+                            logger.error(f"Heleket non-200 response: {response.status} - {raw}")
+                            return {"error": (msg or f"HTTP {response.status}")}
+                        try:
+                            result = json.loads(raw)
+                        except JSONDecodeError:
+                            logger.error(f"Heleket invalid JSON response: {raw}")
+                            return {"error": "Invalid JSON from gateway"}
+                        rid = ((result.get("result") or {}).get("merchant_payment_uuid") or result.get("merchant_payment_uuid") or result.get("uuid") or result.get("invoice_id"))
+                        pay_url = (
+                            (result.get("result") or {}).get("payment_url")
+                            or (result.get("result") or {}).get("url")
+                            or result.get("url")
+                            or result.get("payment_url")
+                            or result.get("pay_url")
+                            or result.get("redirect_url")
+                        )
+                        return {"invoice_id": rid, "payment_url": pay_url, "status": "pending"}
+                except aiohttp.ClientError as e:
+                    logger.warning(f"Heleket request failed: {e}")
+                    return {"error": str(e)}
         except Exception as e:
             logger.error(f"Heleket API error: {e}")
             return {"error": str(e)}
@@ -171,10 +158,12 @@ class HeleketGateway(PaymentGateway):
     async def check_payment_status(self, invoice_id: str) -> str:
         try:
             data = {"merchant_payment_uuid": invoice_id}
+            # Build JSON exactly as sent in the request body to avoid signature mismatches
             payload = json.dumps(data, separators=(",", ":"), ensure_ascii=False)
             import base64 as _b64
-            b64 = _b64.b64encode(payload.encode("utf-8"))
-            b64_no_pad = b64.rstrip(b"=")
+            b64_bytes = _b64.b64encode(payload.encode("utf-8"))
+            b64_text = b64_bytes.decode("ascii")
+            b64_no_pad = b64_bytes.rstrip(b"=")
             b64_url = _b64.urlsafe_b64encode(payload.encode("utf-8"))
             import hashlib as _hashlib
             mode = (os.getenv("HELEKET_SIGN_MODE") or "").strip().lower()
@@ -182,11 +171,11 @@ class HeleketGateway(PaymentGateway):
                 k = self.api_key.encode("utf-8")
                 m = self.shop_id.encode("utf-8")
                 if mode_name == "b64_plus_key":
-                    return _hashlib.md5(b64 + k).hexdigest()
+                    return _hashlib.md5((b64_text + self.api_key).encode("utf-8")).hexdigest()
                 if mode_name == "key_plus_b64":
-                    return _hashlib.md5(k + b64).hexdigest()
+                    return _hashlib.md5((self.api_key + b64_text).encode("utf-8")).hexdigest()
                 if mode_name == "b64_plus_key_plus_merchant":
-                    return _hashlib.md5(b64 + k + m).hexdigest()
+                    return _hashlib.md5((b64_text + self.api_key + self.shop_id).encode("utf-8")).hexdigest()
                 if mode_name == "raw_plus_key":
                     return _hashlib.md5(payload.encode("utf-8") + k).hexdigest()
                 if mode_name == "key_plus_raw":
@@ -194,9 +183,9 @@ class HeleketGateway(PaymentGateway):
                 if mode_name == "raw_plus_key_plus_merchant":
                     return _hashlib.md5(payload.encode("utf-8") + k + m).hexdigest()
                 if mode_name == "upper_b64_plus_key":
-                    return _hashlib.md5(b64 + k).hexdigest().upper()
+                    return _hashlib.md5((b64_text + self.api_key).encode("utf-8")).hexdigest().upper()
                 if mode_name == "upper_key_plus_b64":
-                    return _hashlib.md5(k + b64).hexdigest().upper()
+                    return _hashlib.md5((self.api_key + b64_text).encode("utf-8")).hexdigest().upper()
                 return ""
             def candidates():
                 base = [
@@ -217,72 +206,51 @@ class HeleketGateway(PaymentGateway):
 
             timeout = aiohttp.ClientTimeout(total=10)
             async with aiohttp.ClientSession(timeout=timeout) as session:
-                if mode:
-                    sign = compute(mode)
-                    headers["sign"] = sign
+                # Choose signature: default to canonical b64_plus_key if not set
+                sign = compute(mode or "b64_plus_key") or compute("b64_plus_key")
+                headers["sign"] = sign
+                # Optional debug logging without exposing secrets
+                if (os.getenv("HELEKET_DEBUG") or "").strip() in {"1", "true", "True"}:
                     try:
-                        async with session.post(f"{self.base_url}/payment/information", json=data, headers=headers) as response:
-                            raw = await response.text()
-                            if response.status != 200:
-                                logger.error(f"Heleket non-200 status: {response.status} - {raw}")
-                                return "error"
-                            try:
-                                result = json.loads(raw)
-                            except JSONDecodeError:
-                                logger.error("Heleket returned invalid JSON for status check")
-                                return "error"
-                            status = (result.get("result") or {}).get("status") or result.get("status", "unknown")
-                            is_final = (result.get("result") or {}).get("is_final") or result.get("is_final", False)
-                            if status in {"paid", "paid_over", "refund_paid"}:
-                                return "completed"
-                            if status in {"confirm_check", "check", "process", "wrong_amount_waiting"}:
-                                return "pending"
-                            if status == "wrong_amount":
-                                return "pending"
-                            if status in {"fail", "system_fail", "refund_fail", "locked"}:
-                                return "failed"
-                            if status == "refund_process":
-                                return "pending"
-                            if status == "cancel" or is_final:
-                                return "expired"
+                        logger.debug(
+                            f"Heleket check_status payload_len={len(payload)} b64_preview={b64_text[:32]} sign_preview={sign[:12]} mode={mode or 'b64_plus_key'}"
+                        )
+                    except Exception:
+                        pass
+                try:
+                    # Send EXACT payload string to match signature
+                    async with session.post(
+                        f"{self.base_url}/payment/information",
+                        data=payload,
+                        headers=headers,
+                    ) as response:
+                        raw = await response.text()
+                        if response.status != 200:
+                            logger.error(f"Heleket non-200 status: {response.status} - {raw}")
+                            return "error"
+                        try:
+                            result = json.loads(raw)
+                        except JSONDecodeError:
+                            logger.error("Heleket returned invalid JSON for status check")
+                            return "error"
+                        status = (result.get("result") or {}).get("status") or result.get("status", "unknown")
+                        is_final = (result.get("result") or {}).get("is_final") or result.get("is_final", False)
+                        if status in {"paid", "paid_over", "refund_paid"}:
+                            return "completed"
+                        if status in {"confirm_check", "check", "process", "wrong_amount_waiting"}:
                             return "pending"
-                    except aiohttp.ClientError as e:
-                        logger.warning(f"Heleket status request failed: {e}")
-                        return "error"
-                for sig in candidates():
-                    try:
-                        headers["sign"] = sig
-                        async with session.post(f"{self.base_url}/payment/information", json=data, headers=headers) as response:
-                            raw = await response.text()
-                            if response.status != 200:
-                                logger.error(f"Heleket non-200 status: {response.status} - {raw}")
-                                if response.status == 401:
-                                    continue
-                                return "error"
-                            try:
-                                result = json.loads(raw)
-                            except JSONDecodeError:
-                                logger.error("Heleket returned invalid JSON for status check")
-                                return "error"
-                            status = (result.get("result") or {}).get("status") or result.get("status", "unknown")
-                            is_final = (result.get("result") or {}).get("is_final") or result.get("is_final", False)
-                            if status in {"paid", "paid_over", "refund_paid"}:
-                                return "completed"
-                            if status in {"confirm_check", "check", "process", "wrong_amount_waiting"}:
-                                return "pending"
-                            if status == "wrong_amount":
-                                return "pending"
-                            if status in {"fail", "system_fail", "refund_fail", "locked"}:
-                                return "failed"
-                            if status == "refund_process":
-                                return "pending"
-                            if status == "cancel" or is_final:
-                                return "expired"
+                        if status == "wrong_amount":
                             return "pending"
-                    except aiohttp.ClientError as e:
-                        logger.warning(f"Heleket status request failed: {e}")
-                        continue
-                return "error"
+                        if status in {"fail", "system_fail", "refund_fail", "locked"}:
+                            return "failed"
+                        if status == "refund_process":
+                            return "pending"
+                        if status == "cancel" or is_final:
+                            return "expired"
+                        return "pending"
+                except aiohttp.ClientError as e:
+                    logger.warning(f"Heleket status request failed: {e}")
+                    return "error"
         except Exception as e:
             logger.error(f"Heleket status check error: {e}", exc_info=True)
             return "error"

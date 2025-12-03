@@ -55,12 +55,9 @@ class PaymentService:
         """
         # Centralized config: prefer env for Heleket; keep Cryptomus for tests/backwards compat
         if gateway_name == GATEWAY_HELEKET:
-            api_key = os.getenv("HELEKET_API_KEY") or getattr(config, "HELEKET_API_KEY", "")
+            api_key = (os.getenv("HELEKET_API_KEY") or getattr(config, "HELEKET_API_KEY", "")).strip()
             shop_id = (
-                os.getenv("HELEKET_MERCHANT_ID")
-                or getattr(config, "HELEKET_MERCHANT_ID", "")
-                or os.getenv("HELEKET_SHOP_ID")
-                or getattr(config, "HELEKET_SHOP_ID", "")
+                (os.getenv("HELEKET_MERCHANT_ID") or getattr(config, "HELEKET_MERCHANT_ID", "") or os.getenv("HELEKET_SHOP_ID") or getattr(config, "HELEKET_SHOP_ID", "")).strip()
             )
             if not api_key or not shop_id:
                 raise ValueError(
@@ -82,12 +79,9 @@ class PaymentService:
         """
         # Only Heleket via env for production
         gateways: List[str] = []
-        api_key = os.getenv("HELEKET_API_KEY") or getattr(config, "HELEKET_API_KEY", "")
+        api_key = (os.getenv("HELEKET_API_KEY") or getattr(config, "HELEKET_API_KEY", "")).strip()
         shop_id = (
-            os.getenv("HELEKET_MERCHANT_ID")
-            or getattr(config, "HELEKET_MERCHANT_ID", "")
-            or os.getenv("HELEKET_SHOP_ID")
-            or getattr(config, "HELEKET_SHOP_ID", "")
+            (os.getenv("HELEKET_MERCHANT_ID") or getattr(config, "HELEKET_MERCHANT_ID", "") or os.getenv("HELEKET_SHOP_ID") or getattr(config, "HELEKET_SHOP_ID", "")).strip()
         )
         if api_key and shop_id:
             gateways.append(GATEWAY_HELEKET)
@@ -291,13 +285,10 @@ class PaymentService:
 
     async def create_payout(self, admin_id: int, amount: float, wallet: str, currency: str = "USDT", network: Optional[str] = None) -> Dict:
         try:
-            payout_key = os.getenv("HELEKET_PAYOUT_API_KEY") or getattr(config, "HELEKET_PAYOUT_API_KEY", "")
-            api_key = payout_key or os.getenv("HELEKET_API_KEY") or getattr(config, "HELEKET_API_KEY", "")
+            payout_key = (os.getenv("HELEKET_PAYOUT_API_KEY") or getattr(config, "HELEKET_PAYOUT_API_KEY", "")).strip()
+            api_key = (payout_key or os.getenv("HELEKET_API_KEY") or getattr(config, "HELEKET_API_KEY", "")).strip()
             shop_id = (
-                os.getenv("HELEKET_MERCHANT_ID")
-                or getattr(config, "HELEKET_MERCHANT_ID", "")
-                or os.getenv("HELEKET_SHOP_ID")
-                or getattr(config, "HELEKET_SHOP_ID", "")
+                (os.getenv("HELEKET_MERCHANT_ID") or getattr(config, "HELEKET_MERCHANT_ID", "") or os.getenv("HELEKET_SHOP_ID") or getattr(config, "HELEKET_SHOP_ID", "")).strip()
             )
             if not api_key or not shop_id:
                 return {"success": False, "error": "Heleket credentials missing (HELEKET_API_KEY/HELEKET_SHOP_ID)"}
