@@ -147,8 +147,11 @@ class CallbackHandlers:
                 elif token.startswith("user") or callback_data.startswith("user_"):
                     logger.info(f"Dispatching to user handler for token={token}")
                     await self._handle_user_callback(update, context, callback_data)
-                elif token in payment_tokens or callback_data.startswith(
-                    "check_payment_"
+                elif (
+                    token in payment_tokens
+                    or callback_data.startswith("check_payment_")
+                    or callback_data.startswith("pay_drop_")
+                    or callback_data.startswith("pay_addfunds_")
                 ):
                     logger.info(f"Dispatching to payment handler for token={token}")
                     await self._handle_payment_callback(update, context, callback_data)
@@ -392,10 +395,6 @@ class CallbackHandlers:
 **Current Rates:**
 • Ban Fine: ${fine_amount:.2f}
 • Paid Drop: ${drop_amount:.2f}
-
-                **Available Gateways:**
-• Cryptomus: {'✅' if context.bot_data.get('cryptomus_enabled') else '❌'}
-• Heleket: {'✅' if context.bot_data.get('heleket_enabled') else '❌'}
 
 Select an option to manage payments:
                 """
