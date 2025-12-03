@@ -54,29 +54,33 @@ class HeleketGateway(PaymentGateway):
             if url_return:
                 data["url_return"] = url_return
 
-            payload = json.dumps(data, separators=(",", ":"), ensure_ascii=False)
-            b64 = __import__("base64").b64encode(payload.encode("utf-8"))
+            payload = json.dumps(data, separators=(",", ":"), ensure_ascii=False, sort_keys=True)
+            import base64 as _b64
+            b64 = _b64.b64encode(payload.encode("utf-8"))
+            b64_no_pad = b64.rstrip(b"=")
+            b64_url = _b64.urlsafe_b64encode(payload.encode("utf-8"))
             import hashlib as _hashlib
-            # Attempt order:
-            # 0) md5(base64 + key)
-            # 1) md5(key + base64)
-            # 2) md5(base64 + key + merchant)
-            def compute_sign(mode: int) -> str:
-                if mode == 0:
-                    return _hashlib.md5(b64 + self.api_key.encode("utf-8")).hexdigest()
-                if mode == 1:
-                    return _hashlib.md5(self.api_key.encode("utf-8") + b64).hexdigest()
-                return _hashlib.md5(b64 + self.api_key.encode("utf-8") + self.shop_id.encode("utf-8")).hexdigest()
-            sign_mode = 0
-            headers = {"merchant": self.shop_id, "sign": compute_sign(sign_mode), "Content-Type": "application/json"}
+            def candidates():
+                k = self.api_key.encode("utf-8")
+                m = self.shop_id.encode("utf-8")
+                base = [
+                    _hashlib.md5(b64 + k).hexdigest(),
+                    _hashlib.md5(k + b64).hexdigest(),
+                    _hashlib.md5(b64 + k + m).hexdigest(),
+                    _hashlib.md5(b64_no_pad + k).hexdigest(),
+                    _hashlib.md5(k + b64_no_pad).hexdigest(),
+                    _hashlib.md5(b64_url + k).hexdigest(),
+                ]
+                # Include uppercase variants early
+                return base + [s.upper() for s in base[:2]]
+            headers = {"merchant": self.shop_id, "Content-Type": "application/json"}
 
             timeout = aiohttp.ClientTimeout(total=15)
             async with aiohttp.ClientSession(timeout=timeout) as session:
-                for attempt in range(3):
+                for sig in candidates():
                     try:
-                        async with session.post(
-                            f"{self.base_url}/payment", json=data, headers=headers
-                        ) as response:
+                        headers["sign"] = sig
+                        async with session.post(f"{self.base_url}/payment", json=data, headers=headers) as response:
                             raw = await response.text()
                             if response.status != 200:
                                 msg = None
@@ -86,9 +90,7 @@ class HeleketGateway(PaymentGateway):
                                 except Exception:
                                     msg = None
                                 logger.error(f"Heleket non-200 response: {response.status} - {raw}")
-                                if response.status == 401 and attempt < 2:
-                                    sign_mode += 1
-                                    headers["sign"] = compute_sign(sign_mode)
+                                if response.status == 401:
                                     continue
                                 return {"error": (msg or f"HTTP {response.status}")}
                             try:
@@ -101,9 +103,9 @@ class HeleketGateway(PaymentGateway):
                             return {"invoice_id": rid, "payment_url": pay_url, "status": "pending"}
                     except aiohttp.ClientError as e:
                         logger.warning(f"Heleket request failed (attempt {attempt+1}): {e}")
-                        if attempt < 2:
-                            continue
-                        return {"error": str(e)}
+                        # try next signature
+                        continue
+                return {"error": "Invalid Sign."}
         except Exception as e:
             logger.error(f"Heleket API error: {e}")
             return {"error": str(e)}
@@ -111,25 +113,36 @@ class HeleketGateway(PaymentGateway):
     async def check_payment_status(self, invoice_id: str) -> str:
         try:
             data = {"merchant_payment_uuid": invoice_id}
-            payload = json.dumps(data, separators=(",", ":"), ensure_ascii=False)
-            b64 = __import__("base64").b64encode(payload.encode("utf-8"))
+            payload = json.dumps(data, separators=(",", ":"), ensure_ascii=False, sort_keys=True)
+            import base64 as _b64
+            b64 = _b64.b64encode(payload.encode("utf-8"))
+            b64_no_pad = b64.rstrip(b"=")
+            b64_url = _b64.urlsafe_b64encode(payload.encode("utf-8"))
             import hashlib as _hashlib
-            sign_primary = _hashlib.md5(b64 + self.api_key.encode("utf-8")).hexdigest()
-            headers = {"merchant": self.shop_id, "sign": sign_primary, "Content-Type": "application/json"}
+            def candidates():
+                k = self.api_key.encode("utf-8")
+                m = self.shop_id.encode("utf-8")
+                base = [
+                    _hashlib.md5(b64 + k).hexdigest(),
+                    _hashlib.md5(k + b64).hexdigest(),
+                    _hashlib.md5(b64 + k + m).hexdigest(),
+                    _hashlib.md5(b64_no_pad + k).hexdigest(),
+                    _hashlib.md5(k + b64_no_pad).hexdigest(),
+                    _hashlib.md5(b64_url + k).hexdigest(),
+                ]
+                return base + [s.upper() for s in base[:2]]
+            headers = {"merchant": self.shop_id, "Content-Type": "application/json"}
 
             timeout = aiohttp.ClientTimeout(total=10)
             async with aiohttp.ClientSession(timeout=timeout) as session:
-                for attempt in range(3):
+                for sig in candidates():
                     try:
+                        headers["sign"] = sig
                         async with session.post(f"{self.base_url}/payment/information", json=data, headers=headers) as response:
                             raw = await response.text()
                             if response.status != 200:
                                 logger.error(f"Heleket non-200 status: {response.status} - {raw}")
-                                if response.status == 401 and attempt < 2:
-                                    if attempt == 0:
-                                        headers["sign"] = _hashlib.md5((b64 + self.api_key.encode("utf-8"))).hexdigest().upper()
-                                    else:
-                                        headers["sign"] = _hashlib.md5((b64 + self.api_key.encode("utf-8") + self.shop_id.encode("utf-8"))).hexdigest()
+                                if response.status == 401:
                                     continue
                                 return "error"
                             try:
@@ -153,10 +166,9 @@ class HeleketGateway(PaymentGateway):
                                 return "expired"
                             return "pending"
                     except aiohttp.ClientError as e:
-                        logger.warning(f"Heleket status request failed (attempt {attempt+1}): {e}")
-                        if attempt < 2:
-                            continue
-                        return "error"
+                        logger.warning(f"Heleket status request failed: {e}")
+                        continue
+                return "error"
         except Exception as e:
             logger.error(f"Heleket status check error: {e}", exc_info=True)
             return "error"

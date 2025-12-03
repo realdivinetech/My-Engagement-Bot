@@ -1176,7 +1176,7 @@ Select an option to manage bans:
                     )
                 else:
                     err = payment_result.get("error", "Payment error")
-                    hint = "\n\nTip: Verify HELEKET_API_KEY and HELEKET_SHOP_ID/HELEKET_MERCHANT_ID are correct." if "Invalid Sign" in str(err) else ""
+                    hint = "\n\nTip: Verify `HELEKET_API_KEY` and `HELEKET_SHOP_ID`/`HELEKET_MERCHANT_ID` are correct." if "Invalid Sign" in str(err) else ""
                     keyboard = [
                         [InlineKeyboardButton("⬅️ Back", callback_data="payment:add_funds")],
                     ]
