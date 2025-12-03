@@ -1176,12 +1176,14 @@ Select an option to manage bans:
                     )
                 else:
                     err = payment_result.get("error", "Payment error")
-                    hint = "\n\nTip: Verify `HELEKET_API_KEY` and `HELEKET_SHOP_ID`/`HELEKET_MERCHANT_ID` are correct." if "Invalid Sign" in str(err) else ""
+                    used_id = payment_result.get("used_shop_id")
+                    suffix = f"\nUsing merchant ID: {str(used_id)[:8]}…" if used_id else ""
+                    hint = "\n\nTip: Verify `HELEKET_API_KEY` and `HELEKET_SHOP_ID`/`HELEKET_MERCHANT_ID` are correct. Optionally set `HELEKET_SIGN_MODE` (e.g., `b64_plus_key`, `key_plus_b64`, `raw_plus_key`)." if "Invalid Sign" in str(err) else ""
                     keyboard = [
                         [InlineKeyboardButton("⬅️ Back", callback_data="payment:add_funds")],
                     ]
                     await query.edit_message_text(
-                        f"❌ **Add Funds Failed**\n\nGateway: {gateway.title()}\nReason: {err}{hint}",
+                        f"❌ **Add Funds Failed**\n\nGateway: {gateway.title()}\nReason: {err}{suffix}{hint}",
                         reply_markup=InlineKeyboardMarkup(keyboard),
                         parse_mode="Markdown",
                     )
@@ -1210,7 +1212,7 @@ Select an option to manage bans:
                     reply_markup = InlineKeyboardMarkup(keyboard)
 
                     await query.edit_message_text(
-                        "⏳ **Payment Pending**\n\nYour payment is still being processed. Please wait...",
+                        "⏳ **Payment Pending**\n\nYour payment is still being processed. If you paid less than the full amount, complete the remaining and check again.",
                         reply_markup=reply_markup,
                         parse_mode="Markdown",
                     )

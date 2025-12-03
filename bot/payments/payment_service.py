@@ -57,10 +57,10 @@ class PaymentService:
         if gateway_name == GATEWAY_HELEKET:
             api_key = os.getenv("HELEKET_API_KEY") or getattr(config, "HELEKET_API_KEY", "")
             shop_id = (
-                os.getenv("HELEKET_SHOP_ID")
-                or getattr(config, "HELEKET_SHOP_ID", "")
-                or os.getenv("HELEKET_MERCHANT_ID")
+                os.getenv("HELEKET_MERCHANT_ID")
                 or getattr(config, "HELEKET_MERCHANT_ID", "")
+                or os.getenv("HELEKET_SHOP_ID")
+                or getattr(config, "HELEKET_SHOP_ID", "")
             )
             if not api_key or not shop_id:
                 raise ValueError(
@@ -84,10 +84,10 @@ class PaymentService:
         gateways: List[str] = []
         api_key = os.getenv("HELEKET_API_KEY") or getattr(config, "HELEKET_API_KEY", "")
         shop_id = (
-            os.getenv("HELEKET_SHOP_ID")
-            or getattr(config, "HELEKET_SHOP_ID", "")
-            or os.getenv("HELEKET_MERCHANT_ID")
+            os.getenv("HELEKET_MERCHANT_ID")
             or getattr(config, "HELEKET_MERCHANT_ID", "")
+            or os.getenv("HELEKET_SHOP_ID")
+            or getattr(config, "HELEKET_SHOP_ID", "")
         )
         if api_key and shop_id:
             gateways.append(GATEWAY_HELEKET)
@@ -135,6 +135,12 @@ class PaymentService:
 
             # Create invoice via gateway
             gateway_obj = await self._get_gateway(gateway)
+            used_shop_id = (
+                os.getenv("HELEKET_MERCHANT_ID")
+                or getattr(config, "HELEKET_MERCHANT_ID", "")
+                or os.getenv("HELEKET_SHOP_ID")
+                or getattr(config, "HELEKET_SHOP_ID", "")
+            )
             url_cb = None
             try:
                 base = os.getenv("WEBHOOK_URL") or getattr(config, "WEBHOOK_URL", "")
@@ -152,7 +158,7 @@ class PaymentService:
             )
 
             if "error" in result:
-                return {"success": False, "error": result["error"]}
+                return {"success": False, "error": result["error"], "used_shop_id": used_shop_id}
 
             # Store in database
             payment_id = await self.db.create_payment(
@@ -173,6 +179,7 @@ class PaymentService:
                 "payment_id": payment_id,
                 "invoice_id": result["invoice_id"],
                 "payment_url": result["payment_url"],
+                "used_shop_id": used_shop_id,
             }
 
         except ValueError as e:
@@ -287,10 +294,10 @@ class PaymentService:
             payout_key = os.getenv("HELEKET_PAYOUT_API_KEY") or getattr(config, "HELEKET_PAYOUT_API_KEY", "")
             api_key = payout_key or os.getenv("HELEKET_API_KEY") or getattr(config, "HELEKET_API_KEY", "")
             shop_id = (
-                os.getenv("HELEKET_SHOP_ID")
-                or getattr(config, "HELEKET_SHOP_ID", "")
-                or os.getenv("HELEKET_MERCHANT_ID")
+                os.getenv("HELEKET_MERCHANT_ID")
                 or getattr(config, "HELEKET_MERCHANT_ID", "")
+                or os.getenv("HELEKET_SHOP_ID")
+                or getattr(config, "HELEKET_SHOP_ID", "")
             )
             if not api_key or not shop_id:
                 return {"success": False, "error": "Heleket credentials missing (HELEKET_API_KEY/HELEKET_SHOP_ID)"}
