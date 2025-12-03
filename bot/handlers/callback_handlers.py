@@ -1156,6 +1156,7 @@ Select an option to manage bans:
                     amount=amt,
                     gateway=gateway,
                     purpose="add_funds",
+                    chat_id=update.effective_chat.id,
                 )
                 if payment_result.get("success"):
                     keyboard = [
