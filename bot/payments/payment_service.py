@@ -415,18 +415,20 @@ class PaymentService:
             headers = {"merchant": shop_id, "sign": sign, "Content-Type": "application/json"}
             timeout = aiohttp.ClientTimeout(total=10)
             async with aiohttp.ClientSession(timeout=timeout) as session:
-                async with session.post("https://api.heleket.com/v1/payout/information", data=payload_str, headers=headers) as resp:
-                    raw = await resp.text()
-                    if resp.status != 200:
-                        return {"success": False, "error": f"HTTP {resp.status}", "raw": raw[:300]}
-                    try:
-                        data = _json.loads(raw)
-                    except Exception:
-                        return {"success": False, "error": "Invalid JSON"}
-                    status = (data.get("result") or {}).get("status") or data.get("status")
-                    is_final = (status in {"paid", "fail", "cancel", "system_fail"})
-                    await self.db.update_payout_status(payout_id, status or (current_status or "pending"))
-                    return {"success": True, "status": status or "unknown", "final": is_final}
+                for ep in ("/v1/payout/info", "/v1/payout/information"):
+                    async with session.post(f"https://api.heleket.com{ep}", data=payload_str, headers=headers) as resp:
+                        raw = await resp.text()
+                        if resp.status != 200:
+                            continue
+                        try:
+                            data = _json.loads(raw)
+                        except Exception:
+                            return {"success": False, "error": "Invalid JSON"}
+                        status = (data.get("result") or {}).get("status") or data.get("status")
+                        is_final = (status in {"paid", "fail", "cancel", "system_fail"})
+                        await self.db.update_payout_status(payout_id, status or (current_status or "pending"))
+                        return {"success": True, "status": status or "unknown", "final": is_final}
+                return {"success": False, "error": "HTTP non-200", "raw": raw[:300] if 'raw' in locals() else None}
         except Exception as e:
             logger.error(f"Error checking payout status: {e}")
             return {"success": False, "error": str(e)}

@@ -222,36 +222,35 @@ class HeleketGateway(PaymentGateway):
                     except Exception:
                         pass
                 try:
-                    # Send EXACT payload string to match signature
-                    async with session.post(
-                        f"{self.base_url}/payment/information",
-                        data=payload,
-                        headers=headers,
-                    ) as response:
-                        raw = await response.text()
-                        if response.status != 200:
-                            logger.error(f"Heleket non-200 status: {response.status} - {raw}")
-                            return "error"
-                        try:
-                            result = json.loads(raw)
-                        except JSONDecodeError:
-                            logger.error("Heleket returned invalid JSON for status check")
-                            return "error"
-                        status = (result.get("result") or {}).get("status") or result.get("status", "unknown")
-                        is_final = (result.get("result") or {}).get("is_final") or result.get("is_final", False)
-                        if status in {"paid", "paid_over", "refund_paid"}:
-                            return "completed"
-                        if status in {"confirm_check", "check", "process", "wrong_amount_waiting"}:
+                    for ep in ("/payment/info", "/payment/information"):
+                        async with session.post(
+                            f"{self.base_url}{ep}",
+                            data=payload,
+                            headers=headers,
+                        ) as response:
+                            raw = await response.text()
+                            if response.status != 200:
+                                continue
+                            try:
+                                result = json.loads(raw)
+                            except JSONDecodeError:
+                                return "error"
+                            status = (result.get("result") or {}).get("status") or result.get("status", "unknown")
+                            is_final = (result.get("result") or {}).get("is_final") or result.get("is_final", False)
+                            if status in {"paid", "paid_over", "refund_paid"}:
+                                return "completed"
+                            if status in {"confirm_check", "check", "process", "wrong_amount_waiting"}:
+                                return "pending"
+                            if status == "wrong_amount":
+                                return "pending"
+                            if status in {"fail", "system_fail", "refund_fail", "locked"}:
+                                return "failed"
+                            if status == "refund_process":
+                                return "pending"
+                            if status == "cancel" or is_final:
+                                return "expired"
                             return "pending"
-                        if status == "wrong_amount":
-                            return "pending"
-                        if status in {"fail", "system_fail", "refund_fail", "locked"}:
-                            return "failed"
-                        if status == "refund_process":
-                            return "pending"
-                        if status == "cancel" or is_final:
-                            return "expired"
-                        return "pending"
+                    return "error"
                 except aiohttp.ClientError as e:
                     logger.warning(f"Heleket status request failed: {e}")
                     return "error"

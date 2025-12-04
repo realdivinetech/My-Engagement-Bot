@@ -103,8 +103,20 @@ class EngagementBot:
 
             # Payment gateways are centrally managed; admin gateway commands are unregistered
 
-            # User balance command registered early to prefer user flow for non-admins
-            self.application.add_handler(CommandHandler("balance", self.handlers['user'].handle_balance))
+            from telegram.ext import CommandHandler
+            async def route_balance(update, context):
+                try:
+                    from bot.utils.admin_check import admin_only
+                    if await admin_only(update, context):
+                        await self.handlers['admin'].balance_cmd(update, context)
+                    else:
+                        await self.handlers['user'].handle_balance(update, context)
+                except Exception:
+                    try:
+                        await self.handlers['user'].handle_balance(update, context)
+                    except Exception:
+                        pass
+            self.application.add_handler(CommandHandler("balance", route_balance))
 
             # Admin commands
             self.application.add_handler(CommandHandler("admin", self.handlers['admin'].admin_menu))
@@ -141,8 +153,8 @@ class EngagementBot:
             self.application.add_handler(CommandHandler("setmutefine", self.handlers['admin'].set_mute_fine_amount))
             self.application.add_handler(CommandHandler("setmaxdrops", self.handlers['admin'].set_max_drops))
             self.application.add_handler(CommandHandler("pendingpayments", self.handlers['admin'].pending_payments))
-            # Admin payments: balance and payout
-            self.application.add_handler(CommandHandler("balance", self.handlers['admin'].balance_cmd))
+            # Admin payments: balance (alias), payout
+            self.application.add_handler(CommandHandler("adminbalance", self.handlers['admin'].balance_cmd))
             self.application.add_handler(CommandHandler("requestpayout", self.handlers['admin'].request_payout_cmd))
             self.application.add_handler(CommandHandler("checkpayout", self.handlers['admin'].check_payout_cmd))
             self.application.add_handler(CommandHandler("approvepayout", self.handlers['admin'].approve_payout_cmd))
