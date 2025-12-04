@@ -979,6 +979,82 @@ class DatabaseManager:
             logger.error(f"Error marking pending paid drop processed: {e}")
             return False
 
+    async def grant_paid_drop_permission(self, chat_id: int, user_id: int, count: int = 1) -> bool:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS paid_drop_permissions (
+                        chat_id INTEGER NOT NULL,
+                        user_id INTEGER NOT NULL,
+                        count INTEGER DEFAULT 0,
+                        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                        PRIMARY KEY (chat_id, user_id)
+                    )
+                    """
+                )
+                await db.execute(
+                    "INSERT INTO paid_drop_permissions (chat_id, user_id, count) VALUES (?, ?, ?) ON CONFLICT(chat_id, user_id) DO UPDATE SET count = count + excluded.count, updated_at = CURRENT_TIMESTAMP",
+                    (chat_id, user_id, int(max(1, count))),
+                )
+                await db.commit()
+                return True
+        except Exception as e:
+            logger.error(f"Error granting paid drop permission: {e}")
+            return False
+
+    async def check_paid_drop_permission(self, chat_id: int, user_id: int) -> bool:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                async with db.execute(
+                    "SELECT count FROM paid_drop_permissions WHERE chat_id = ? AND user_id = ?",
+                    (chat_id, user_id),
+                ) as cursor:
+                    row = await cursor.fetchone()
+                    return bool(row and (row[0] or 0) > 0)
+        except Exception as e:
+            logger.error(f"Error checking paid drop permission: {e}")
+            return False
+
+    async def use_paid_drop_permission(self, chat_id: int, user_id: int) -> bool:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                async with db.execute(
+                    "SELECT count FROM paid_drop_permissions WHERE chat_id = ? AND user_id = ?",
+                    (chat_id, user_id),
+                ) as cursor:
+                    row = await cursor.fetchone()
+                    current = int(row[0]) if row and row[0] is not None else 0
+                if current <= 0:
+                    return False
+                await db.execute(
+                    "UPDATE paid_drop_permissions SET count = ?, updated_at = CURRENT_TIMESTAMP WHERE chat_id = ? AND user_id = ?",
+                    (current - 1, chat_id, user_id),
+                )
+                await db.commit()
+                return True
+        except Exception as e:
+            logger.error(f"Error consuming paid drop permission: {e}")
+            return False
+
+    async def get_recent_drop_permission_chat(self, user_id: int) -> Optional[int]:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                async with db.execute(
+                    """
+                    SELECT chat_id FROM payments
+                    WHERE user_id = ? AND purpose = 'drop_permission' AND status = 'completed'
+                    ORDER BY COALESCE(completed_at, created_at) DESC
+                    LIMIT 1
+                    """,
+                    (user_id,),
+                ) as cursor:
+                    row = await cursor.fetchone()
+                    return int(row[0]) if row and row[0] is not None else None
+        except Exception as e:
+            logger.error(f"Error getting recent drop permission chat: {e}")
+            return None
+
     # Session/query helpers used by admin summary/export
     async def get_last_concluded_session(self, chat_id: int) -> Optional[int]:
         """Return the most recent concluded (inactive) session id for the chat, or None."""

@@ -112,7 +112,7 @@ class MessageHandlers:
                     update, context, topic_id, topic_info
                 )
             elif topic_mode == PAID_MODE:
-                await self._handle_paid_topic_message(
+                await self._handle_session_topic_message(
                     update, context, topic_id, topic_info
                 )
 
@@ -142,7 +142,7 @@ class MessageHandlers:
             ):
                 await self._handle_reaction_group_message(update, context)
             elif group_mode == PAID_MODE:
-                await self._handle_paid_group_message(update, context)
+                await self._handle_session_group_message(update, context)
 
         except Exception as e:
             logger.error(f"Error in _handle_group_message: {e}")
@@ -468,24 +468,57 @@ class MessageHandlers:
                 session = await self.session_service.get_active_session(chat_id)
                 if not session:
                     try:
-                        await message.delete()
+                        has_paid = await self.db_manager.check_paid_drop_permission(chat_id, user_id)
                     except Exception:
-                        pass
-                    try:
-                        await safe_send_dm(
-                            context.bot,
-                            user_id,
-                            "⚠️ No active session right now.",
-                            group_id=chat_id,
-                            mention_username=(
-                                f"@{message.from_user.username}"
-                                if message.from_user.username
-                                else None
-                            ),
-                        )
-                    except Exception:
-                        pass
-                    return
+                        has_paid = False
+                    if has_paid:
+                        try:
+                            await self.db_manager.add_pending_paid_drop(chat_id, user_id, text)
+                        except Exception:
+                            pass
+                        try:
+                            await self.db_manager.use_paid_drop_permission(chat_id, user_id)
+                        except Exception:
+                            pass
+                        try:
+                            await message.delete()
+                        except Exception:
+                            pass
+                        try:
+                            await safe_send_dm(
+                                context.bot,
+                                user_id,
+                                "✅ Your paid drop has been queued and will be posted automatically when a session starts.",
+                                group_id=chat_id,
+                                mention_username=(
+                                    f"@{message.from_user.username}"
+                                    if message.from_user.username
+                                    else None
+                                ),
+                            )
+                        except Exception:
+                            pass
+                        return
+                    else:
+                        try:
+                            await message.delete()
+                        except Exception:
+                            pass
+                        try:
+                            await safe_send_dm(
+                                context.bot,
+                                user_id,
+                                "⚠️ No active session right now.",
+                                group_id=chat_id,
+                                mention_username=(
+                                    f"@{message.from_user.username}"
+                                    if message.from_user.username
+                                    else None
+                                ),
+                            )
+                        except Exception:
+                            pass
+                        return
                 await self._process_drop(
                     update,
                     context,

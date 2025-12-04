@@ -96,6 +96,49 @@ class SessionHandlers:
             f"Session {session_id} started by {uid} in chat {chat.id}, topic {thread_id}"
         )
 
+        try:
+            rows = await self.db.get_pending_paid_drops_for_chat(chat.id)
+        except Exception:
+            rows = []
+        if rows:
+            for r in rows:
+                try:
+                    user_id = int(r.get("user_id"))
+                except Exception:
+                    user_id = None
+                link = r.get("link")
+                rid = r.get("id")
+                try:
+                    user_rec = await self.db.get_user_by_id(user_id) if user_id else None
+                except Exception:
+                    user_rec = None
+                tg_username = (user_rec or {}).get("tg_username") if user_rec else None
+                x_username = (user_rec or {}).get("x_username") if user_rec else None
+                try:
+                    await self.db.add_drop(
+                        session_id,
+                        chat.id,
+                        user_id or 0,
+                        tg_username or (str(user_id) if user_id else ""),
+                        x_username,
+                        str(link or ""),
+                        thread_id,
+                    )
+                except Exception:
+                    pass
+                try:
+                    if thread_id:
+                        await context.bot.send_message(chat_id=chat.id, text=str(link or ""), message_thread_id=thread_id)
+                    else:
+                        await context.bot.send_message(chat_id=chat.id, text=str(link or ""))
+                except Exception:
+                    pass
+                try:
+                    if rid:
+                        await self.db.mark_pending_paid_drop_processed(int(rid))
+                except Exception:
+                    pass
+
     async def cmd_endsession(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """
         End the active session.

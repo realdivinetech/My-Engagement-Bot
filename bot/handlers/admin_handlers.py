@@ -116,7 +116,7 @@ class AdminHandlers:
 
     async def balance_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         try:
-            if not await admin_only(update, context):
+            if not await admin_only_dm(update, context):
                 return
             admin_id = update.effective_user.id
             bal = await self.db_manager.get_admin_balance(admin_id)
@@ -1666,7 +1666,7 @@ Use `/setupgateway` to configure Cryptomus or Heleket payment gateways.
 
     async def adminmanual_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         try:
-            if not await admin_only(update, context):
+            if not await admin_only_dm(update, context):
                 return
             text = (
                 "📖 **Admin Manual**\n\n"

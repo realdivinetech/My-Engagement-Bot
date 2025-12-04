@@ -288,11 +288,15 @@ class PaymentService:
             net_amount = round(amount * (1.0 - fee_pct), 2)
             purpose = (record or {}).get("purpose") or "payment"
             user_id = (record or {}).get("user_id")
+            chat_id = (record or {}).get("chat_id")
             admin_id = (config.ADMIN_IDS[0] if getattr(config, "ADMIN_IDS", []) else None)
             if purpose == "add_funds":
                 # Add funds to user's balance
                 if user_id and amount > 0:
                     await self.db.update_user_balance(user_id, amount, reason="add_funds", metadata=f"invoice:{invoice_id}")
+            elif purpose == "drop_permission":
+                if chat_id and user_id:
+                    await self.db.grant_paid_drop_permission(int(chat_id), int(user_id), 1)
             else:
                 # Credit admin with net amount
                 if admin_id and net_amount > 0:
@@ -317,6 +321,8 @@ class PaymentService:
             invoice_id = f"BAL-{_uuid.uuid4().hex[:12].upper()}"
             pid = await self.db.create_payment(user_id=user_id, amount=amount, gateway="balance", invoice_id=invoice_id, purpose=purpose, chat_id=chat_id, metadata=None)
             await self.db.update_payment_status(invoice_id, PAYMENT_COMPLETED)
+            if purpose == "drop_permission" and chat_id:
+                await self.db.grant_paid_drop_permission(int(chat_id), int(user_id), 1)
             # Credit admin net amount
             fee_pct = float(os.getenv("PLATFORM_FEE_PERCENT", getattr(config, "PLATFORM_FEE_PERCENT", 0.05)))
             net_amount = round(amount * (1.0 - fee_pct), 2)

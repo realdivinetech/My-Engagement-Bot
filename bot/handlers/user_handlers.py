@@ -200,6 +200,9 @@ class UserHandlers:
 
     async def handle_balance(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         try:
+            if getattr(update.effective_chat, "type", None) != "private":
+                await self._reply(update, "❌ Run /balance in bot DM.")
+                return
             user_id = update.effective_user.id
             chat_id = update.effective_chat.id
             try:

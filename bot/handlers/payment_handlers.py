@@ -7,7 +7,7 @@ from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ContextTypes
 from ..payments.payment_service import PaymentService
 from ..utils.formatters import format_amount
-from ..utils.validators import validate_amount
+from ..utils.validators import validate_amount, validate_twitter_link
 
 
 logger = logging.getLogger(__name__)
@@ -57,6 +57,9 @@ class PaymentHandlers:
         )
 
     async def cmd_pay_fine(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        if getattr(update.effective_chat, "type", None) != "private":
+            await self._reply(update, "❌ Run payment commands in bot DM.")
+            return
         keyboard = [
             [InlineKeyboardButton("💰 Heleket", callback_data="pay:gateway:fine:heleket")],
             [InlineKeyboardButton("⚡ Use Balance", callback_data="pay:charge:fine")],
@@ -72,6 +75,9 @@ class PaymentHandlers:
         )
 
     async def cmd_pay_unmute(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        if getattr(update.effective_chat, "type", None) != "private":
+            await self._reply(update, "❌ Run payment commands in bot DM.")
+            return
         keyboard = [
             [InlineKeyboardButton("💰 Heleket", callback_data="pay:gateway:unmute:heleket")],
             [InlineKeyboardButton("⚡ Use Balance", callback_data="pay:charge:unmute")],
@@ -97,6 +103,14 @@ class PaymentHandlers:
         """
         query = update.callback_query
         await query.answer()
+
+        # Enforce DM-only for payment flows
+        try:
+            if getattr(update.effective_chat, "type", None) != "private":
+                await query.edit_message_text("❌ Run payment actions in bot DM.")
+                return
+        except Exception:
+            pass
 
         data = query.data
         user = update.effective_user
@@ -244,6 +258,11 @@ class PaymentHandlers:
                         link = None
                     if link:
                         await context.bot.send_message(chat_id=user.id, text=f"🔗 Rejoin link: {link}")
+                except Exception:
+                    pass
+            if purpose_text == "drop_permission":
+                try:
+                    await context.bot.send_message(chat_id=user.id, text="✅ Payment confirmed. Reply here with your X/Twitter link to queue it for the next session.")
                 except Exception:
                     pass
             await query.edit_message_text(
@@ -502,6 +521,43 @@ class PaymentHandlers:
         message = update.effective_message
         if not message or not getattr(message, "text", None):
             return
+        try:
+            chat = update.effective_chat
+            user = update.effective_user
+        except Exception:
+            chat = None
+            user = None
+        if chat and getattr(chat, "type", None) == "private":
+            text = (message.text or "").strip()
+            if validate_twitter_link(text):
+                try:
+                    recent_chat = await self.payment_service.db.get_recent_drop_permission_chat(int(user.id)) if user else None
+                except Exception:
+                    recent_chat = None
+                if recent_chat:
+                    try:
+                        has_perm = await self.payment_service.db.check_paid_drop_permission(int(recent_chat), int(user.id))
+                    except Exception:
+                        has_perm = False
+                    if has_perm:
+                        try:
+                            await self.payment_service.db.add_pending_paid_drop(int(recent_chat), int(user.id), text)
+                        except Exception:
+                            pass
+                        try:
+                            await self.payment_service.db.use_paid_drop_permission(int(recent_chat), int(user.id))
+                        except Exception:
+                            pass
+                        try:
+                            await self._reply(update, "✅ Your link has been queued and will be posted automatically when the session starts.")
+                        except Exception:
+                            pass
+                        return
+                try:
+                    await self._reply(update, "❌ No active paid drop permission found.")
+                except Exception:
+                    pass
+                return
         if context.user_data.get("awaiting_addfunds_amount"):
             context.user_data.pop("awaiting_addfunds_amount", None)
             text = message.text.strip()
@@ -532,6 +588,9 @@ class PaymentHandlers:
     ) -> None:
         """Handle /buydrop command - show drop payment options."""
         try:
+            if getattr(update.effective_chat, "type", None) != "private":
+                await self._reply(update, "❌ Run payment commands in bot DM.")
+                return
             keyboard = [
                 [
                     InlineKeyboardButton(
@@ -558,6 +617,9 @@ class PaymentHandlers:
     ) -> None:
         """Handle /checkpayment <payment_id_or_invoice> - check payment status."""
         try:
+            if getattr(update.effective_chat, "type", None) != "private":
+                await self._reply(update, "❌ Run payment commands in bot DM.")
+                return
             if not context.args or len(context.args) == 0:
                 await self._reply(
                     update, "Usage: /checkpayment <payment_id_or_invoice>"
