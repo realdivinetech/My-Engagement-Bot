@@ -1669,30 +1669,36 @@ Use `/setupgateway` to configure Cryptomus or Heleket payment gateways.
             if not await admin_only_dm(update, context):
                 return
             text = (
-                "📖 **Admin Manual**\n\n"
+                "📖 Admin Manual\n\n"
                 "Sessions:\n"
-                "• /startsession, /endsession, /signout, /stopsignout\n"
-                "• /summary, /audit, /getdroplist, /sessionhistory\n\n"
+                "/startsession, /endsession, /signout, /stopsignout\n"
+                "/summary, /audit, /getdroplist, /sessionhistory\n\n"
                 "Topics:\n"
-                "• /topics, /settopicmode <topic_id> <session|links:N>, /setsignout, /setlinkscount\n\n"
+                "/topics, /settopicmode <topic_id> <session|links:N>, /setsignout, /setlinkscount\n\n"
                 "Payments:\n"
-                "• Admin: /balance, /requestpayout, /checkpayout, /approvepayout\n"
-                "• Users: /payfine, /payunmute, /buydrop, /checkpayment, /pendingpayments\n\n"
+                "Admin: /balance, /requestpayout, /checkpayout, /approvepayout\n"
+                "Users: /payfine, /payunmute, /buydrop, /checkpayment, /pendingpayments\n\n"
                 "Moderation:\n"
-                "• /warn, /removewarn, /warndefaulters, /mutedefaulters, /bandefaulters\n"
-                "• /ban, /unban, /mute, /unmute, /appeal\n\n"
+                "/warn, /removewarn, /warndefaulters, /mutedefaulters, /bandefaulters\n"
+                "/ban, /unban, /mute, /unmute, /appeal\n\n"
                 "Permissions:\n"
-                "• /sr (media-only), /er (restore)\n\n"
+                "/sr (media-only), /er (restore)\n\n"
                 "XID & Anti-Scam:\n"
-                "• /viewpending, /approve <tg_id>, /unapprove <tg_id>\n"
-                "• /scam — show last session scam attempts (restricted owner/duplicate/etc.)\n\n"
+                "/viewpending, /approve <tg_id>, /unapprove <tg_id>\n"
+                "/scam — show last session scam attempts (restricted owner/duplicate/etc.)\n\n"
                 "Reputation:\n"
-                "• /userpoint <tg_id>, /addpoints <tg_id> <delta>\n"
+                "/userpoint <tg_id>, /addpoints <tg_id> <delta>\n"
             )
-            await self._reply(update, text, parse_mode="Markdown")
+            try:
+                await self._reply(update, text)
+            except Exception:
+                await self._reply(update, text)
         except Exception as e:
             logger.error(f"Error in adminmanual_cmd: {e}")
-            await self._reply(update, "❌ Error loading admin manual.")
+            try:
+                await self._reply(update, "📖 Admin Manual\n\nUse /admincommands for a concise list.")
+            except Exception:
+                pass
 
     async def stats_cmd(
         self, update: Update, context: ContextTypes.DEFAULT_TYPE
