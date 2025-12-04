@@ -7,6 +7,7 @@ from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ContextTypes
 from ..payments.payment_service import PaymentService
 from ..utils.formatters import format_amount
+from ..utils.validators import validate_amount
 
 
 logger = logging.getLogger(__name__)
@@ -55,6 +56,39 @@ class PaymentHandlers:
             reply_markup=InlineKeyboardMarkup(keyboard),
         )
 
+    async def cmd_pay_fine(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        keyboard = [
+            [InlineKeyboardButton("💰 Heleket", callback_data="pay:gateway:fine:heleket")],
+            [InlineKeyboardButton("⚡ Use Balance", callback_data="pay:charge:fine")],
+            [InlineKeyboardButton("🎯 Select Group", callback_data="pay:choosegroup:fine")],
+            [InlineKeyboardButton("📄 Pending", callback_data="pay:pending")],
+        ]
+        amt = getattr(__import__('config'), 'DEFAULT_FINE_AMOUNT', 5.0)
+        await self._reply(
+            update,
+            f"🚫 <b>Pay Fine to Unban</b>\n\nAmount: <b>${amt:.2f} USD</b>\n\nSelect a payment method:",
+            parse_mode="HTML",
+            reply_markup=InlineKeyboardMarkup(keyboard),
+        )
+
+    async def cmd_pay_unmute(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
+        keyboard = [
+            [InlineKeyboardButton("💰 Heleket", callback_data="pay:gateway:unmute:heleket")],
+            [InlineKeyboardButton("⚡ Use Balance", callback_data="pay:charge:unmute")],
+            [InlineKeyboardButton("🎯 Select Group", callback_data="pay:choosegroup:unmute")],
+            [InlineKeyboardButton("📄 Pending", callback_data="pay:pending")],
+        ]
+        try:
+            amt = float(getattr(__import__('config'), 'DEFAULT_MUTE_FINE', 1.0))
+        except Exception:
+            amt = 1.0
+        await self._reply(
+            update,
+            f"🔇 <b>Pay to Unmute</b>\n\nAmount: <b>${amt:.2f} USD</b>\n\nSelect a payment method:",
+            parse_mode="HTML",
+            reply_markup=InlineKeyboardMarkup(keyboard),
+        )
+
     async def handle_payment_callback(
         self, update: Update, context: ContextTypes.DEFAULT_TYPE
     ):
@@ -72,7 +106,7 @@ class PaymentHandlers:
         elif data == "pay:drop":
             await self._show_drop_payment(query, user.id)
         elif data == "payment:add_funds":
-            await self._show_add_funds(query, user.id)
+            await self._show_add_funds(query, user.id, context)
         elif data == "pay:pending":
             await self._show_pending_payments(query, user.id)
         elif data == "pay:close":
@@ -96,7 +130,126 @@ class PaymentHandlers:
                 reply_markup=InlineKeyboardMarkup(keyboard),
             )
         elif data.startswith("pay:gateway:"):
-            await self._process_gateway_selection(query, user.id, data)
+            await self._process_gateway_selection(query, user.id, data, context)
+        elif data.startswith("pay:choosegroup:"):
+            purpose = data.split(":")[2]
+            groups = await self.payment_service.db.get_all_groups()
+            if not groups:
+                await query.edit_message_text(
+                    "⚠️ No groups available.",
+                    reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="pay:back")]]),
+                )
+                return
+            rows = []
+            for g in groups[:10]:
+                gid = g.get("chat_id")
+                title = g.get("title") or str(gid)
+                rows.append([InlineKeyboardButton(title, callback_data=f"pay:group:{purpose}:{gid}")])
+            rows.append([InlineKeyboardButton("⬅️ Back", callback_data="pay:back")])
+            await query.edit_message_text(
+                "🎯 <b>Select Group</b>",
+                parse_mode="HTML",
+                reply_markup=InlineKeyboardMarkup(rows),
+            )
+        elif data.startswith("pay:group:"):
+            parts = data.split(":")
+            purpose = parts[2]
+            try:
+                chat_id = int(parts[3])
+            except Exception:
+                chat_id = None
+            context.user_data["pay_group_id"] = chat_id
+            if purpose == "fine":
+                await self._show_fine_payment(query, user.id)
+            elif purpose == "drop":
+                await self._show_drop_payment(query, user.id)
+            elif purpose == "unmute":
+                await self._show_unmute_payment(query, user.id, context)
+            elif purpose == "addfunds":
+                await self._show_add_funds(query, user.id, context)
+            else:
+                await query.edit_message_text("✅ Group selected.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="pay:back")]]))
+        elif data.startswith("pay:charge:"):
+            purpose = data.split(":")[2]
+            chat_id = context.user_data.get("pay_group_id")
+            if purpose == "fine":
+                amount = getattr(__import__('config'), 'DEFAULT_FINE_AMOUNT', 5.0)
+                try:
+                    if chat_id:
+                        gi = await self.payment_service.db.get_group(chat_id)
+                        amount = float(gi.get("fine_amount", amount)) if gi else amount
+                except Exception:
+                    pass
+                purpose_text = "fine"
+            elif purpose == "drop":
+                amount = 6.0
+                try:
+                    if chat_id:
+                        gi = await self.payment_service.db.get_group(chat_id)
+                        amount = float(gi.get("drop_payment_amount", amount)) if gi else amount
+                except Exception:
+                    pass
+                purpose_text = "drop_permission"
+            elif purpose == "unmute":
+                try:
+                    base_amt = float(getattr(__import__('config'), 'DEFAULT_MUTE_FINE', 1.0))
+                except Exception:
+                    base_amt = 1.0
+                amount = base_amt
+                try:
+                    if chat_id:
+                        key = f"mute_fine_amount:{chat_id}"
+                        val = await self.payment_service.db.get_config_value(key)
+                        if val:
+                            amount = float(val)
+                except Exception:
+                    pass
+                purpose_text = "unmute_fine"
+            else:
+                await query.edit_message_text("❌ Unsupported balance charge.")
+                return
+            result = await self.payment_service.process_balance_charge(user.id, amount, chat_id, purpose_text)
+            if not result.get("success"):
+                err = result.get("error") or "Insufficient balance"
+                kb = [
+                    [InlineKeyboardButton("➕ Add Funds", callback_data="pay:gateway:addfunds:heleket")],
+                    [InlineKeyboardButton("💰 Pay by Heleket", callback_data=f"pay:gateway:{purpose}:heleket")],
+                    [InlineKeyboardButton("⬅️ Back", callback_data="pay:back")],
+                ]
+                await query.edit_message_text(
+                    f"❌ {err}",
+                    reply_markup=InlineKeyboardMarkup(kb),
+                )
+                return
+            if purpose_text == "unmute_fine" and chat_id:
+                try:
+                    from telegram import ChatPermissions
+                    perms = ChatPermissions(
+                        can_send_messages=True,
+                        can_send_media_messages=True,
+                        can_send_other_messages=True,
+                        can_add_web_page_previews=True,
+                    )
+                    await context.bot.restrict_chat_member(chat_id, user.id, permissions=perms)
+                except Exception:
+                    pass
+            if purpose_text == "fine" and chat_id:
+                try:
+                    await context.bot.unban_chat_member(chat_id, user.id)
+                    link = None
+                    try:
+                        link_obj = await context.bot.create_chat_invite_link(chat_id, member_limit=1)
+                        link = getattr(link_obj, "invite_link", None)
+                    except Exception:
+                        link = None
+                    if link:
+                        await context.bot.send_message(chat_id=user.id, text=f"🔗 Rejoin link: {link}")
+                except Exception:
+                    pass
+            await query.edit_message_text(
+                f"✅ Charged ${amount:.2f} from balance for {purpose_text.replace('_',' ').title()}.",
+                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="pay:back")]]),
+            )
         elif data.startswith("pay:check:"):
             # Poll payment status on-demand for environments without webhook
             try:
@@ -109,6 +262,48 @@ class PaymentHandlers:
                 status = result.get("status", "unknown")
                 if status == "completed":
                     await self.payment_service.process_payment_completion(invoice_id)
+                    try:
+                        rec = await self.payment_service.db.get_payment_by_identifier(invoice_id)
+                        purpose = (rec or {}).get("purpose")
+                        chat_id = (rec or {}).get("chat_id")
+                        user_id = (rec or {}).get("user_id")
+                    except Exception:
+                        purpose = None
+                        chat_id = None
+                        user_id = None
+                    if purpose == "fine" and chat_id and user_id:
+                        try:
+                            await context.bot.unban_chat_member(chat_id, user_id)
+                            link = None
+                            try:
+                                link_obj = await context.bot.create_chat_invite_link(chat_id, member_limit=1)
+                                link = getattr(link_obj, "invite_link", None)
+                            except Exception:
+                                link = None
+                            txt = "✅ Payment confirmed. Ban lifted."
+                            if link:
+                                txt += f"\n\n🔗 Invite: {link}"
+                            await query.edit_message_text(
+                                txt,
+                                reply_markup=InlineKeyboardMarkup(
+                                    [[InlineKeyboardButton("⬅️ Back", callback_data="pay:back")]]
+                                ),
+                            )
+                            return
+                        except Exception:
+                            pass
+                    if purpose == "unmute_fine" and chat_id and user_id:
+                        try:
+                            from telegram import ChatPermissions
+                            perms = ChatPermissions(
+                                can_send_messages=True,
+                                can_send_media_messages=True,
+                                can_send_other_messages=True,
+                                can_add_web_page_previews=True,
+                            )
+                            await context.bot.restrict_chat_member(chat_id, user_id, permissions=perms)
+                        except Exception:
+                            pass
                     await query.edit_message_text(
                         "✅ Payment confirmed. Your purchase has been processed.",
                         reply_markup=InlineKeyboardMarkup(
@@ -134,12 +329,33 @@ class PaymentHandlers:
                     "💰 Heleket", callback_data="pay:gateway:fine:heleket"
                 )
             ],
+            [InlineKeyboardButton("⚡ Use Balance", callback_data="pay:charge:fine")],
+            [InlineKeyboardButton("🎯 Select Group", callback_data="pay:choosegroup:fine")],
             [InlineKeyboardButton("⬅️ Back", callback_data="pay:back")],
         ]
-
+        amt = getattr(__import__('config'), 'DEFAULT_FINE_AMOUNT', 5.0)
         await query.edit_message_text(
             "🚫 <b>Pay Fine to Unban</b>\n\n"
-            "Amount: <b>$10.00 USD</b>\n\n"
+            f"Amount: <b>${amt:.2f} USD</b>\n\n"
+            "Select payment method:",
+            parse_mode="HTML",
+            reply_markup=InlineKeyboardMarkup(keyboard),
+        )
+
+    async def _show_unmute_payment(self, query, user_id: int, context: ContextTypes.DEFAULT_TYPE):
+        keyboard = [
+            [InlineKeyboardButton("💰 Heleket", callback_data="pay:gateway:unmute:heleket")],
+            [InlineKeyboardButton("⚡ Use Balance", callback_data="pay:charge:unmute")],
+            [InlineKeyboardButton("🎯 Select Group", callback_data="pay:choosegroup:unmute")],
+            [InlineKeyboardButton("⬅️ Back", callback_data="pay:back")],
+        ]
+        try:
+            amt = float(getattr(__import__('config'), 'DEFAULT_MUTE_FINE', 1.0))
+        except Exception:
+            amt = 1.0
+        await query.edit_message_text(
+            "🔇 <b>Pay to Unmute</b>\n\n"
+            f"Amount: <b>${amt:.2f} USD</b>\n\n"
             "Select payment method:",
             parse_mode="HTML",
             reply_markup=InlineKeyboardMarkup(keyboard),
@@ -153,6 +369,8 @@ class PaymentHandlers:
                     "💰 Heleket", callback_data="pay:gateway:drop:heleket"
                 )
             ],
+            [InlineKeyboardButton("⚡ Use Balance", callback_data="pay:charge:drop")],
+            [InlineKeyboardButton("🎯 Select Group", callback_data="pay:choosegroup:drop")],
             [InlineKeyboardButton("⬅️ Back", callback_data="pay:back")],
         ]
 
@@ -165,14 +383,11 @@ class PaymentHandlers:
             reply_markup=InlineKeyboardMarkup(keyboard),
         )
 
-    async def _show_add_funds(self, query, user_id: int):
-        amt = getattr(__import__('config'), 'SUBSCRIPTION_FEE_USD', 10.0)
-        keyboard = [
-            [InlineKeyboardButton("➕ Heleket", callback_data="pay:gateway:addfunds:heleket")],
-            [InlineKeyboardButton("⬅️ Back", callback_data="pay:back")],
-        ]
+    async def _show_add_funds(self, query, user_id: int, context: ContextTypes.DEFAULT_TYPE):
+        context.user_data["awaiting_addfunds_amount"] = True
+        keyboard = [[InlineKeyboardButton("⬅️ Back", callback_data="pay:back")]]
         await query.edit_message_text(
-            f"➕ <b>Add Funds</b>\n\nAmount: <b>${amt:.2f} USD</b>\n\nSelect payment method:",
+            "➕ <b>Add Funds</b>\n\nEnter amount in USD (e.g., 10.00)",
             parse_mode="HTML",
             reply_markup=InlineKeyboardMarkup(keyboard),
         )
@@ -201,9 +416,8 @@ class PaymentHandlers:
             text += f"  Created: {p['created_at'][:16]}\n\n"
             if pid:
                 keyboard_rows.append([
-                    InlineKeyboardButton(
-                        f"🔄 Check #{pid}", callback_data=f"check_payment_{pid}"
-                    )
+                    InlineKeyboardButton(f"🔄 Check #{pid}", callback_data=f"check_payment_{pid}"),
+                    InlineKeyboardButton(f"🔗 Link #{pid}", callback_data=f"get_payment_link_{pid}")
                 ])
 
         # Limit buttons to the first 5 to avoid huge keyboards
@@ -216,7 +430,7 @@ class PaymentHandlers:
             reply_markup=InlineKeyboardMarkup(keyboard_rows),
         )
 
-    async def _process_gateway_selection(self, query, user_id: int, data: str):
+    async def _process_gateway_selection(self, query, user_id: int, data: str, context: ContextTypes.DEFAULT_TYPE):
         """Process gateway selection and create invoice."""
         parts = data.split(":")
         purpose = parts[2]
@@ -224,21 +438,37 @@ class PaymentHandlers:
 
         # Determine amount
         if purpose == "fine":
-            amount = 10.0
+            amount = getattr(__import__('config'), 'DEFAULT_FINE_AMOUNT', 5.0)
             purpose_text = "fine"
         elif purpose == "drop":
             amount = 6.0
             purpose_text = "drop_permission"
+        elif purpose == "unmute":
+            try:
+                base_amt = float(getattr(__import__('config'), 'DEFAULT_MUTE_FINE', 1.0))
+            except Exception:
+                base_amt = 1.0
+            chat_id = context.user_data.get("pay_group_id") if hasattr(context, "user_data") else None
+            amount = base_amt
+            if chat_id:
+                try:
+                    key = f"mute_fine_amount:{chat_id}"
+                    val = await self.payment_service.db.get_config_value(key)
+                    if val:
+                        amount = float(val)
+                except Exception:
+                    pass
+            purpose_text = "unmute_fine"
         elif purpose == "addfunds":
-            amount = getattr(__import__('config'), 'SUBSCRIPTION_FEE_USD', 10.0)
+            amount = context.user_data.get("addfunds_amount") or getattr(__import__('config'), 'SUBSCRIPTION_FEE_USD', 10.0)
             purpose_text = "add_funds"
         else:
             amount = 6.0
             purpose_text = purpose
 
-        # Create payment
+        chat_id = context.user_data.get("pay_group_id") if hasattr(context, "user_data") else None
         result = await self.payment_service.create_payment(
-            user_id=user_id, amount=amount, gateway=gateway, purpose=purpose_text
+            user_id=user_id, amount=amount, gateway=gateway, purpose=purpose_text, chat_id=chat_id
         )
 
         if not result.get("success"):
@@ -267,6 +497,34 @@ class PaymentHandlers:
             parse_mode="HTML",
             reply_markup=InlineKeyboardMarkup(keyboard),
         )
+
+    async def handle_payment_text_input(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        message = update.effective_message
+        if not message or not getattr(message, "text", None):
+            return
+        if context.user_data.get("awaiting_addfunds_amount"):
+            context.user_data.pop("awaiting_addfunds_amount", None)
+            text = message.text.strip()
+            try:
+                amount = float(text)
+            except Exception:
+                amount = None
+            if amount is None or not validate_amount(amount):
+                context.user_data["awaiting_addfunds_amount"] = True
+                kb = InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="pay:back")]])
+                await self._reply(update, "❌ Invalid amount. Enter 0.01–1000.00 USD.", reply_markup=kb)
+                return
+            context.user_data["addfunds_amount"] = amount
+            kb = InlineKeyboardMarkup([
+                [InlineKeyboardButton("➕ Heleket", callback_data="pay:gateway:addfunds:heleket")],
+                [InlineKeyboardButton("⬅️ Back", callback_data="pay:back")],
+            ])
+            await self._reply(
+                update,
+                f"➕ <b>Add Funds</b>\n\nAmount: <b>${amount:.2f} USD</b>\n\nSelect payment method:",
+                parse_mode="HTML",
+                reply_markup=kb,
+            )
 
     # Compatibility command wrappers expected by main.py
     async def buy_drop_permission(

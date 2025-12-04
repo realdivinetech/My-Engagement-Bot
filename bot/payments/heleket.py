@@ -66,6 +66,7 @@ class HeleketGateway(PaymentGateway):
             b64_url = _b64.urlsafe_b64encode(payload.encode("utf-8"))
             import hashlib as _hashlib
             mode = (os.getenv("HELEKET_SIGN_MODE") or "").strip().lower()
+
             def compute(mode_name: str) -> str:
                 k = self.api_key.encode("utf-8")
                 m = self.shop_id.encode("utf-8")
@@ -86,6 +87,7 @@ class HeleketGateway(PaymentGateway):
                 if mode_name == "upper_key_plus_b64":
                     return _hashlib.md5((self.api_key + b64_text).encode("utf-8")).hexdigest().upper()
                 return ""
+
             def candidates():
                 base = [
                     compute("b64_plus_key"),
@@ -167,6 +169,7 @@ class HeleketGateway(PaymentGateway):
             b64_url = _b64.urlsafe_b64encode(payload.encode("utf-8"))
             import hashlib as _hashlib
             mode = (os.getenv("HELEKET_SIGN_MODE") or "").strip().lower()
+
             def compute(mode_name: str) -> str:
                 k = self.api_key.encode("utf-8")
                 m = self.shop_id.encode("utf-8")
@@ -187,6 +190,7 @@ class HeleketGateway(PaymentGateway):
                 if mode_name == "upper_key_plus_b64":
                     return _hashlib.md5((self.api_key + b64_text).encode("utf-8")).hexdigest().upper()
                 return ""
+
             def candidates():
                 base = [
                     compute("b64_plus_key"),

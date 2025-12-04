@@ -155,6 +155,14 @@ class PaymentService:
                 return {"success": False, "error": result["error"], "used_shop_id": used_shop_id}
 
             # Store in database
+            # Keep payment URL in metadata so users can retrieve it later
+            import json as _json
+            metadata_obj = {"payment_url": result.get("payment_url")}
+            metadata_str = None
+            try:
+                metadata_str = _json.dumps(metadata_obj, separators=(",", ":"))
+            except Exception:
+                metadata_str = None
             payment_id = await self.db.create_payment(
                 user_id=user_id,
                 amount=amount,
@@ -162,6 +170,7 @@ class PaymentService:
                 invoice_id=result["invoice_id"],
                 purpose=purpose,
                 chat_id=chat_id,
+                metadata=metadata_str,
             )
 
             logger.info(
@@ -271,17 +280,53 @@ class PaymentService:
         # Update status
         await self.db.update_payment_status(invoice_id, PAYMENT_COMPLETED)
 
-        # Credit admin balance (net of platform fee)
+        # Credit balances per purpose
         try:
             record = await self.db.get_payment_by_identifier(invoice_id)
             amount = float(record.get("amount", 0)) if record else 0.0
             fee_pct = float(os.getenv("PLATFORM_FEE_PERCENT", getattr(config, "PLATFORM_FEE_PERCENT", 0.05)))
             net_amount = round(amount * (1.0 - fee_pct), 2)
+            purpose = (record or {}).get("purpose") or "payment"
+            user_id = (record or {}).get("user_id")
             admin_id = (config.ADMIN_IDS[0] if getattr(config, "ADMIN_IDS", []) else None)
-            if admin_id and net_amount > 0:
-                await self.db.update_admin_balance(admin_id, net_amount, reason=(record.get("purpose") or "payment"), metadata=f"invoice:{invoice_id}")
+            if purpose == "add_funds":
+                # Add funds to user's balance
+                if user_id and amount > 0:
+                    await self.db.update_user_balance(user_id, amount, reason="add_funds", metadata=f"invoice:{invoice_id}")
+            else:
+                # Credit admin with net amount
+                if admin_id and net_amount > 0:
+                    await self.db.update_admin_balance(admin_id, net_amount, reason=purpose, metadata=f"invoice:{invoice_id}")
         except Exception as e:
             logger.error(f"Error crediting admin balance for {invoice_id}: {e}")
+
+    async def process_balance_charge(self, user_id: int, amount: float, chat_id: Optional[int], purpose: str) -> Dict:
+        """
+        Charge user's internal balance for a purpose and credit admin net amount.
+        Creates a completed payment record with a synthetic invoice id.
+        """
+        try:
+            # Check user balance
+            current = await self.db.get_user_balance(user_id)
+            if current < amount:
+                return {"success": False, "error": f"Insufficient balance (${current:.2f} available)"}
+            # Deduct user's balance
+            await self.db.update_user_balance(user_id, -amount, reason=f"charge:{purpose}", metadata=f"chat:{chat_id or 'n/a'}")
+            # Create payment record and mark completed
+            import uuid as _uuid
+            invoice_id = f"BAL-{_uuid.uuid4().hex[:12].upper()}"
+            pid = await self.db.create_payment(user_id=user_id, amount=amount, gateway="balance", invoice_id=invoice_id, purpose=purpose, chat_id=chat_id, metadata=None)
+            await self.db.update_payment_status(invoice_id, PAYMENT_COMPLETED)
+            # Credit admin net amount
+            fee_pct = float(os.getenv("PLATFORM_FEE_PERCENT", getattr(config, "PLATFORM_FEE_PERCENT", 0.05)))
+            net_amount = round(amount * (1.0 - fee_pct), 2)
+            admin_id = (config.ADMIN_IDS[0] if getattr(config, "ADMIN_IDS", []) else None)
+            if admin_id and net_amount > 0:
+                await self.db.update_admin_balance(admin_id, net_amount, reason=purpose, metadata=f"invoice:{invoice_id}")
+            return {"success": True, "payment_id": pid, "invoice_id": invoice_id}
+        except Exception as e:
+            logger.error(f"Error processing balance charge: {e}")
+            return {"success": False, "error": str(e)}
 
     async def create_payout(self, admin_id: int, amount: float, wallet: str, currency: str = "USDT", network: Optional[str] = None) -> Dict:
         try:
@@ -334,5 +379,55 @@ class PaymentService:
                     return {"success": True, "payout_id": rid, "status": status, "tx_id": tx_id}
         except Exception as e:
             logger.error(f"Error creating payout: {e}")
+            return {"success": False, "error": str(e)}
+
+    async def check_payout_status(self, payout_id: int) -> Dict:
+        try:
+            import aiosqlite
+            import json as _json
+            import base64
+            import hashlib
+            import aiohttp
+            payout_key = (os.getenv("HELEKET_PAYOUT_API_KEY") or getattr(config, "HELEKET_PAYOUT_API_KEY", "")).strip()
+            api_key = (payout_key or os.getenv("HELEKET_API_KEY") or getattr(config, "HELEKET_API_KEY", "")).strip()
+            shop_id = (
+                (os.getenv("HELEKET_MERCHANT_ID") or getattr(config, "HELEKET_MERCHANT_ID", "") or os.getenv("HELEKET_SHOP_ID") or getattr(config, "HELEKET_SHOP_ID", "")).strip()
+            )
+            if not api_key or not shop_id:
+                return {"success": False, "error": "Heleket credentials missing"}
+            ext_id = None
+            current_status = None
+            tx_id = None
+            async with aiosqlite.connect(self.db.db_path) as db:
+                db.row_factory = aiosqlite.Row
+                async with db.execute("SELECT external_id, status, tx_id FROM payouts WHERE id = ?", (payout_id,)) as cur:
+                    row = await cur.fetchone()
+                    if row:
+                        ext_id = row["external_id"]
+                        current_status = row["status"]
+                        tx_id = row["tx_id"]
+            if not ext_id:
+                return {"success": True, "status": current_status or "pending", "tx_id": tx_id}
+            payload_obj = {"uuid": ext_id}
+            payload_str = _json.dumps(payload_obj, separators=(",", ":"), ensure_ascii=False)
+            b64 = base64.b64encode(payload_str.encode("utf-8")).decode("ascii")
+            sign = hashlib.md5((b64 + api_key).encode("utf-8")).hexdigest()
+            headers = {"merchant": shop_id, "sign": sign, "Content-Type": "application/json"}
+            timeout = aiohttp.ClientTimeout(total=10)
+            async with aiohttp.ClientSession(timeout=timeout) as session:
+                async with session.post("https://api.heleket.com/v1/payout/information", data=payload_str, headers=headers) as resp:
+                    raw = await resp.text()
+                    if resp.status != 200:
+                        return {"success": False, "error": f"HTTP {resp.status}", "raw": raw[:300]}
+                    try:
+                        data = _json.loads(raw)
+                    except Exception:
+                        return {"success": False, "error": "Invalid JSON"}
+                    status = (data.get("result") or {}).get("status") or data.get("status")
+                    is_final = (status in {"paid", "fail", "cancel", "system_fail"})
+                    await self.db.update_payout_status(payout_id, status or (current_status or "pending"))
+                    return {"success": True, "status": status or "unknown", "final": is_final}
+        except Exception as e:
+            logger.error(f"Error checking payout status: {e}")
             return {"success": False, "error": str(e)}
 

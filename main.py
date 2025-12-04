@@ -103,12 +103,16 @@ class EngagementBot:
 
             # Payment gateways are centrally managed; admin gateway commands are unregistered
 
+            # User balance command registered early to prefer user flow for non-admins
+            self.application.add_handler(CommandHandler("balance", self.handlers['user'].handle_balance))
+
             # Admin commands
             self.application.add_handler(CommandHandler("admin", self.handlers['admin'].admin_menu))
             # Backwards-compatible alias from monolith: adminmenu
             self.application.add_handler(CommandHandler("adminmenu", self.handlers['admin'].admin_menu))
             # Admin commands overview
             self.application.add_handler(CommandHandler("admincommands", self.handlers['admin'].handle_admin_commands))
+            self.application.add_handler(CommandHandler("adminmanual", self.handlers['admin'].adminmanual_cmd))
             self.application.add_handler(CommandHandler("approvegroup", self.handlers['admin'].approve_group_cmd))
             self.application.add_handler(CommandHandler("topics", self.handlers['admin'].handle_topics_command))
             self.application.add_handler(CommandHandler("settopicmode", self.handlers['admin'].set_topic_mode))
@@ -134,14 +138,20 @@ class EngagementBot:
             self.application.add_handler(CommandHandler("sessionhistory", self.handlers['admin'].session_history_cmd))
             self.application.add_handler(CommandHandler("setfine", self.handlers['admin'].set_fine_amount))
             self.application.add_handler(CommandHandler("setdroppayment", self.handlers['admin'].set_drop_payment))
+            self.application.add_handler(CommandHandler("setmutefine", self.handlers['admin'].set_mute_fine_amount))
             self.application.add_handler(CommandHandler("setmaxdrops", self.handlers['admin'].set_max_drops))
             self.application.add_handler(CommandHandler("pendingpayments", self.handlers['admin'].pending_payments))
             # Admin payments: balance and payout
             self.application.add_handler(CommandHandler("balance", self.handlers['admin'].balance_cmd))
             self.application.add_handler(CommandHandler("requestpayout", self.handlers['admin'].request_payout_cmd))
+            self.application.add_handler(CommandHandler("checkpayout", self.handlers['admin'].check_payout_cmd))
             self.application.add_handler(CommandHandler("approvepayout", self.handlers['admin'].approve_payout_cmd))
             # Admin stats
             self.application.add_handler(CommandHandler("stats", self.handlers['admin'].stats_cmd))
+            # Scam review
+            self.application.add_handler(CommandHandler("scam", self.handlers['admin'].scam_cmd))
+            # Giveaway
+            self.application.add_handler(CommandHandler("giveaway", self.handlers['admin'].giveaway_cmd))
 
             # User commands
             self.application.add_handler(CommandHandler("start", self.handlers['user'].handle_start))
@@ -197,12 +207,18 @@ class EngagementBot:
             # Payment commands
             self.application.add_handler(CommandHandler("buydrop", self.handlers['payment'].buy_drop_permission))
             self.application.add_handler(CommandHandler("checkpayment", self.handlers['payment'].check_payment_status))
+            self.application.add_handler(CommandHandler("payfine", self.handlers['payment'].cmd_pay_fine))
+            self.application.add_handler(CommandHandler("payunmute", self.handlers['payment'].cmd_pay_unmute))
 
             # Message handlers
-            # Admin DM text flows (ban days / autocheck)
+            # Admin DM text flows
             self.application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND & filters.ChatType.PRIVATE, self.handlers['admin'].handle_admin_text_input))
+            # Payment amount entry
+            self.application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, self.handlers['payment'].handle_payment_text_input))
             # Inline warning removal callback (admin-only)
             self.application.add_handler(CallbackQueryHandler(self.handlers['admin'].removewarn_callback, pattern=r"^removewarn:\d+$"))
+            # Payment-specific callbacks (route early)
+            self.application.add_handler(CallbackQueryHandler(self.handlers['payment'].handle_payment_callback, pattern=r"^(pay:|check_payment_)"))
             # General callback handler (fallback)
             self.application.add_handler(CallbackQueryHandler(self.handlers['callback'].handle_callback))
             # Text message handler

@@ -45,11 +45,11 @@ The engagement bot helps manage X/Twitter engagement sessions in Telegram groups
 - Just paste your X/Twitter link during active sessions
 - Type "Done" in signout topic when finished
 
-### Reaction Mode (20/30 Links)
+### Links Mode (links:N)
 **How it works:**
-- React to 20 or 30 posts before you can drop your link
-- Bot automatically tracks your reactions
-- No manual sessions - continuous engagement
+- Admins set a reaction requirement N (e.g., `links:20`)
+- Bot automatically tracks reactions
+- No manual sessions — continuous engagement
 - Quality reactions count more than spam
 
 **Process:**
@@ -81,7 +81,7 @@ The engagement bot helps manage X/Twitter engagement sessions in Telegram groups
 - `x.com/username/status/123456`
 
 **What happens when you drop:**
-1. Bot deletes your original message
+1. Bot may delete your original message (depending on mode)
 2. Bot reposts in structured format:
    ```
    👤 TG: @yourusername
@@ -101,6 +101,7 @@ The engagement bot helps manage X/Twitter engagement sessions in Telegram groups
 - Fake engagement
 - Bot-like behavior
 - Inappropriate comments
+- Use links with tracking parameters (they will be removed)
 
 ### Session Participation (Session Mode)
 1. **Wait for session start** - Admin announces when sessions begin
@@ -108,6 +109,16 @@ The engagement bot helps manage X/Twitter engagement sessions in Telegram groups
 3. **Engage actively** - Like, retweet, and comment on others' posts
 4. **Sign out properly** - Type "Done" in signout topic
 5. **Earn points** - Get reputation points for quality participation
+
+### Anti‑Scam & XID Mapping
+**Protections:**
+- Drops are deleted if the link’s X ID is mapped to another Telegram account
+- Dropping links tied to banned/muted owners is not allowed
+- Conflicting usernames/XIDs will reduce reputation
+
+**Fixes:**
+- Use `/changexid @handle` to request corrections to your X handle
+- Wait for admin approval; you’ll be notified via DM
 
 ## Payment System
 
@@ -134,7 +145,10 @@ The engagement bot helps manage X/Twitter engagement sessions in Telegram groups
 ### Payment Commands
 ```
 /buydrop                 # Purchase drop permission
-/appeal                  # Appeal ban (if banned)
+/payfine                 # Pay fine to unban (if banned)
+/payunmute               # Pay to unmute (if muted)
+/checkpayment            # Check payment status
+/pendingpayments         # View pending payments
 ```
 
 ### Payment Security
@@ -175,8 +189,12 @@ The engagement bot helps manage X/Twitter engagement sessions in Telegram groups
 ### Essential Commands
 ```
 /xid @handle            # Set/change Twitter handle
+/changexid @handle      # Request change of X/Twitter handle
+/myxid                  # View current and pending X handle
 /points                 # View reputation points
 /drops                  # View recent drops
+/leaderboard            # View top users
+/support                # Contact support
 /manual                 # Read user manual
 /rules                  # View group rules
 ```
@@ -184,8 +202,10 @@ The engagement bot helps manage X/Twitter engagement sessions in Telegram groups
 ### Payment Commands
 ```
 /buydrop               # Buy drop permission
-/pendingpayments       # Check pending payments
-/paymenthistory        # View payment history
+/payfine               # Pay fine to unban
+/payunmute             # Pay to unmute
+/checkpayment          # Check payment status
+/pendingpayments       # View pending payments
 ```
 
 ### Information Commands

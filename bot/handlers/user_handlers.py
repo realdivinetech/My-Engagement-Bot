@@ -198,6 +198,33 @@ class UserHandlers:
             logger.error(f"Error in handle_drops: {e}")
             await self._reply(update, "❌ Error loading your drops.")
 
+    async def handle_balance(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        try:
+            user_id = update.effective_user.id
+            chat_id = update.effective_chat.id
+            try:
+                if await is_admin(user_id, chat_id, context):
+                    return
+            except Exception:
+                pass
+            bal = await self.db_manager.get_user_balance(user_id)
+            text = (
+                f"👛 <b>Your Balance</b>\n\n"
+                f"Balance: <b>${bal:.2f}</b> USD\n\n"
+                "Use balance for drop or fine if sufficient."
+            )
+            keyboard = [
+                [InlineKeyboardButton("➕ Add Funds", callback_data="pay:gateway:addfunds:heleket")],
+                [InlineKeyboardButton("📄 Pending Payments", callback_data="pay:pending")],
+                [InlineKeyboardButton("🎯 Select Group", callback_data="pay:choosegroup:addfunds")],
+                [InlineKeyboardButton("⚡ Use Balance for Drop", callback_data="pay:charge:drop")],
+                [InlineKeyboardButton("🚫 Use Balance for Fine", callback_data="pay:charge:fine")],
+            ]
+            await self._reply(update, text, parse_mode="HTML", reply_markup=InlineKeyboardMarkup(keyboard))
+        except Exception as e:
+            logger.error(f"Error in handle_balance: {e}")
+            await self._reply(update, "❌ Error loading balance.")
+
     async def handle_changexid(
         self, update: Update, context: ContextTypes.DEFAULT_TYPE
     ) -> None:
@@ -330,6 +357,7 @@ class UserHandlers:
 **Basic Commands:**
 • /points — View your reputation points
 • /drops — See your recent drops
+• /myxid — View your current/pending X handle
 • /changexid @handle — Request to change your X/Twitter handle
 • /rules — Engagement rules
 
@@ -389,10 +417,16 @@ class UserHandlers:
 
             manual_text += """
 
-**Payment & Bans:**
-• If banned, you can pay a fine to get unbanned
+**Payments & Bans:**
+• If banned, use /payfine to unban
+• If muted, use /payunmute to restore messaging
 • Use payment buttons in DM to complete transactions
-• Automatic unban and group invite after payment
+• Automatic unban/unmute after payment
+
+**Anti-Scam & XID:**
+• Drops are deleted if the link’s X ID maps to another Telegram account
+• Conflicting usernames/XIDs reduce reputation
+• Use /changexid @handle to request changes (admin approval required)
 
 **Tips for Success:**
 • Set your Twitter handle with /xid @yourhandle
@@ -540,10 +574,12 @@ Need help? Use /support to contact support.
 **Paid Mode:**
 • Purchase a drop slot using `/buydrop`
 • Drop permission is consumed on use
+• Use `/checkpayment` and `/pendingpayments` to monitor status
 
 **XID Mapping & Anti-Scam:**
 • Drops are deleted if the link’s X ID is mapped to another Telegram account
-• Use `/xid @your_handle` or `/changexid @your_handle` to request a change (admin approval required)
+• Dropping links for banned/muted owners is not allowed
+• Use `/changexid @your_handle` to request changes (admin approval required)
 • You’ll receive a DM when the request is processed
 
 **Reputation System:**

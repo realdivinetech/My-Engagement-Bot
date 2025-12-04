@@ -80,6 +80,10 @@ MAX_PAYMENTS_PER_USER_PER_DAY = int(os.getenv('MAX_PAYMENTS_PER_USER_PER_DAY', '
 # Default Settings (Admin can override these)
 DEFAULT_FINE_AMOUNT = float(os.getenv('DEFAULT_FINE_AMOUNT', '5.00'))
 DEFAULT_DROP_PAYMENT = float(os.getenv('DEFAULT_DROP_PAYMENT', '6.00'))
+try:
+    DEFAULT_MUTE_FINE = float(os.getenv('MUTE_FINE_USD', '1.00'))
+except ValueError:
+    DEFAULT_MUTE_FINE = 1.00
 
 
 # Logging Configuration

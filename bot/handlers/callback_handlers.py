@@ -152,6 +152,7 @@ class CallbackHandlers:
                     or callback_data.startswith("check_payment_")
                     or callback_data.startswith("pay_drop_")
                     or callback_data.startswith("pay_addfunds_")
+                    or callback_data.startswith("get_payment_link_")
                 ):
                     logger.info(f"Dispatching to payment handler for token={token}")
                     await self._handle_payment_callback(update, context, callback_data)
@@ -365,6 +366,18 @@ class CallbackHandlers:
                 drop_amount = (
                     group_info.get("drop_payment_amount", 6.00) if group_info else 6.00
                 )
+                mute_amount = None
+                try:
+                    val = await self.db_manager.get_config_value(f"mute_fine_amount:{chat_id}")
+                    if val:
+                        mute_amount = float(val)
+                except Exception:
+                    mute_amount = None
+                if mute_amount is None:
+                    try:
+                        mute_amount = float(getattr(__import__('config'), 'DEFAULT_MUTE_FINE', 1.0))
+                    except Exception:
+                        mute_amount = 1.0
 
                 keyboard = [
                     [
@@ -372,6 +385,12 @@ class CallbackHandlers:
                         InlineKeyboardButton(
                             "🎯 Set Drop Price", callback_data="set_drop_payment"
                         ),
+                    ],
+                    [
+                        InlineKeyboardButton("🔇 Set Mute Fine", callback_data="set_mutefine"),
+                    ],
+                    [
+                        InlineKeyboardButton("💵 Request Payout", callback_data="payment:request_payout"),
                     ],
                     [
                         InlineKeyboardButton(
@@ -395,6 +414,7 @@ class CallbackHandlers:
 **Current Rates:**
 • Ban Fine: ${fine_amount:.2f}
 • Paid Drop: ${drop_amount:.2f}
+• Mute Fine: ${mute_amount:.2f}
 
 Select an option to manage payments:
                 """
@@ -402,6 +422,18 @@ Select an option to manage payments:
                 await query.edit_message_text(
                     message, reply_markup=reply_markup, parse_mode="Markdown"
                 )
+            elif callback_data == "admin_exit":
+                # Clear admin DM context and close menu
+                for k in [
+                    "target_group",
+                    "awaiting_ban_days",
+                    "awaiting_autocheck",
+                    "awaiting_set_fine",
+                    "awaiting_set_drop",
+                    "awaiting_set_mutefine",
+                ]:
+                    context.user_data.pop(k, None)
+                await query.edit_message_text("👋 Exited admin panel.")
             elif callback_data.startswith("payout_network:"):
                 net = callback_data.split(":")[1]
                 context.user_data["payout_network"] = net
@@ -451,6 +483,11 @@ Select an option to manage payments:
                 await query.edit_message_text(
                     "Enter new paid drop amount in USD (e.g., 6.00)"
                 )
+            elif callback_data == "set_mutefine":
+                context.user_data["awaiting_set_mutefine"] = True
+                await query.edit_message_text(
+                    "Enter new mute fine amount in USD (e.g., 1.00)"
+                )
             elif callback_data == "pending_payments":
                 gid = context.user_data.get("target_group") or update.effective_chat.id
                 try:
@@ -468,8 +505,13 @@ Select an option to manage payments:
                 else:
                     lines = ["⏳ Pending payments:"]
                     for r in rows[:25]:
+                        pid = r.get('id')
+                        inv = r.get('invoice_id') or pid
+                        amt = float(r.get('amount') or 0)
+                        cur = r.get('currency') or 'USD'
+                        gw = r.get('gateway')
                         lines.append(
-                            f"- {r.get('invoice_id') or r.get('id')} | ${float(r.get('amount') or 0):.2f} {r.get('currency') or 'USD'} | {r.get('gateway')}"
+                            f"- ID: {pid} | Invoice: {inv} | ${amt:.2f} {cur} | {gw}"
                         )
                     await query.edit_message_text(
                         "\n".join(lines)[:4000],
@@ -491,8 +533,14 @@ Select an option to manage payments:
                 else:
                     lines = ["📊 Payment history:"]
                     for r in rows:
+                        pid = r.get('id')
+                        inv = r.get('invoice_id') or pid
+                        amt = float(r.get('amount') or 0)
+                        cur = r.get('currency') or 'USD'
+                        gw = r.get('gateway')
+                        st = r.get('status')
                         lines.append(
-                            f"- {r.get('invoice_id') or r.get('id')} | ${float(r.get('amount') or 0):.2f} {r.get('currency') or 'USD'} | {r.get('gateway')} | {r.get('status')}"
+                            f"- ID: {pid} | Invoice: {inv} | ${amt:.2f} {cur} | {gw} | {st}"
                         )
                     await query.edit_message_text(
                         "\n".join(lines)[:4000],
@@ -506,6 +554,24 @@ Select an option to manage payments:
                             ]
                         ),
                     )
+            elif callback_data.startswith("payout_check:"):
+                try:
+                    pid = int(callback_data.split(":")[1])
+                except Exception:
+                    pid = None
+                if not pid:
+                    await query.edit_message_text("❌ Invalid payout reference.")
+                    return
+                try:
+                    res = await self.payment_service.check_payout_status(pid)
+                except Exception:
+                    res = {"success": False, "error": "check_failed"}
+                if not res.get("success"):
+                    await query.edit_message_text(f"❌ Error: {res.get('error','unknown')}", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="admin_payments")]]))
+                    return
+                st = res.get("status", "unknown")
+                kb = [[InlineKeyboardButton("⬅️ Back", callback_data="admin_payments")]]
+                await query.edit_message_text(f"📤 Payout #{pid} status: {st}", reply_markup=InlineKeyboardMarkup(kb))
             elif callback_data == "admin_sessions":
                 context.user_data.pop("awaiting_ban_days", None)
                 context.user_data.pop("awaiting_autocheck", None)
@@ -840,61 +906,31 @@ Select an option to manage bans:
                 )
 
             elif callback_data == "session_defaulters":
-                session_id = None
-                session = await self.session_service.get_active_session(chat_id)
-                if not session:
-                    if hasattr(self.db_manager, "get_last_concluded_session_obj"):
-                        session = await self.db_manager.get_last_concluded_session_obj(
-                            chat_id
-                        )
-                    else:
-                        session_id = await self.db_manager.get_last_concluded_session(
-                            chat_id
-                        )
-                if not session and not session_id:
-                    await query.edit_message_text("⚠️ No session found.")
+                sess, label = await self.session_service.get_relevant_session(chat_id)
+                if not sess:
+                    await query.edit_message_text("⚠️ No session context found.")
                     return
-                if session and hasattr(session, "id"):
-                    session_id = session.id
-                drops = await self.db_manager.get_drops_by_session(session_id, chat_id)
-                droppers_ids = {d.get("tg_id") for d in drops}
-                signouts = await self.db_manager.get_session_signouts(
-                    session_id, chat_id
-                )
-                signout_ids = {s.get("tg_id") for s in signouts}
-                defaulters = droppers_ids - signout_ids
+                sid = sess.id if hasattr(sess, "id") else sess
+                defaulters = await self.session_service.get_session_defaulters(chat_id, sid)
                 if not defaulters:
                     await query.edit_message_text(
-                        "❌ No defaulters.",
+                        f"✅ No defaulters for {label or 'session'}.",
                         reply_markup=InlineKeyboardMarkup(
-                            [
-                                [
-                                    InlineKeyboardButton(
-                                        "⬅️ Back", callback_data="admin_sessions"
-                                    )
-                                ]
-                            ]
+                            [[InlineKeyboardButton("⬅️ Back", callback_data="admin_sessions")]]
                         ),
                     )
                     return
-                text = "❌ Defaulters:\n\n" + "\n".join(
-                    [
-                        f"- @{d.get('tg_username') or d.get('tg_id')}"
-                        for d in drops
-                        if d.get("tg_id") in defaulters
-                    ]
-                )
+                lines = [f"❌ Defaulters ({label or 'session'}):", ""]
+                for d in defaulters[:50]:
+                    uname = d.get("username") or str(d.get("user_id"))
+                    lines.append(f"• @{uname}")
+                kb = [
+                    [InlineKeyboardButton("🚫 Ban Defaulters", callback_data="session_bandefaulters")],
+                    [InlineKeyboardButton("⬅️ Back", callback_data="admin_sessions")],
+                ]
                 await query.edit_message_text(
-                    text[:4000],
-                    reply_markup=InlineKeyboardMarkup(
-                        [
-                            [
-                                InlineKeyboardButton(
-                                    "⬅️ Back", callback_data="admin_sessions"
-                                )
-                            ]
-                        ]
-                    ),
+                    "\n".join(lines)[:4000],
+                    reply_markup=InlineKeyboardMarkup(kb),
                 )
 
             elif callback_data == "session_bandefaulters":
@@ -920,6 +956,30 @@ Select an option to manage bans:
                     "Are you sure you want to reset session data?",
                     reply_markup=InlineKeyboardMarkup(keyboard),
                 )
+
+            elif callback_data.startswith("confirm_reset:"):
+                choice = callback_data.split(":")[1]
+                if choice == "no":
+                    await self._handle_session_callback(update, context, "admin_sessions")
+                    return
+                # yes: clear ALL group drops/signouts across all sessions
+                try:
+                    await self.db_manager.delete_reactions_by_chat(chat_id)
+                    await self.db_manager.delete_drops_by_chat(chat_id)
+                    await self.db_manager.delete_signouts_by_chat(chat_id)
+                    await query.edit_message_text(
+                        "✅ Cleared all group drops and signouts.",
+                        reply_markup=InlineKeyboardMarkup(
+                            [[InlineKeyboardButton("⬅️ Back", callback_data="admin_sessions")]]
+                        ),
+                    )
+                except Exception:
+                    await query.edit_message_text(
+                        "❌ Error clearing group data.",
+                        reply_markup=InlineKeyboardMarkup(
+                            [[InlineKeyboardButton("⬅️ Back", callback_data="admin_sessions")]]
+                        ),
+                    )
 
             elif callback_data == "session_stats":
                 await query.edit_message_text(
@@ -1081,6 +1141,36 @@ Select an option to manage bans:
                     parse_mode="Markdown",
                 )
 
+            elif callback_data == "refresh_drops":
+                drops = await self.db_manager.get_user_drops_scoped(
+                    chat_id, user_id, limit=10
+                )
+                if not drops:
+                    await query.edit_message_text(
+                        "📋 **Your Drops**\n\nYou haven't dropped any links yet.\nShare your X/Twitter links to get started!",
+                        parse_mode="Markdown",
+                    )
+                    return
+                message = "📋 **Your Recent Drops**\n\n"
+                for i, drop in enumerate(drops, 1):
+                    status_emoji = "✅" if int(drop.get("accepted") or 0) == 1 else "⏳"
+                    handle = drop.get("x_username") or "Unknown"
+                    ts = str(drop.get("timestamp") or "")
+                    date_str = ts[:10] if ts else ""
+                    message += f"{i}. {status_emoji} **{handle}**\n"
+                    message += f"   🔗 [Link]({drop.get('link')})\n"
+                    if date_str:
+                        message += f"   📅 {date_str}\n"
+                    message += f"   ⚡ Reactions: {int(drop.get('reaction_count') or 0)}\n\n"
+                keyboard = [
+                    [InlineKeyboardButton("📊 Stats", callback_data="user_stats"), InlineKeyboardButton("🔄 Refresh", callback_data="refresh_drops")]
+                ]
+                await query.edit_message_text(
+                    message,
+                    reply_markup=InlineKeyboardMarkup(keyboard),
+                    parse_mode="Markdown",
+                )
+
         except Exception as e:
             logger.error(f"Error in _handle_user_callback: {e}")
             await query.answer("❌ Error processing user request.")
@@ -1237,14 +1327,42 @@ Select an option to manage bans:
                         parse_mode="Markdown",
                     )
 
+            elif callback_data.startswith("get_payment_link_"):
+                pid = callback_data.split("_")[3]
+                try:
+                    record = await self.db_manager.get_payment_by_identifier(pid)
+                except Exception:
+                    record = None
+                url = None
+                try:
+                    meta = record.get("metadata") if record else None
+                    if meta:
+                        import json as _json
+                        obj = _json.loads(meta)
+                        url = obj.get("payment_url")
+                except Exception:
+                    url = None
+                if url:
+                    kb = [[InlineKeyboardButton("💳 Open Link", url=url)], [InlineKeyboardButton("⬅️ Back", callback_data="pay:pending")]]
+                    await query.edit_message_text("🔗 Payment link recovered.", reply_markup=InlineKeyboardMarkup(kb))
+                else:
+                    kb = [[InlineKeyboardButton("⬅️ Back", callback_data="pay:pending")]]
+                    await query.edit_message_text("❌ Payment link not available.", reply_markup=InlineKeyboardMarkup(kb))
+
             elif callback_data == "payment:request_payout":
-                # Start interactive payout request flow (admin-only)
                 from ..utils.admin_check import admin_only
                 if not await admin_only(update, context):
                     await query.answer("Admin only")
                     return
                 context.user_data["awaiting_payout_amount"] = True
-                await query.edit_message_text("💵 Enter payout amount in USD:")
+                admin_id = update.effective_user.id
+                try:
+                    bal = await self.db_manager.get_admin_balance(admin_id)
+                except Exception:
+                    bal = 0.0
+                await query.edit_message_text(
+                    f"💵 Enter payout amount in USD:\n\nBalance: ${bal:.2f}\nMinimum: $1.00\nExample: 10.00"
+                )
 
             elif callback_data == "payment:add_funds":
                 from ..utils.admin_check import admin_only
@@ -1534,10 +1652,11 @@ Select an option to manage bans:
 **Current Mode:** {group_mode.title()}
 
 **Basic Commands:**
-• /points - View your reputation points
-• /drops - See your recent drops
-• /xid @handle - Set your Twitter handle
-• /rules - View engagement rules
+• /points — View your reputation points
+• /drops — See your recent drops
+• /myxid — View your current/pending X handle
+• /changexid @handle — Request to change your X/Twitter handle
+• /rules — Engagement rules
 
 **How to Engage:**
 """
@@ -1555,8 +1674,12 @@ Select an option to manage bans:
 • Drop format: Just paste your X/Twitter link
 • Signout: Type "Done" in signout topic
 """
-                elif group_mode in ["20links", "30links"]:
-                    reactions_needed = 20 if group_mode == "20links" else 30
+                elif isinstance(group_mode, str) and (group_mode.startswith("links") or ":" in str(group_mode)):
+                    try:
+                        parts = str(group_mode).split(":")
+                        reactions_needed = int(parts[1]) if len(parts) > 1 else 20
+                    except Exception:
+                        reactions_needed = 20
                     manual_text += f"""
 **Reaction Mode ({reactions_needed} reactions):**
 1. Engage with {reactions_needed} posts since your last drop
@@ -1579,14 +1702,17 @@ Select an option to manage bans:
 5. Each payment allows one drop per session
 
 **Payment Commands:**
-• /buydrop - Purchase drop permission
-• /pendingpayments - Check payment status
+• /buydrop — Purchase drop permission
+• /payfine — Pay to unban
+• /payunmute — Pay to unmute
+• /pendingpayments — Check payment status
 """
 
                 manual_text += """
 
-**Payment & Bans:**
-• If banned, you can pay a fine to get unbanned
+**Payments & Bans:**
+• If banned, use /payfine to get unbanned
+• If muted, use /payunmute to restore messaging
 • Use payment buttons in DM to complete transactions
 • Automatic unban and group invite after payment
 
@@ -1690,6 +1816,7 @@ Need help? Contact group admins.
 • Links must be active and accessible
 • No NSFW, offensive, or inappropriate content
 • No duplicate drops in the same session
+• No links with tracking parameters
 
 **Engagement Requirements:**
 • Like the post genuinely
@@ -1701,11 +1828,12 @@ Need help? Contact group admins.
 • Fake engagement → Warning or ban
 • Spam behavior → Temporary ban
 • Repeated violations → Permanent ban
+• Dropping links for banned/muted owners → Removal and penalty
 • Bans can be lifted by paying fines (if enabled)
 
 **Reputation System:**
-• Earn points for quality engagement
-• Lose points for violations
+• Earn points for quality engagement and proper signout
+• Lose points for violations (duplicate/multiple drops, conflicts, fake done)
 • Higher reputation = better standing in community
 • Check /points to see your current status
 
@@ -1733,6 +1861,72 @@ Remember: This is about building a genuine engagement community. Play fair and h
                     reply_markup=InlineKeyboardMarkup(keyboard),
                     parse_mode="Markdown",
                 )
+
+            elif callback_data.startswith("giveaway_group:"):
+                try:
+                    gid = int(callback_data.split(":")[1])
+                except Exception:
+                    await query.answer("❌ Invalid group")
+                    return
+                context.user_data["giveaway_chat_id"] = gid
+                n = int(context.user_data.get("giveaway_winners") or 0)
+                amt = float(context.user_data.get("giveaway_amount") or 0)
+                mins = int(context.user_data.get("giveaway_duration") or 0)
+                total = float(n) * float(amt)
+                kb = InlineKeyboardMarkup([
+                    [InlineKeyboardButton("✅ Confirm Giveaway", callback_data="giveaway_confirm")],
+                    [InlineKeyboardButton("❌ Cancel", callback_data="giveaway_cancel")],
+                ])
+                await query.edit_message_text(
+                    f"🎁 <b>Confirm Giveaway</b>\n\n• Winners: <b>{n}</b>\n• Amount per user: <b>${amt:.2f}</b>\n• Duration: <b>{mins} min</b>\n• Total amount: <b>${total:.2f}</b>",
+                    parse_mode="HTML",
+                    reply_markup=kb,
+                )
+
+            elif callback_data == "giveaway_cancel":
+                context.user_data.pop("giveaway_winners", None)
+                context.user_data.pop("giveaway_amount", None)
+                context.user_data.pop("giveaway_duration", None)
+                context.user_data.pop("giveaway_chat_id", None)
+                await query.edit_message_text("❌ Giveaway setup cancelled.")
+
+            elif callback_data == "giveaway_confirm":
+                try:
+                    gid = context.user_data.get("giveaway_chat_id")
+                    n = int(context.user_data.get("giveaway_winners") or 0)
+                    amt = float(context.user_data.get("giveaway_amount") or 0)
+                    mins = int(context.user_data.get("giveaway_duration") or 0)
+                    if not gid or n <= 0 or amt <= 0 or mins <= 0:
+                        await query.answer("❌ Missing giveaway details")
+                        return
+                    gvid = await self.db_manager.create_giveaway(gid, update.effective_user.id, n, amt, mins)
+                    if not gvid:
+                        await query.answer("❌ Error creating giveaway")
+                        return
+                    kb = InlineKeyboardMarkup([[InlineKeyboardButton("🎉 Participate in Giveaway", callback_data=f"giveaway_join:{gvid}")]])
+                    sent = await context.bot.send_message(gid, "🎉 <b>Giveaway Alert</b>\n\nTap below to participate. One tap counts once.", parse_mode="HTML", reply_markup=kb)
+                    await self.db_manager.set_giveaway_message_id(gvid, sent.message_id)
+                    context.job_queue.run_once(self._end_giveaway_job, when=mins * 60, data={"giveaway_id": gvid})
+                    context.user_data.pop("giveaway_winners", None)
+                    context.user_data.pop("giveaway_amount", None)
+                    context.user_data.pop("giveaway_duration", None)
+                    context.user_data.pop("giveaway_chat_id", None)
+                    await query.edit_message_text("✅ Giveaway started.")
+                except Exception:
+                    await query.answer("❌ Error starting giveaway")
+
+            elif callback_data.startswith("giveaway_join:"):
+                try:
+                    gvid = int(callback_data.split(":")[1])
+                except Exception:
+                    await query.answer("❌ Invalid giveaway")
+                    return
+                uid = update.effective_user.id
+                ok = await self.db_manager.add_giveaway_participant(gvid, uid)
+                if ok:
+                    await query.answer("✅ Registered")
+                else:
+                    await query.answer("ℹ️ Already registered")
 
         except Exception as e:
             logger.error(f"Error in _handle_general_callback: {e}")
@@ -1811,6 +2005,61 @@ After payment, you'll receive drop permission for this session.
         except Exception as e:
             logger.error(f"Error in _process_drop_payment: {e}")
             await query.answer("❌ Error creating payment.")
+
+    async def _end_giveaway_job(self, context: ContextTypes.DEFAULT_TYPE) -> None:
+        try:
+            data = context.job.data or {}
+            gvid = int(data.get("giveaway_id"))
+        except Exception:
+            return
+        try:
+            info = await self.db_manager.get_giveaway(gvid)
+            if not info:
+                return
+            chat_id = int(info.get("chat_id"))
+            msg_id = info.get("message_id")
+            if msg_id:
+                try:
+                    await context.bot.delete_message(chat_id, msg_id)
+                except Exception:
+                    pass
+            parts = await self.db_manager.list_giveaway_participants(gvid)
+            winners_count = int(info.get("winners_count") or 0)
+            amount = float(info.get("amount_per_user") or 0)
+            from random import sample
+            exclude = set(getattr(__import__('config'), 'ADMIN_IDS', []))
+            pool = [u for u in parts if u not in exclude]
+            if winners_count > len(pool):
+                winners_count = len(pool)
+            winners = sample(pool, winners_count) if winners_count > 0 else []
+            for uid in winners:
+                try:
+                    await self.db_manager.update_user_balance(uid, amount, reason="giveaway_win", metadata=f"giveaway:{gvid}")
+                    bal = await self.db_manager.get_user_balance(uid)
+                    try:
+                        await safe_send_dm(context.bot, uid, f"🎁 You won ${amount:.2f} in the giveaway!\nYour balance is now ${bal:.2f}.")
+                    except Exception:
+                        pass
+                except Exception:
+                    pass
+            await self.db_manager.complete_giveaway(gvid)
+            winner_tags = []
+            for uid in winners:
+                try:
+                    u = await self.db_manager.get_user_by_id(uid)
+                    tag = f"@{u.get('tg_username')}" if u and u.get('tg_username') else str(uid)
+                    winner_tags.append(tag)
+                except Exception:
+                    winner_tags.append(str(uid))
+            summary = (
+                f"🎉 <b>Giveaway Ended</b>\n\nParticipants: <b>{len(parts)}</b>\nWinners: <b>{len(winners)}</b>\nAmount per winner: <b>${amount:.2f}</b>\n\n" + ("\n".join([f"🏆 {t}" for t in winner_tags]) if winner_tags else "No winners")
+            )
+            await context.bot.send_message(chat_id, summary, parse_mode="HTML")
+        except Exception:
+            try:
+                await self.db_manager.complete_giveaway(gvid)
+            except Exception:
+                pass
 
     async def _count_recent_appeals(self, chat_id: int) -> int:
         """Count recent ban appeals."""

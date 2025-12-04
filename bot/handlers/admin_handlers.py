@@ -142,23 +142,65 @@ class AdminHandlers:
             else:
                 text += "No payout history yet.\n"
 
+            latest_pending = None
+            if payouts:
+                for p in payouts:
+                    if str(p.get("status", "")).lower() in {"pending", "process", "check"}:
+                        latest_pending = p
+                        break
             keyboard = [
                 [
                     InlineKeyboardButton("➕ Add Funds", callback_data="payment:add_funds"),
                     InlineKeyboardButton("💸 Request Payout", callback_data="payment:request_payout"),
                 ]
             ]
+            if latest_pending and latest_pending.get("id"):
+                keyboard.append([
+                    InlineKeyboardButton(
+                        f"📤 Check Payout #{latest_pending['id']}", callback_data=f"payout_check:{latest_pending['id']}"
+                    )
+                ])
             await self._reply(update, text, parse_mode="HTML", reply_markup=InlineKeyboardMarkup(keyboard))
         except Exception as e:
             logger.error(f"Error in balance_cmd: {e}")
             await self._reply(update, "❌ Error loading balance.")
+
+    async def check_payout_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        try:
+            if not await admin_only(update, context):
+                return
+            if not context.args:
+                await self._reply(update, "Usage: /checkpayout <payout_id>")
+                return
+            try:
+                pid = int(context.args[0])
+            except Exception:
+                await self._reply(update, "❌ Invalid payout ID.")
+                return
+            result = await self.payment_service.check_payout_status(pid)
+            if not result.get("success"):
+                await self._reply(update, f"❌ Error: {result.get('error','unknown')}")
+                return
+            status = result.get("status", "unknown")
+            await self._reply(update, f"📤 Payout {pid} status: {status}")
+        except Exception as e:
+            logger.error(f"Error in check_payout_cmd: {e}")
+            await self._reply(update, "❌ Error checking payout.")
 
     async def request_payout_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         try:
             if not await admin_only(update, context):
                 return
             context.user_data["awaiting_payout_amount"] = True
-            await self._reply(update, "💵 Enter payout amount in USD:")
+            admin_id = update.effective_user.id
+            try:
+                bal = await self.db_manager.get_admin_balance(admin_id)
+            except Exception:
+                bal = 0.0
+            await self._reply(
+                update,
+                f"💵 Enter payout amount in USD:\n\nBalance: ${bal:.2f}\nMinimum: $1.00\nExample: 10.00",
+            )
         except Exception as e:
             logger.error(f"Error in request_payout_cmd: {e}")
             await self._reply(update, "❌ Error submitting payout request.")
@@ -207,11 +249,11 @@ class AdminHandlers:
                     await self._reply(update, "❌ Invalid days. Enter 1-365.")
                     return
 
-                session = await self.db_manager.get_last_concluded_session_obj(chat_id)
+                session, label = await self.session_service.get_relevant_session(chat_id)
                 if not session:
-                    await self._reply(update, "⚠️ No concluded session.")
+                    await self._reply(update, "⚠️ No session context found.")
                     return
-                sid = session.id
+                sid = session.id if hasattr(session, "id") else session
                 drops = await self.db_manager.get_drops_by_session(sid, chat_id)
                 droppers_ids = {d.get("tg_id") for d in drops}
                 signouts = await self.db_manager.get_session_signouts(sid, chat_id)
@@ -271,6 +313,83 @@ class AdminHandlers:
                     chat_id, {"drop_payment_amount": amount}
                 )
                 await self._reply(update, f"✅ Paid drop amount set to ${amount:.2f}")
+                return
+
+            if context.user_data.get("awaiting_set_mutefine"):
+                context.user_data.pop("awaiting_set_mutefine", None)
+                if not chat_id:
+                    await self._reply(update, "⚠️ No group selected.")
+                    return
+                try:
+                    amount = float(text)
+                except Exception:
+                    await self._reply(update, "❌ Invalid amount format.")
+                    return
+                key = f"mute_fine_amount:{chat_id}"
+                ok = await self.db_manager.set_config_value(key, f"{amount}")
+                if not ok:
+                    await self._reply(update, "❌ Failed to set mute fine amount.")
+                    return
+                await self._reply(update, f"✅ Mute fine amount set to ${amount:.2f}")
+                return
+
+            if context.user_data.get("awaiting_giveaway_winners"):
+                context.user_data.pop("awaiting_giveaway_winners", None)
+                try:
+                    n = int(text)
+                    if n < 1 or n > 1000:
+                        raise ValueError()
+                except Exception:
+                    context.user_data["awaiting_giveaway_winners"] = True
+                    await self._reply(update, "❌ Invalid number. Enter 1–1000 winners.")
+                    return
+                context.user_data["giveaway_winners"] = n
+                context.user_data["awaiting_giveaway_amount"] = True
+                await self._reply(update, "💵 Enter amount per user (USD):")
+                return
+
+            if context.user_data.get("awaiting_giveaway_amount"):
+                context.user_data.pop("awaiting_giveaway_amount", None)
+                try:
+                    amt = float(text)
+                    if amt <= 0 or amt > 10000:
+                        raise ValueError()
+                except Exception:
+                    context.user_data["awaiting_giveaway_amount"] = True
+                    await self._reply(update, "❌ Invalid amount. Enter 0.01–10000.00 USD.")
+                    return
+                context.user_data["giveaway_amount"] = amt
+                context.user_data["awaiting_giveaway_duration"] = True
+                await self._reply(update, "⏱ Enter duration in minutes:")
+                return
+
+            if context.user_data.get("awaiting_giveaway_duration"):
+                context.user_data.pop("awaiting_giveaway_duration", None)
+                try:
+                    mins = int(text)
+                    if mins < 1 or mins > 10080:
+                        raise ValueError()
+                except Exception:
+                    context.user_data["awaiting_giveaway_duration"] = True
+                    await self._reply(update, "❌ Invalid duration. Enter 1–10080 minutes.")
+                    return
+                context.user_data["giveaway_duration"] = mins
+                groups = await self.db_manager.get_all_groups()
+                if not groups:
+                    await self._reply(update, "⚠️ No groups available.")
+                    return
+                from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+                rows = []
+                for g in groups[:10]:
+                    gid = g.get("chat_id")
+                    title = g.get("title") or str(gid)
+                    rows.append([InlineKeyboardButton(title, callback_data=f"giveaway_group:{gid}")])
+                rows.append([InlineKeyboardButton("❌ Cancel", callback_data="giveaway_cancel")])
+                await self._reply(
+                    update,
+                    "🎯 Select the group for the giveaway:",
+                    reply_markup=InlineKeyboardMarkup(rows),
+                )
                 return
 
             # Autocheck paste
@@ -465,6 +584,7 @@ class AdminHandlers:
 
                 payout_status = result.get("status") or "processing"
                 tx_id = result.get("tx_id") or None
+                ext_id = result.get("payout_id") or None
 
                 # Record approval and external tx details
                 approver = getattr(config, "CREATOR_USERNAME", "creator") or str(getattr(config, "CREATOR_ID", 0))
@@ -473,6 +593,7 @@ class AdminHandlers:
                     payout_status,
                     approved_by=approver,
                     tx_id=tx_id,
+                    external_id=ext_id,
                 )
 
                 # Deduct admin balance upon approval
@@ -720,6 +841,44 @@ class AdminHandlers:
             logger.error(f"Error in set_fine_amount: {e}")
             await self._reply(update, "❌ Error setting fine amount.")
 
+    async def set_mute_fine_amount(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
+        """Handle /setmutefine command."""
+        try:
+            if not await admin_only(update, context):
+                return
+
+            if len(context.args) < 1:
+                await self._reply(
+                    update,
+                    "Usage: `/setmutefine <amount_usd>`\n\nExample: `/setmutefine 1.00`",
+                    parse_mode="Markdown",
+                )
+                return
+
+            try:
+                amount = float(context.args[0])
+            except Exception:
+                await self._reply(update, "❌ Invalid amount format.")
+                return
+
+            chat_id = update.effective_chat.id
+            key = f"mute_fine_amount:{chat_id}"
+            ok = await self.db_manager.set_config_value(key, f"{amount}")
+            if not ok:
+                await self._reply(update, "❌ Failed to set mute fine amount.")
+                return
+
+            await self._reply(
+                update,
+                f"✅ Mute fine amount set to **${amount:.2f}**",
+                parse_mode="Markdown",
+            )
+        except Exception as e:
+            logger.error(f"Error in set_mute_fine_amount: {e}")
+            await self._reply(update, "❌ Error setting mute fine amount.")
+
     async def handle_getid(
         self, update: Update, context: ContextTypes.DEFAULT_TYPE
     ) -> None:
@@ -801,6 +960,26 @@ class AdminHandlers:
         except Exception as e:
             logger.error(f"Error in approve_group_cmd: {e}")
             await self._reply(update, "❌ Error approving group.")
+
+    async def giveaway_cmd(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
+        try:
+            if not await admin_only(update, context):
+                return
+            context.user_data.pop("giveaway_winners", None)
+            context.user_data.pop("giveaway_amount", None)
+            context.user_data.pop("giveaway_duration", None)
+            context.user_data.pop("giveaway_chat_id", None)
+            context.user_data["awaiting_giveaway_winners"] = True
+            await self._reply(
+                update,
+                "🎁 <b>Giveaway Setup</b>\n\nEnter number of winners:",
+                parse_mode="HTML",
+            )
+        except Exception as e:
+            logger.error(f"Error in giveaway_cmd: {e}")
+            await self._reply(update, "❌ Error starting giveaway setup.")
 
     async def unapprove_topic_cmd(
         self, update: Update, context: ContextTypes.DEFAULT_TYPE
@@ -1458,13 +1637,14 @@ Use `/setupgateway` to configure Cryptomus or Heleket payment gateways.
                 "• /endsession — End session and start signout\n"
                 "• /signout — Start signout period manually\n"
                 "• /stopsignout — Stop signout period\n"
-                "• /summary /audit /getdroplist — Session tools\n"
+                "• /summary /audit /getdroplist /sessionhistory — Session tools\n"
                 "• /export /clearsession — Export or clear session data\n"
                 "• /warn /removewarn — Warning system\n"
                 "• /warndefaulters /bandefaulters /mutedefaulters — Defaulter management\n"
                 "• /ban /unban /mute /unmute /appeal — Ban/mute workflows\n"
-                "• /paymentsettings (/paymentsetting) /setupgateway /viewgateways /togglegateway /deletegateway — Payments config\n"
-                "• /pendingpayments /checkpayment — Payment operations\n"
+                "• /balance /requestpayout /checkpayout /approvepayout — Admin payments\n"
+                "• /payfine /payunmute /buydrop /checkpayment /pendingpayments — User payments\n"
+                "• /scam — Review last session scam attempts\n"
                 "\n"
                 "**Permissions Controls**\n"
                 "• /sr — Enable media-only mode\n"
@@ -1483,6 +1663,36 @@ Use `/setupgateway` to configure Cryptomus or Heleket payment gateways.
         except Exception as e:
             logger.error(f"Error in handle_admin_commands: {e}")
             await self._reply(update, "❌ Error loading admin commands.")
+
+    async def adminmanual_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        try:
+            if not await admin_only(update, context):
+                return
+            text = (
+                "📖 **Admin Manual**\n\n"
+                "Sessions:\n"
+                "• /startsession, /endsession, /signout, /stopsignout\n"
+                "• /summary, /audit, /getdroplist, /sessionhistory\n\n"
+                "Topics:\n"
+                "• /topics, /settopicmode <topic_id> <session|links:N>, /setsignout, /setlinkscount\n\n"
+                "Payments:\n"
+                "• Admin: /balance, /requestpayout, /checkpayout, /approvepayout\n"
+                "• Users: /payfine, /payunmute, /buydrop, /checkpayment, /pendingpayments\n\n"
+                "Moderation:\n"
+                "• /warn, /removewarn, /warndefaulters, /mutedefaulters, /bandefaulters\n"
+                "• /ban, /unban, /mute, /unmute, /appeal\n\n"
+                "Permissions:\n"
+                "• /sr (media-only), /er (restore)\n\n"
+                "XID & Anti-Scam:\n"
+                "• /viewpending, /approve <tg_id>, /unapprove <tg_id>\n"
+                "• /scam — show last session scam attempts (restricted owner/duplicate/etc.)\n\n"
+                "Reputation:\n"
+                "• /userpoint <tg_id>, /addpoints <tg_id> <delta>\n"
+            )
+            await self._reply(update, text, parse_mode="Markdown")
+        except Exception as e:
+            logger.error(f"Error in adminmanual_cmd: {e}")
+            await self._reply(update, "❌ Error loading admin manual.")
 
     async def stats_cmd(
         self, update: Update, context: ContextTypes.DEFAULT_TYPE
@@ -1509,6 +1719,33 @@ Use `/setupgateway` to configure Cryptomus or Heleket payment gateways.
         except Exception as e:
             logger.error(f"Error in stats_cmd: {e}")
             await self._reply(update, "❌ Error loading stats.")
+
+    async def scam_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        try:
+            if not await admin_only(update, context):
+                return
+            chat = update.effective_chat
+            if chat.type not in ["group", "supergroup"]:
+                await self._reply(update, "❌ This command must be used in a group.")
+                return
+            chat_id = chat.id
+            rows = await self.db_manager.get_scam_last(chat_id)
+            if not rows:
+                await self._reply(update, "No scam records for the last session.")
+                return
+            title = chat.title or str(chat_id)
+            lines = [f"🚨 Scam Attempts — Last Session ({title})"]
+            for r in rows[:200]:
+                d_un = r.get("dropper_username") or str(r.get("dropper_tg_id"))
+                o_un = r.get("owner_username") or str(r.get("owner_tg_id"))
+                xid = r.get("x_username") or "unknown"
+                reason = r.get("reason") or ""
+                lines.append(f"• @{d_un} used @{xid} linked to @{o_un} — {reason}")
+            text = "\n".join(lines)
+            await self._reply(update, text[:4000])
+        except Exception as e:
+            logger.error(f"Error in scam_cmd: {e}")
+            await self._reply(update, "❌ Error loading scam records.")
 
     async def userpoint_cmd(
         self, update: Update, context: ContextTypes.DEFAULT_TYPE

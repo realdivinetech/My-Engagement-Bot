@@ -23,9 +23,8 @@ cp .env.example .env
 BOT_TOKEN=your_telegram_bot_token
 ADMIN_IDS=123456789,987654321  # Comma-separated admin user IDs
 
-# Payment Gateways (Optional)
-CRYPTOMUS_API_KEY=your_key
-HELEKET_API_KEY=your_key
+# Webhook (optional for server deployments)
+WEBHOOK_PORT=8080
 ```
 
 ### 4. Run the Bot
@@ -68,8 +67,8 @@ python main.py
 - Requires signout in designated topic
 - Traditional engagement tracking
 
-### 2. Reaction Mode (20/30 Links)
-- Users must react to 20 or 30 posts before dropping
+### 2. Links Mode (links:N)
+- Admins set reaction requirement N (e.g., `links:20`)
 - Automatic reaction counting
 - No manual session management
 - Continuous engagement
@@ -84,11 +83,13 @@ python main.py
 ### Basic Admin Commands
 ```
 /admin                    # Admin control panel
-/admincommands           # List all admin commands
-/stats                   # Show bot stats (group scope)
-/setfine 5.00            # Set ban appeal fine
-/setdroppayment 6.00     # Set paid drop price
-/setmaxdrops 2           # Set max drops per session
+/admincommands            # List all admin commands
+/adminmanual              # Admin manual summary
+/stats                    # Show bot stats (group scope)
+/setfine 5.00             # Set ban appeal fine
+/setdroppayment 6.00      # Set paid drop price
+/setmaxdrops 2            # Set max drops per session
+/scam                     # Review last session scam attempts
 ```
 
 ### User Command Index
@@ -96,6 +97,7 @@ python main.py
 /commands                # List all user commands and rules
 /manual                  # User guide
 /rules                   # Group rules
+/support                 # Contact support (if configured)
 ```
 
 ### Session Management
@@ -142,9 +144,11 @@ python main.py
 
 ### Payment Commands
 ```
-/buydrop                # Buy drop permission
-/pendingpayments        # View pending payments (admin)
-/appeal                 # Appeal ban (if banned)
+/buydrop                 # Buy drop permission
+/payfine                 # Pay fine to unban
+/payunmute               # Pay to unmute
+/checkpayment            # Check payment status
+/pendingpayments         # View pending payments (admin)
 ```
 
 ## 🏗️ Architecture

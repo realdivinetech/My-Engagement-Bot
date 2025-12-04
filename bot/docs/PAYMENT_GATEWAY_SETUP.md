@@ -2,127 +2,46 @@
 
 ## Overview
 
-The Engagement Bot now supports **admin-configurable payment gateways**. Instead of hardcoding API credentials in environment variables, admins can configure payment gateways directly through bot commands. This makes the bot ready for multi-tenant deployment where different admins can use their own payment gateway accounts.
+Payments are centrally managed in this bot instance. API credentials are stored securely in the database and used by the payment service. Admins do not configure gateways via commands in this deployment; instead, use the payment operations commands for payouts and user payment monitoring.
 
 ## Supported Payment Gateways
 
 1. **Cryptomus** - Cryptocurrency payment processor
 2. **Heleket** - Multi-currency payment gateway
 
-## Why This Change?
+## Deployment Notes
 
-### Before (Old System)
-- Payment API keys were stored in `.env` file
-- All admins shared the same payment gateway account
-- Difficult to manage multiple bot instances
-- Required server access to change credentials
+### Legacy Approach
+- Payment API keys in `.env`
+- Shared gateway account per bot instance
 
-### After (New System)
-- Each admin can configure their own payment gateway
-- Credentials stored securely in database
-- Easy to switch between test and live modes
-- No server access needed - manage everything through bot commands
-- Ready for multi-tenant SaaS deployment
+### Current Approach
+- Credentials stored in the database
+- Centralized management by platform owner
+- Multi-tenant ready
 
-## Admin Commands
+## Admin Payment Operations
 
-### Setup a Payment Gateway
-
+### Commands
 ```
-/setupgateway
+/balance           # View admin balance
+/requestpayout     # Request payout
+/checkpayout <id>  # Check payout status
+/approvepayout <id> # Approve payout (owner)
 ```
 
-This starts an interactive setup process:
-
-1. **Select Gateway**: Choose between Cryptomus or Heleket
-2. **Enter API Credentials**: Provide your API key and merchant/shop ID
-3. **Select Mode**: Choose Test Mode (for testing) or Live Mode (real transactions)
-4. **Confirmation**: Gateway is configured and enabled
-
-### View Configured Gateways
-
+### User Payment Commands
 ```
-/viewgateways
+/payfine           # Pay fine to unban
+/payunmute         # Pay to unmute
+/buydrop           # Purchase drop permission
+/checkpayment      # Check payment status
+/pendingpayments   # View pending payments
 ```
 
-Shows all configured payment gateways with their status:
-- Gateway name
-- Enabled/Disabled status
-- Test/Live mode
-- Masked credentials
-- Last update date
+## Gateway Configuration (Optional)
 
-### Enable/Disable a Gateway
-
-```
-/togglegateway <gateway_name>
-```
-
-Examples:
-```
-/togglegateway cryptomus
-/togglegateway heleket
-```
-
-Toggles the gateway between enabled and disabled state.
-
-### Delete Gateway Configuration
-
-```
-/deletegateway <gateway_name>
-```
-
-Examples:
-```
-/deletegateway cryptomus
-/deletegateway helket
-```
-
-⚠️ **Warning**: This permanently removes the gateway configuration. You'll need to run `/setupgateway` again to reconfigure it.
-
-## Setup Instructions
-
-### Setting Up Cryptomus
-
-1. **Get API Credentials**:
-   - Log in to your [Cryptomus Dashboard](https://cryptomus.com)
-   - Navigate to API Settings
-   - Copy your API Key and Merchant ID
-
-2. **Configure in Bot**:
-   ```
-   /setupgateway
-   ```
-   - Select "💎 Cryptomus"
-   - Enter your API Key
-   - Enter your Merchant ID
-   - Select Test Mode (recommended for first setup)
-
-3. **Test the Integration**:
-   - Try creating a test payment
-   - Verify payment flow works correctly
-   - Switch to Live Mode when ready: `/togglegateway cryptomus`
-
-### Setting Up Helket
-
-1. **Get API Credentials**:
-   - Log in to your [Helket Dashboard](https://helket.com)
-   - Navigate to API Settings
-   - Copy your API Key and Shop ID
-
-2. **Configure in Bot**:
-   ```
-   /setupgateway
-   ```
-   - Select "💳 Helket"
-   - Enter your API Key
-   - Enter your Shop ID
-   - Select Test Mode (recommended for first setup)
-
-3. **Test the Integration**:
-   - Try creating a test payment
-   - Verify payment flow works correctly
-   - Switch to Live Mode when ready: `/togglegateway helket`
+In deployments where admin gateway configuration is enabled, credentials are managed via the PaymentConfigManager and related command handlers. If your instance requires gateway setup, contact the platform owner or enable the configuration module.
 
 ## Test Mode vs Live Mode
 

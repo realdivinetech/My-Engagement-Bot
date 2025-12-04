@@ -54,6 +54,10 @@ class SessionService:
         """
         sid = session_id.id if hasattr(session_id, "id") else session_id
         await self.db.end_session(sid)
+        try:
+            await self.db.rollover_scam_to_last(int(sid))
+        except Exception:
+            pass
         logger.info(f"Ended session {sid} in chat {chat_id}")
 
     async def get_active_session(
@@ -97,27 +101,30 @@ class SessionService:
         self, chat_id: int, topic_id: Optional[int] = None
     ) -> Tuple[Optional[SessionModel], Optional[str]]:
         try:
-            s = await self.get_active_session(chat_id, topic_id)
-            if s:
-                return s, "current session"
             try:
                 if hasattr(self.db, "get_signout_active_session_obj"):
-                    s2 = await self.db.get_signout_active_session_obj(chat_id)
+                    s_signout = await self.db.get_signout_active_session_obj(chat_id)
                 else:
-                    s2 = await self.db.get_signout_active_session(chat_id)
+                    s_signout = await self.db.get_signout_active_session(chat_id)
             except Exception:
-                s2 = None
-            if s2:
-                return s2, "signout period"
+                s_signout = None
+            if s_signout:
+                return s_signout, "signout period"
+
             try:
                 if hasattr(self.db, "get_last_concluded_session_obj"):
-                    s3 = await self.db.get_last_concluded_session_obj(chat_id)
+                    s_last = await self.db.get_last_concluded_session_obj(chat_id)
                 else:
-                    s3 = await self.db.get_last_concluded_session(chat_id)
+                    s_last = await self.db.get_last_concluded_session(chat_id)
             except Exception:
-                s3 = None
-            if s3:
-                return s3, "last concluded session"
+                s_last = None
+            if s_last:
+                return s_last, "last concluded session"
+
+            s_active = await self.get_active_session(chat_id, topic_id)
+            if s_active:
+                return s_active, "current session"
+
             return None, None
         except Exception:
             return None, None

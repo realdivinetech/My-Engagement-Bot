@@ -44,8 +44,8 @@ The bot supports different operational modes:
 - Signout required in designated topic
 - Traditional engagement tracking
 
-#### Reaction Mode (20/30 Links)
-- Users must react to 20 or 30 posts before dropping
+#### Links Mode (links:N)
+- Admins set reaction requirement N (e.g., `links:20`)
 - Automatic reaction counting
 - No manual session management
 - Continuous engagement
@@ -59,11 +59,11 @@ The bot supports different operational modes:
 ### Switching Modes
 Use the admin panel buttons or commands:
 ```
-/settopicmode <topic_id> session    # Set topic to session mode
-/settopicmode <topic_id> links      # Set topic to links mode
-/setlinkscount <topic_id> <count>   # Set reaction requirement (5-100)
-/setsignout <topic_id>              # Set signout topic
-/removetopicmode <topic_id>         # Remove topic configuration
+/settopicmode <topic_id> session     # Set topic to session mode
+/settopicmode <topic_id> links:<N>   # Set topic to links mode (N reactions)
+/setlinkscount <topic_id> <count>    # Set reaction requirement (5-100)
+/setsignout <topic_id>               # Set signout topic
+/removetopicmode <topic_id>          # Remove topic configuration
 ```
 
 ## Topic Management
@@ -129,36 +129,23 @@ Topics are separate discussion threads within your group. Each topic can have it
 - Follow up with defaulters
 - Review session performance
 
-## Payment Configuration
+## Payments
 
-### Gateway Setup
-
-#### Cryptomus Configuration
-1. Create Cryptomus merchant account
-2. Get API key and merchant ID
-3. Configure webhook URL: `https://yourbot.com/webhook/cryptomus`
-4. Set environment variables:
-   ```
-   CRYPTOMUS_API_KEY=your_api_key
-   CRYPTOMUS_MERCHANT_ID=your_merchant_id
-   ```
-
-#### Helket Configuration
-1. Create Helket shop account
-2. Get API key and shop ID
-3. Configure webhook URL: `https://yourbot.com/webhook/helket`
-4. Set environment variables:
-   ```
-   HELKET_API_KEY=your_api_key
-   HELKET_SHOP_ID=your_shop_id
-   ```
-
-### Payment Settings
+### Admin Payment Operations
 ```
-/paymentsettings         # Access payment configuration
-/setfine 5.00           # Set ban appeal fine
-/setdroppayment 6.00    # Set paid drop price
-/pendingpayments        # View pending payments
+/balance                 # View admin balance
+/requestpayout           # Request payout
+/checkpayout <id>        # Check payout status
+/approvepayout <id>      # Approve payout (owner)
+```
+
+### User Payment Commands
+```
+/payfine                 # Pay fine to unban
+/payunmute               # Pay to unmute
+/buydrop                 # Purchase drop permission
+/checkpayment            # Check payment status
+/pendingpayments         # View pending payments
 ```
 
 ### Payment Monitoring
@@ -173,6 +160,8 @@ Topics are separate discussion threads within your group. Each topic can have it
 ```
 /ban @username reason [days]      # Ban user (temp or permanent)
 /unban @username                  # Unban user
+/mute @username [days]            # Temporarily restrict user
+/unmute @username                 # Remove mute
 ```
 
 ### Ban Types
@@ -203,17 +192,17 @@ Topics are separate discussion threads within your group. Each topic can have it
 - Monitor appeal success rates
 - Review ban patterns for policy improvements
 
-## User Management
+## Reputation & Users
 
-### User Commands
+### Admin Reputation Tools
 ```
-/userinfo @username      # View user information
-/userstats @username     # View user statistics
-/resetuser @username     # Reset user reputation
-/warnuser @username      # Issue warning to user
+/userpoint <tg_id>       # View a user’s points
+/addpoints <tg_id> <Δ>   # Adjust a user’s points
+/warn <@username>        # Add warning (auto-ban at 3)
+/removewarn <@username>  # Remove a warning
 ```
 
-### Reputation System
+### Reputation Guidelines
 Users earn/lose points for:
 - **+10 points**: Accepted drop
 - **+5 points**: Quality engagement
@@ -228,14 +217,16 @@ Users earn/lose points for:
 - Review reputation trends
 - Identify top contributors
 
-## Monitoring & Analytics
+## Monitoring & Tools
 
-### Analytics Commands
+### Commands
 ```
 /stats                   # Group statistics
-/leaderboard            # Top users
-/analytics              # Detailed analytics
-/export                 # Export data
+/leaderboard             # Top users
+/export                  # Export session data
+/scam                    # Review last session scam attempts
+/admincommands           # List admin-only commands
+/adminmanual             # Concise admin manual
 ```
 
 ### Key Metrics
@@ -325,9 +316,4 @@ This guide covers the essential aspects of bot administration. For specific tech
 /warndefaulters                   # Warn all defaulters
 /mutedefaulters [days]            # Temporarily restrict defaulters
 /bandefaulters [days]             # Ban/kick defaulters (optional temp)
-```
-### Meta Commands
-```
-/admincommands                    # List all admin-only commands
-/stats                            # Show bot stats for the current group
 ```

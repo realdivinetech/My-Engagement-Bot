@@ -24,7 +24,7 @@ from math import ceil
 from ..utils.validators import validate_twitter_link, extract_twitter_handle
 from ..utils.formatters import format_drop_message
 from ..utils.admin_check import is_admin
-from ..utils.messaging import safe_send_dm
+from ..utils.messaging import safe_send_dm, safe_send_group_message_with_delete
 
 logger = logging.getLogger(__name__)
 
@@ -799,36 +799,103 @@ class MessageHandlers:
             user_data = await self.db_manager.get_user_data(chat_id, user_id)
             user_handle = user_data.get("twitter_handle") if user_data else None
 
-            # Anti-scam: if the link's XID is mapped to a different TG account, reject and DM
+            # Anti-scam: if the link's XID is mapped to a different TG account, reject or ban
             if twitter_handle:
                 try:
                     mapped_tg_id = await self.db_manager.get_tg_by_xid(twitter_handle)
                 except Exception:
                     mapped_tg_id = None
                 if mapped_tg_id and int(mapped_tg_id) != int(user_id):
+                    restricted_owner = False
                     try:
-                        await message.delete()
+                        cm = await context.bot.get_chat_member(chat_id, int(mapped_tg_id))
+                        try:
+                            status = getattr(cm, "status", None)
+                        except Exception:
+                            status = None
+                        if status in {"kicked", "restricted"}:
+                            restricted_owner = True
+                        else:
+                            try:
+                                perms = getattr(cm, "permissions", None)
+                                if perms and hasattr(perms, "can_send_messages") and perms.can_send_messages is False:
+                                    restricted_owner = True
+                            except Exception:
+                                pass
                     except Exception:
-                        pass
-                    try:
-                        await safe_send_dm(
-                            context.bot,
-                            user_id,
-                            f"❌ Your drop was removed because X ID @{twitter_handle} is mapped to another account.\nPlease submit an XID change request with /xid @your_handle.",
-                            group_id=chat_id,
-                            mention_username=(
-                                f"@{message.from_user.username}"
-                                if message.from_user.username
-                                else None
-                            ),
-                        )
-                    except Exception:
-                        pass
-                    try:
-                        await self.db_manager.add_reputation_points(user_id, -5)
-                    except Exception:
-                        pass
-                    return
+                        restricted_owner = False
+                    if restricted_owner:
+                        try:
+                            await context.bot.ban_chat_member(chat_id, int(user_id))
+                        except Exception:
+                            pass
+                        try:
+                            owner_rec = await self.db_manager.get_user_by_id(int(mapped_tg_id))
+                            owner_username = (owner_rec or {}).get("tg_username")
+                            await self.db_manager.record_scam_current(
+                                chat_id,
+                                session_id,
+                                int(user_id),
+                                tg_username or "",
+                                int(mapped_tg_id),
+                                owner_username or "",
+                                f"@{twitter_handle}" if twitter_handle else None,
+                                "owner_restricted",
+                            )
+                        except Exception:
+                            pass
+                        try:
+                            await safe_send_group_message_with_delete(
+                                context,
+                                int(user_id),
+                                f"🚫 Your link for '@{twitter_handle}' was deleted because it is linked to a restricted account in this group. You have been banned. Appeal with an admin.",
+                                chat_id,
+                                getattr(message, "message_id", None),
+                            )
+                        except Exception:
+                            pass
+                        try:
+                            await message.delete()
+                        except Exception:
+                            pass
+                        try:
+                            await self.db_manager.add_reputation_points(user_id, -50)
+                        except Exception:
+                            pass
+                        return
+                    else:
+                        try:
+                            await message.delete()
+                        except Exception:
+                            pass
+                        try:
+                            await self.db_manager.record_deleted_link_current(
+                                chat_id,
+                                session_id,
+                                int(user_id),
+                                tg_username or "",
+                                f"@{twitter_handle}" if twitter_handle else None,
+                                link,
+                                "ownership_conflict",
+                                getattr(message, "message_id", None),
+                            )
+                        except Exception:
+                            pass
+                        try:
+                            await safe_send_group_message_with_delete(
+                                context,
+                                int(user_id),
+                                f"❌ The link for '@{twitter_handle}' is already associated with another Telegram account.",
+                                chat_id,
+                                getattr(message, "message_id", None),
+                            )
+                        except Exception:
+                            pass
+                        try:
+                            await self.db_manager.add_reputation_points(user_id, -5)
+                        except Exception:
+                            pass
+                        return
                 # If user already has a registered XID and it mismatches link's handle, reject
                 try:
                     registered_xid = await self.db_manager.get_user_registered_xid(

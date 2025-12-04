@@ -1142,6 +1142,39 @@ class DatabaseManager:
         except Exception as e:
             logger.error(f"Error deleting signouts by session: {e}")
 
+    async def delete_reactions_by_chat(self, chat_id: int) -> None:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute(
+                    "DELETE FROM reactions WHERE drop_id IN (SELECT id FROM drops WHERE chat_id = ?)",
+                    (chat_id,),
+                )
+                await db.commit()
+        except Exception as e:
+            logger.error(f"Error deleting reactions by chat: {e}")
+
+    async def delete_drops_by_chat(self, chat_id: int) -> None:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute(
+                    "DELETE FROM drops WHERE chat_id = ?",
+                    (chat_id,),
+                )
+                await db.commit()
+        except Exception as e:
+            logger.error(f"Error deleting drops by chat: {e}")
+
+    async def delete_signouts_by_chat(self, chat_id: int) -> None:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute(
+                    "DELETE FROM done WHERE chat_id = ?",
+                    (chat_id,),
+                )
+                await db.commit()
+        except Exception as e:
+            logger.error(f"Error deleting signouts by chat: {e}")
+
     # Session lookup helpers
     async def get_active_session(
         self, chat_id: int, topic_id: int = None
@@ -1299,6 +1332,66 @@ class DatabaseManager:
 
     # duplicate removed: get_payment_by_identifier defined earlier
 
+    async def get_user_balance(self, user_id: int) -> float:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS user_balances (
+                        user_id INTEGER PRIMARY KEY,
+                        balance REAL DEFAULT 0,
+                        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """
+                )
+                async with db.execute(
+                    "SELECT balance FROM user_balances WHERE user_id = ?",
+                    (user_id,),
+                ) as cursor:
+                    row = await cursor.fetchone()
+                    return float(row[0]) if row and row[0] is not None else 0.0
+        except Exception as e:
+            logger.error(f"Error getting user balance: {e}")
+            return 0.0
+
+    async def update_user_balance(self, user_id: int, delta: float, reason: str = "", metadata: str = "") -> bool:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS user_balances (
+                        user_id INTEGER PRIMARY KEY,
+                        balance REAL DEFAULT 0,
+                        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """
+                )
+                await db.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS user_balance_ledger (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        user_id INTEGER NOT NULL,
+                        delta REAL NOT NULL,
+                        reason TEXT,
+                        metadata TEXT,
+                        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """
+                )
+                await db.execute(
+                    "INSERT INTO user_balances (user_id, balance) VALUES (?, COALESCE((SELECT balance FROM user_balances WHERE user_id = ?), 0) + ?) ON CONFLICT(user_id) DO UPDATE SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP",
+                    (user_id, user_id, delta, delta),
+                )
+                await db.execute(
+                    "INSERT INTO user_balance_ledger (user_id, delta, reason, metadata) VALUES (?, ?, ?, ?)",
+                    (user_id, delta, reason, metadata),
+                )
+                await db.commit()
+                return True
+        except Exception as e:
+            logger.error(f"Error updating user balance: {e}")
+            return False
+
     # Admin balances and payouts
     async def get_admin_balance(self, admin_id: int) -> float:
         try:
@@ -1388,6 +1481,10 @@ class DatabaseManager:
                     await db.execute("ALTER TABLE payouts ADD COLUMN network TEXT")
                 except Exception:
                     pass
+                try:
+                    await db.execute("ALTER TABLE payouts ADD COLUMN external_id TEXT")
+                except Exception:
+                    pass
                 cursor = await db.execute(
                     "INSERT INTO payouts (admin_id, amount, currency, wallet_address, network) VALUES (?, ?, ?, ?, ?)",
                     (admin_id, amount, currency, wallet_address, network),
@@ -1400,13 +1497,13 @@ class DatabaseManager:
             raise
 
     async def update_payout_status(
-        self, payout_id: int, status: str, approved_by: Optional[str] = None, tx_id: Optional[str] = None
+        self, payout_id: int, status: str, approved_by: Optional[str] = None, tx_id: Optional[str] = None, external_id: Optional[str] = None
     ) -> bool:
         try:
             async with aiosqlite.connect(self.db_path) as db:
                 await db.execute(
-                    "UPDATE payouts SET status = ?, approved_by = COALESCE(?, approved_by), tx_id = COALESCE(?, tx_id) WHERE id = ?",
-                    (status, approved_by, tx_id, payout_id),
+                    "UPDATE payouts SET status = ?, approved_by = COALESCE(?, approved_by), tx_id = COALESCE(?, tx_id), external_id = COALESCE(?, external_id) WHERE id = ?",
+                    (status, approved_by, tx_id, external_id, payout_id),
                 )
                 await db.commit()
                 return True
@@ -1466,6 +1563,118 @@ class DatabaseManager:
     async def get_support_username(self) -> Optional[str]:
         return await self.get_config_value("support_username")
 
+    async def create_giveaway(self, chat_id: int, created_by: int, winners_count: int, amount_per_user: float, duration_minutes: int) -> Optional[int]:
+        try:
+            from datetime import datetime, timedelta, timezone
+            ends_at = (datetime.now(timezone.utc) + timedelta(minutes=duration_minutes)).isoformat()
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS giveaways (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        chat_id INTEGER NOT NULL,
+                        created_by INTEGER NOT NULL,
+                        winners_count INTEGER NOT NULL,
+                        amount_per_user REAL NOT NULL,
+                        duration_minutes INTEGER NOT NULL,
+                        status TEXT DEFAULT 'active',
+                        message_id INTEGER,
+                        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                        ends_at TEXT
+                    )
+                    """
+                )
+                cur = await db.execute(
+                    "INSERT INTO giveaways (chat_id, created_by, winners_count, amount_per_user, duration_minutes, status, ends_at) VALUES (?, ?, ?, ?, ?, 'active', ?)",
+                    (chat_id, created_by, winners_count, amount_per_user, duration_minutes, ends_at),
+                )
+                await db.commit()
+                return cur.lastrowid
+        except Exception as e:
+            logger.error(f"Error creating giveaway: {e}")
+            return None
+
+    async def set_giveaway_message_id(self, giveaway_id: int, message_id: int) -> bool:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute(
+                    "UPDATE giveaways SET message_id = ? WHERE id = ?",
+                    (message_id, giveaway_id),
+                )
+                await db.commit()
+                return True
+        except Exception as e:
+            logger.error(f"Error setting giveaway message id: {e}")
+            return False
+
+    async def add_giveaway_participant(self, giveaway_id: int, user_id: int) -> bool:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS giveaway_participants (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        giveaway_id INTEGER NOT NULL,
+                        user_id INTEGER NOT NULL,
+                        joined_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                        UNIQUE(giveaway_id, user_id)
+                    )
+                    """
+                )
+                try:
+                    await db.execute(
+                        "INSERT INTO giveaway_participants (giveaway_id, user_id) VALUES (?, ?)",
+                        (giveaway_id, user_id),
+                    )
+                    await db.commit()
+                    return True
+                except Exception:
+                    return False
+        except Exception as e:
+            logger.error(f"Error adding giveaway participant: {e}")
+            return False
+
+    async def get_giveaway(self, giveaway_id: int) -> Optional[Dict[str, Any]]:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                db.row_factory = aiosqlite.Row
+                async with db.execute(
+                    "SELECT * FROM giveaways WHERE id = ?",
+                    (giveaway_id,),
+                ) as cursor:
+                    row = await cursor.fetchone()
+                    return dict(row) if row else None
+        except Exception as e:
+            logger.error(f"Error getting giveaway: {e}")
+            return None
+
+    async def list_giveaway_participants(self, giveaway_id: int) -> list:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                db.row_factory = aiosqlite.Row
+                async with db.execute(
+                    "SELECT user_id FROM giveaway_participants WHERE giveaway_id = ?",
+                    (giveaway_id,),
+                ) as cursor:
+                    rows = await cursor.fetchall()
+                    return [int(r[0]) for r in rows]
+        except Exception as e:
+            logger.error(f"Error listing giveaway participants: {e}")
+            return []
+
+    async def complete_giveaway(self, giveaway_id: int) -> bool:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute(
+                    "UPDATE giveaways SET status = 'completed' WHERE id = ?",
+                    (giveaway_id,),
+                )
+                await db.commit()
+                return True
+        except Exception as e:
+            logger.error(f"Error completing giveaway: {e}")
+            return False
+
     async def get_user_registered_xid(self, user_id: int) -> Optional[str]:
         """Return registered X username for a user, or None."""
         try:
@@ -1478,6 +1687,204 @@ class DatabaseManager:
         except Exception as e:
             logger.error(f"Error getting registered XID for {user_id}: {e}")
             return None
+
+    async def record_scam_current(
+        self,
+        chat_id: int,
+        session_id: Optional[int],
+        dropper_tg_id: int,
+        dropper_username: str,
+        owner_tg_id: int,
+        owner_username: Optional[str],
+        x_username: Optional[str],
+        reason: str,
+    ) -> None:
+        try:
+            if not session_id:
+                return
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS scam_current (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        chat_id INTEGER,
+                        session_id INTEGER,
+                        dropper_tg_id INTEGER,
+                        dropper_username TEXT,
+                        owner_tg_id INTEGER,
+                        owner_username TEXT,
+                        x_username TEXT,
+                        reason TEXT,
+                        timestamp TEXT
+                    )
+                    """
+                )
+                await db.execute(
+                    """
+                    INSERT INTO scam_current (chat_id, session_id, dropper_tg_id, dropper_username, owner_tg_id, owner_username, x_username, reason, timestamp)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                    """,
+                    (
+                        chat_id,
+                        session_id,
+                        dropper_tg_id,
+                        dropper_username or "",
+                        owner_tg_id,
+                        owner_username or "",
+                        x_username or "",
+                        reason,
+                    ),
+                )
+                await db.commit()
+        except Exception as e:
+            logger.error(f"Error recording scam_current: {e}")
+
+    async def record_deleted_link_current(
+        self,
+        chat_id: int,
+        session_id: Optional[int],
+        dropper_tg_id: int,
+        dropper_username: str,
+        x_username: Optional[str],
+        link: str,
+        reason: str,
+        message_id: Optional[int] = None,
+    ) -> None:
+        try:
+            if not session_id:
+                return
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS deleted_links_current (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        chat_id INTEGER,
+                        session_id INTEGER,
+                        dropper_tg_id INTEGER,
+                        dropper_username TEXT,
+                        x_username TEXT,
+                        link TEXT,
+                        reason TEXT,
+                        message_id INTEGER,
+                        timestamp TEXT
+                    )
+                    """
+                )
+                await db.execute(
+                    """
+                    INSERT INTO deleted_links_current (chat_id, session_id, dropper_tg_id, dropper_username, x_username, link, reason, message_id, timestamp)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                    """,
+                    (
+                        chat_id,
+                        session_id,
+                        dropper_tg_id,
+                        dropper_username or "",
+                        (x_username or ""),
+                        link,
+                        reason,
+                        message_id,
+                    ),
+                )
+                await db.commit()
+        except Exception as e:
+            logger.error(f"Error recording deleted_link_current: {e}")
+
+    async def rollover_scam_to_last(self, session_id: int) -> int:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS scam_last (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        chat_id INTEGER,
+                        session_id INTEGER,
+                        dropper_tg_id INTEGER,
+                        dropper_username TEXT,
+                        owner_tg_id INTEGER,
+                        owner_username TEXT,
+                        x_username TEXT,
+                        reason TEXT,
+                        timestamp TEXT
+                    )
+                    """
+                )
+                db.row_factory = aiosqlite.Row
+                async with db.execute(
+                    "SELECT DISTINCT chat_id FROM scam_current WHERE session_id = ?",
+                    (session_id,),
+                ) as cursor:
+                    chat_rows = await cursor.fetchall()
+                chat_ids = [r[0] for r in chat_rows] if chat_rows else []
+                for cid in chat_ids:
+                    await db.execute(
+                        "DELETE FROM scam_last WHERE chat_id = ?",
+                        (cid,),
+                    )
+                async with db.execute(
+                    "SELECT chat_id, session_id, dropper_tg_id, dropper_username, owner_tg_id, owner_username, x_username, reason, timestamp FROM scam_current WHERE session_id = ?",
+                    (session_id,),
+                ) as cursor:
+                    rows = await cursor.fetchall()
+                inserted = 0
+                for row in rows:
+                    await db.execute(
+                        """
+                        INSERT INTO scam_last (chat_id, session_id, dropper_tg_id, dropper_username, owner_tg_id, owner_username, x_username, reason, timestamp)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            row[0],
+                            row[1],
+                            row[2],
+                            row[3],
+                            row[4],
+                            row[5],
+                            row[6],
+                            row[7],
+                            row[8],
+                        ),
+                    )
+                    inserted += 1
+                await db.execute(
+                    "DELETE FROM scam_current WHERE session_id = ?",
+                    (session_id,),
+                )
+                await db.commit()
+                return inserted
+        except Exception as e:
+            logger.error(f"Error rolling over scam records for session {session_id}: {e}")
+            return 0
+
+    async def get_scam_last(self, chat_id: int) -> list:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                db.row_factory = aiosqlite.Row
+                await db.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS scam_last (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        chat_id INTEGER,
+                        session_id INTEGER,
+                        dropper_tg_id INTEGER,
+                        dropper_username TEXT,
+                        owner_tg_id INTEGER,
+                        owner_username TEXT,
+                        x_username TEXT,
+                        reason TEXT,
+                        timestamp TEXT
+                    )
+                    """
+                )
+                async with db.execute(
+                    "SELECT dropper_tg_id, dropper_username, owner_tg_id, owner_username, x_username, reason FROM scam_last WHERE chat_id = ? ORDER BY id DESC",
+                    (chat_id,),
+                ) as cursor:
+                    rows = await cursor.fetchall()
+                    return [dict(row) for row in rows]
+        except Exception as e:
+            logger.error(f"Error getting scam_last for chat {chat_id}: {e}")
+            return []
 
     async def has_duplicate_drop(
         self, session_id: int, chat_id: int, status_id: str

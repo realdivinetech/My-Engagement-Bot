@@ -152,9 +152,27 @@ class SessionHandlers:
     async def get_defaulters(
         self, update: Update, context: ContextTypes.DEFAULT_TYPE
     ) -> None:
-        """Handle /defaulters command - placeholder implementation."""
+        """Handle /defaulters command - show defaulters for relevant session."""
         try:
-            await self._reply(update, "⚠️ Defaulters report is not available right now.")
+            chat = update.effective_chat
+            msg = update.effective_message
+            thread_id = getattr(msg, "message_thread_id", None) if msg else None
+            session, label = await self.session_service.get_relevant_session(chat.id, thread_id)
+            if not session:
+                await self._reply(update, "⚠️ No session context found.")
+                return
+            sid = session.id if hasattr(session, "id") else (session.get("id") if isinstance(session, dict) else session)
+            defaulters = await self.session_service.get_session_defaulters(chat.id, sid)
+            if not defaulters:
+                await self._reply(update, f"✅ No defaulters for {label or 'session'}.")
+                return
+            lines = [f"❌ Defaulters ({label or 'session'}):", ""]
+            for d in defaulters[:50]:
+                uname = d.get("username") or str(d.get("user_id"))
+                lines.append(f"• @{uname}")
+            from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+            keyboard = [[InlineKeyboardButton("🚫 Ban Defaulters", callback_data="session_bandefaulters")], [InlineKeyboardButton("⬅️ Back", callback_data="admin_sessions")]]
+            await self._reply(update, "\n".join(lines), reply_markup=InlineKeyboardMarkup(keyboard))
         except Exception as e:
             logger.error(f"Error in get_defaulters: {e}")
             await self._reply(update, "❌ Error retrieving defaulters.")
