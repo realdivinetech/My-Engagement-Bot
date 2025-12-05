@@ -642,8 +642,9 @@ class AdminHandlers:
 
             chat_id = update.effective_chat.id
 
-            # Get all topics for this group
             topics = await self.db_manager.get_group_topics(chat_id)
+            group_info = await self.db_manager.get_group(chat_id)
+            signout_topic_id = (group_info or {}).get("signout_topic_id")
 
             if not topics:
                 await self._reply(
@@ -678,7 +679,9 @@ class AdminHandlers:
 
                 status_emoji = "✅" if approved else "⏳"
                 mode_text = mode
-                if links_count:
+                if signout_topic_id and topic_id == signout_topic_id:
+                    mode_text = "Signout Topic"
+                elif links_count:
                     mode_text = f"Links Mode ({links_count} reactions required)"
                 elif mode == "session":
                     mode_text = "Session Mode"

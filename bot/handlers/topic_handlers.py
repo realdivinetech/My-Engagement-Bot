@@ -41,7 +41,11 @@ class TopicHandlers:
             if not await admin_only(update, context):
                 return
 
-            chat_id = update.effective_chat.id
+            chat = update.effective_chat
+            if getattr(chat, "type", None) not in ["group", "supergroup"]:
+                await self._reply(update, "❌ This command must be used in a group.")
+                return
+            chat_id = chat.id
 
             # Get all topics for this group
             topics = await self.db_manager.get_group_topics(chat_id)

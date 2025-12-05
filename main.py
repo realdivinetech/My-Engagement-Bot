@@ -129,7 +129,7 @@ class EngagementBot:
             self.application.add_handler(CommandHandler("admincommands", self.handlers['admin'].handle_admin_commands, filters=_filters.ChatType.PRIVATE))
             self.application.add_handler(CommandHandler("adminmanual", self.handlers['admin'].adminmanual_cmd, filters=_filters.ChatType.PRIVATE))
             self.application.add_handler(CommandHandler("approvegroup", self.handlers['admin'].approve_group_cmd))
-            self.application.add_handler(CommandHandler("topics", self.handlers['admin'].handle_topics_command))
+            self.application.add_handler(CommandHandler("topics", self.handlers['admin'].handle_topics_command, filters=_filters.ChatType.GROUPS))
             self.application.add_handler(CommandHandler("settopicmode", self.handlers['admin'].set_topic_mode))
             # Admin summary/export/droplist commands (monolith compatibility)
             self.application.add_handler(CommandHandler("summary", self.handlers['admin'].handle_summary))
