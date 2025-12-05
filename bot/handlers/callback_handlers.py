@@ -335,7 +335,9 @@ class CallbackHandlers:
 
             elif callback_data == "admin_topics":
                 topics = await self.db_manager.get_group_topics(chat_id)
-                topics_text = await format_topic_list(topics)
+                group_info = await self.db_manager.get_group(chat_id)
+                signout_tid = (group_info or {}).get("signout_topic_id")
+                topics_text = await format_topic_list(topics, signout_tid)
 
                 keyboard = [
                     [

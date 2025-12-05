@@ -4,7 +4,7 @@ Formatting utilities for the engagement bot.
 
 import logging
 import re
-from typing import Dict, Any, List, Union
+from typing import Dict, Any, List, Union, Optional
 from ..database.models import Session as SessionModel
 from ..database.db_manager import DatabaseManager
 
@@ -44,7 +44,7 @@ async def format_admin_stats(db_manager: DatabaseManager, chat_id: int) -> str:
         return "📊 **Statistics unavailable**"
 
 
-async def format_topic_list(topics: List[Dict[str, Any]]) -> str:
+async def format_topic_list(topics: List[Dict[str, Any]], signout_topic_id: Optional[int] = None) -> str:
     """
     Format topics list for display.
 
@@ -67,8 +67,19 @@ async def format_topic_list(topics: List[Dict[str, Any]]) -> str:
             approved = topic.get("approved", False)
 
             status_emoji = "✅" if approved else "⏳"
+            mode_text = mode
+            if signout_topic_id and topic_id == signout_topic_id:
+                mode_text = "signout"
+
+            if isinstance(mode_text, str) and mode_text.startswith("links:"):
+                try:
+                    cnt = int(str(mode_text).split(":")[1])
+                    mode_text = f"links:{cnt}"
+                except Exception:
+                    mode_text = "links"
+
             topics_text += f"{status_emoji} **{topic_name}** (ID: {topic_id})\n"
-            topics_text += f"   Mode: {mode}\n"
+            topics_text += f"   Mode: {mode_text}\n"
             topics_text += f"   Status: {'Approved' if approved else 'Pending'}\n\n"
 
         return topics_text

@@ -1164,13 +1164,13 @@ class MessageHandlers:
             chat_id = message.chat_id
             user_id = message.from_user.id
 
-            # Check if user has active session (may be SessionModel, dict, or int)
-            active_session = await self.session_service.get_active_session(
-                chat_id, topic_id
+            # Signout applies only during signout-active period after session ends
+            active_session = await self.db_manager.get_signout_active_session_obj(
+                chat_id
             )
             if not active_session:
                 await message.reply_text(
-                    "❌ No active session to sign out from.", quote=True
+                    "❌ No signout period is active.", quote=True
                 )
                 return
 
