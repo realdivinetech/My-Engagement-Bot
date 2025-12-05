@@ -251,29 +251,81 @@ class EngagementBot:
                         fee = getattr(__import__('config'), 'SUBSCRIPTION_FEE_USD', 10.0)
                         admin_ids = getattr(__import__('config'), 'ADMIN_IDS', [])
                         for aid in admin_ids:
-                            key = f"sub_last_{aid}"
-                            last = await self.db_manager.get_config_value(key)
-                            due = True
-                            if last:
+                            now = datetime.now(timezone.utc)
+                            last_key = f"sub_last_{aid}"
+                            last_val = await self.db_manager.get_config_value(last_key)
+                            notify_key = f"sub_notify_last_{aid}"
+                            notify_val = await self.db_manager.get_config_value(notify_key)
+                            def same_day(ts):
                                 try:
-                                    dt = datetime.fromisoformat(last)
-                                    due = (datetime.now(timezone.utc) - dt) >= timedelta(days=30)
+                                    dt = datetime.fromisoformat(ts)
+                                    return dt.date() == now.date()
                                 except Exception:
-                                    due = True
+                                    return False
                             bal = await self.db_manager.get_admin_balance(aid)
-                            if due:
-                                if bal >= fee:
-                                    await self.db_manager.update_admin_balance(aid, -fee, reason="subscription_fee", metadata="monthly")
-                                    await self.db_manager.set_config_value(key, datetime.now(timezone.utc).isoformat())
+
+                            # First-time trial: 7 days
+                            if not last_val:
+                                trial_key = f"sub_trial_start_{aid}"
+                                trial_val = await self.db_manager.get_config_value(trial_key)
+                                if not trial_val:
+                                    await self.db_manager.set_config_value(trial_key, now.isoformat())
+                                    trial_val = now.isoformat()
+                                try:
+                                    trial_dt = datetime.fromisoformat(trial_val)
+                                except Exception:
+                                    trial_dt = now
+                                days_used = max(0, (now - trial_dt).days)
+                                days_left = max(0, 7 - days_used)
+                                if not same_day(notify_val):
                                     try:
-                                        await context.bot.send_message(chat_id=aid, text=f"✅ Subscription renewed. ${fee:.2f} deducted from your balance.")
+                                        await self.db_manager.set_config_value(notify_key, now.isoformat())
                                     except Exception:
                                         pass
-                                else:
+                                    try:
+                                        await context.bot.send_message(
+                                            chat_id=aid,
+                                            text=f"🎁 Trial active. {days_left} day(s) left. Add funds to continue after trial.")
+                                    except Exception:
+                                        pass
+                                continue
+
+                            # Normal renewal flow
+                            try:
+                                last_dt = datetime.fromisoformat(last_val)
+                                due = (now - last_dt) >= timedelta(days=30)
+                            except Exception:
+                                due = True
+                            if not due:
+                                continue
+                            if bal >= fee:
+                                await self.db_manager.update_admin_balance(aid, -fee, reason="subscription_fee", metadata="monthly")
+                                await self.db_manager.set_config_value(last_key, now.isoformat())
+                                try:
+                                    await context.bot.send_message(chat_id=aid, text=f"✅ Subscription renewed. ${fee:.2f} deducted from your balance.")
+                                except Exception:
+                                    pass
+                            else:
+                                grace_key = f"sub_grace_start_{aid}"
+                                grace_val = await self.db_manager.get_config_value(grace_key)
+                                if not grace_val:
+                                    await self.db_manager.set_config_value(grace_key, now.isoformat())
+                                    grace_val = now.isoformat()
+                                try:
+                                    grace_dt = datetime.fromisoformat(grace_val)
+                                except Exception:
+                                    grace_dt = now
+                                grace_used = max(0, (now - grace_dt).days)
+                                days_left = max(0, 7 - grace_used)
+                                if not same_day(notify_val):
+                                    try:
+                                        await self.db_manager.set_config_value(notify_key, now.isoformat())
+                                    except Exception:
+                                        pass
                                     try:
                                         from telegram import InlineKeyboardButton, InlineKeyboardMarkup
                                         kb = InlineKeyboardMarkup([[InlineKeyboardButton("➕ Add Funds", callback_data="payment:add_funds")]])
-                                        await context.bot.send_message(chat_id=aid, text="⚠️ Your balance is low. Please add funds within 7 days to renew your subscription.", reply_markup=kb)
+                                        await context.bot.send_message(chat_id=aid, text=f"⚠️ Your balance is low. Please add funds within {days_left} day(s) to renew your subscription.", reply_markup=kb)
                                     except Exception:
                                         pass
                     except Exception:
