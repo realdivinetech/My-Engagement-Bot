@@ -309,6 +309,7 @@ class MessageHandlers:
                         clean_tracking=True,
                         add_reaction_button=True,
                         required_reactions=required_reactions,
+                        skip_xid_checks=True,
                     )
                     await self.reaction_service.reset_user_reactions(
                         chat_id, user_id, topic_id
@@ -337,6 +338,7 @@ class MessageHandlers:
                         clean_tracking=True,
                         add_reaction_button=True,
                         required_reactions=required_reactions,
+                        skip_xid_checks=True,
                     )
                     # Reset reaction count after successful drop
                     await self.reaction_service.reset_user_reactions(
@@ -686,6 +688,7 @@ class MessageHandlers:
         clean_tracking: bool = False,
         add_reaction_button: bool = False,
         required_reactions: Optional[int] = None,
+        skip_xid_checks: bool = False,
     ) -> None:
         """Process a Twitter link drop."""
         try:
@@ -834,7 +837,7 @@ class MessageHandlers:
             user_handle = user_data.get("twitter_handle") if user_data else None
 
             # Anti-scam: if the link's XID is mapped to a different TG account, reject or ban
-            if twitter_handle:
+            if twitter_handle and not skip_xid_checks:
                 try:
                     mapped_tg_id = await self.db_manager.get_tg_by_xid(twitter_handle)
                 except Exception:
