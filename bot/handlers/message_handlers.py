@@ -353,8 +353,7 @@ class MessageHandlers:
                         pass
                     needed = required_reactions - user_reactions
                     await message.reply_text(
-                        f"❌ You need {needed} more reactions before you can drop.\n"
-                        f"Current: {user_reactions}/{required_reactions}",
+                        f"❌ Engage on {needed} more links before you can drop a link.",
                         quote=True,
                     )
                     # Delete the message
@@ -608,8 +607,7 @@ class MessageHandlers:
                 else:
                     needed = required_reactions - user_reactions
                     await message.reply_text(
-                        f"❌ You need {needed} more reactions before you can drop.\n"
-                        f"Current: {user_reactions}/{required_reactions}",
+                        f"❌ Engage on {needed} more links before you can drop a link.",
                         quote=True,
                     )
                     # Delete the message
