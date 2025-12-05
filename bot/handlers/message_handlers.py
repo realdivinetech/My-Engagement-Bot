@@ -79,13 +79,13 @@ class MessageHandlers:
             chat_id = message.chat_id
 
             # Get topic configuration
-            topic_info = await self.db_manager.get_topic(chat_id, topic_id)
+            topic_info = await self.db_manager.get_topic(topic_id, chat_id)
             if not topic_info:
                 try:
                     await self.topic_service.register_topic(
                         topic_id, chat_id, auto_approve=True
                     )
-                    topic_info = await self.db_manager.get_topic(chat_id, topic_id)
+                    topic_info = await self.db_manager.get_topic(topic_id, chat_id)
                 except Exception:
                     topic_info = None
             if not topic_info or not topic_info.get("approved", False):
@@ -163,10 +163,11 @@ class MessageHandlers:
             user_id = message.from_user.id
             text = message.text.strip()
 
-            # Check if this is signout topic
-            signout_topic_id = topic_info.get("signout_topic_id")
+            # Check if this is signout topic (from group settings)
+            group_info = await self.db_manager.get_group(chat_id)
+            signout_topic_id = (group_info or {}).get("signout_topic_id")
 
-            if topic_id == signout_topic_id:
+            if signout_topic_id and topic_id == signout_topic_id:
                 # Handle signout
                 if any(pattern in text.lower() for pattern in SIGNOUT_PATTERNS):
                     await self._process_signout(update, context, topic_id)
