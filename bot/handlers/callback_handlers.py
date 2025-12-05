@@ -1755,13 +1755,18 @@ Need help? Contact group admins.
                 if not drop:
                     await query.answer("Updated")
                     return
-                tg_display = (
-                    f"@{drop.get('tg_username')}"
-                    if drop.get("tg_username")
-                    else str(drop.get("tg_id"))
-                )
-                link = drop.get("link") or ""
-                text = f"📣 Drop by {tg_display}\n{link}\n\n✅ Reactions: {count}"
+                orig = query.message.text or ""
+                lines = orig.split("\n")
+                updated = False
+                for i, line in enumerate(lines):
+                    if line.strip().startswith("✅ Reactions:") or line.strip().startswith("✨ Reactions:"):
+                        lines[i] = f"✨ Reactions: {count}"
+                        updated = True
+                        break
+                if not updated:
+                    lines.append("")
+                    lines.append(f"✨ Reactions: {count}")
+                new_text = "\n".join(lines)
                 keyboard = InlineKeyboardMarkup(
                     [
                         [
@@ -1769,14 +1774,14 @@ Need help? Contact group admins.
                                 "✔ I engaged", callback_data=f"nreact:{drop_id}"
                             ),
                             InlineKeyboardButton(
-                                "👥 View reactors",
+                                "👥 Engagers",
                                 callback_data=f"view_reactors:{drop_id}",
                             ),
                         ]
                     ]
                 )
                 await query.edit_message_text(
-                    text, reply_markup=keyboard, disable_web_page_preview=True
+                    new_text, reply_markup=keyboard, disable_web_page_preview=True
                 )
                 await query.answer("Recorded")
 
@@ -1799,7 +1804,7 @@ Need help? Contact group admins.
                     emoji = r.get("emoji") or "✔"
                     ts = r.get("reacted_at")
                     who = f"@{uname}" if uname else str(uid)
-                    parts.append(f"{emoji} {who} — {ts}")
+                    parts.append(f"✨ {who} — {ts}")
                 text = "\n".join(parts[:50])
                 await query.answer(text, show_alert=True)
             elif callback_data == "show_rules":

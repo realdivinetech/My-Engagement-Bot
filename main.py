@@ -168,6 +168,8 @@ class EngagementBot:
             # Giveaway
             self.application.add_handler(CommandHandler("giveaway", self.handlers['admin'].giveaway_cmd))
 
+            self.application.add_handler(CommandHandler("prunereactions", self.handlers['admin'].prunereactions_cmd))
+
             # User commands
             self.application.add_handler(CommandHandler("start", self.handlers['user'].handle_start))
             self.application.add_handler(CommandHandler("help", self.handlers['user'].handle_help))
@@ -187,7 +189,6 @@ class EngagementBot:
             self.application.add_handler(CommandHandler("commands", self.handlers['user'].handle_commands))
             # Support system
             self.application.add_handler(CommandHandler("support", self.handlers['user'].handle_support))
-            self.application.add_handler(CommandHandler("setsupport", self.handlers['admin'].setsupport_cmd))
 
             # Session commands
             self.application.add_handler(CommandHandler("startsession", self.handlers['session'].start_session))
@@ -392,6 +393,20 @@ class EngagementBot:
 
                 # Run polling every 30 seconds, start after initial delay
                 self.application.job_queue.run_repeating(payment_poll_job, interval=30, first=15)
+            except Exception:
+                pass
+
+            try:
+                async def prune_job(context):
+                    try:
+                        groups = await self.db_manager.get_all_groups()
+                        for g in groups:
+                            gid = int(g.get("chat_id") or 0)
+                            if gid:
+                                await self.db_manager.prune_reactions_history(gid)
+                    except Exception:
+                        pass
+                self.application.job_queue.run_repeating(prune_job, interval=86400, first=120)
             except Exception:
                 pass
 

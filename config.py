@@ -35,22 +35,7 @@ ADMIN_IDS = _parse_admin_ids()
 DATABASE_PATH = os.getenv('DATABASE_PATH', './data/bot.db')
 
 
-# ============================================================
-# PAYMENT GATEWAY CONFIGURATION - NOW MANAGED IN DATABASE
-# ============================================================
-# Payment gateways are now configured by admins through bot commands.
-# These environment variables are kept for backward compatibility
-# but are NO LONGER USED by the bot.
-#
-# Admins should use these commands to configure payment gateways:
-# - /setupgateway - Interactive setup for Cryptomus or Heleket
-# - /viewgateways - View all configured gateways
-# - /togglegateway <name> - Enable/disable a gateway
-# - /deletegateway <name> - Remove gateway configuration
-#
-# All payment gateway credentials are now stored securely in the database
-# and can be managed independently by each admin.
-# ============================================================
+
 
 
 # Webhook Configuration (optional for production)

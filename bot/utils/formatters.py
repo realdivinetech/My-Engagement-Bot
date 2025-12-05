@@ -312,13 +312,15 @@ def format_drop_message(drop_data: Dict[str, Any]) -> str:
         # Format topic info
         topic_info = f" (Topic {topic_id})" if topic_id else ""
 
-        # Create the formatted message
         message = f"""
-🎯 **New Drop{topic_info}**
+🚀 **New Drop{topic_info}**
 
 👤 **User:** {user_display}
 🐦 **Twitter:** {twitter_display}
 🔗 **Link:** {link}
+
+✨ **Reactions:** 0
+🔥 Engage with the post and then tap "✔ I engaged"
         """.strip()
 
         return message

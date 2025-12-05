@@ -74,6 +74,9 @@ class ReactionService:
             now = datetime.now(timezone.utc).isoformat()
             async with aiosqlite.connect(self.db_path, timeout=30) as db:
                 await db.execute(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS idx_reactions_unique ON reactions (drop_id, reacted_by_tg_id)"
+                )
+                await db.execute(
                     """
                     INSERT OR IGNORE INTO reactions 
                     (drop_id, reacted_by_tg_id, reacted_by_tg_username, emoji, reacted_at)
@@ -158,6 +161,66 @@ class ReactionService:
             )
             row = await cur.fetchone()
             return row[0] if row else None
+
+    async def get_last_accepted_in_group(self, user_id: int, chat_id: int) -> Optional[str]:
+        async with aiosqlite.connect(self.db_path, timeout=30) as db:
+            cur = await db.execute(
+                """
+                SELECT MAX(accepted_at)
+                FROM drops
+                WHERE tg_id = ? AND chat_id = ? AND accepted = 1
+                """,
+                (user_id, chat_id),
+            )
+            row = await cur.fetchone()
+            return row[0] if row and row[0] else None
+
+    async def get_user_reaction_count(self, chat_id: int, user_id: int) -> int:
+        last = await self.get_last_accepted_in_group(user_id, chat_id)
+        async with aiosqlite.connect(self.db_path, timeout=30) as db:
+            if last:
+                cur = await db.execute(
+                    """
+                    SELECT COUNT(DISTINCT r.drop_id)
+                    FROM reactions r
+                    JOIN drops d ON r.drop_id = d.id
+                    WHERE r.reacted_by_tg_id = ?
+                      AND d.chat_id = ?
+                      AND d.tg_id != ?
+                      AND r.reacted_at > ?
+                    """,
+                    (user_id, chat_id, user_id, last),
+                )
+            else:
+                cur = await db.execute(
+                    """
+                    SELECT COUNT(DISTINCT r.drop_id)
+                    FROM reactions r
+                    JOIN drops d ON r.drop_id = d.id
+                    WHERE r.reacted_by_tg_id = ?
+                      AND d.chat_id = ?
+                      AND d.tg_id != ?
+                    """,
+                    (user_id, chat_id, user_id),
+                )
+            row = await cur.fetchone()
+            return row[0] if row else 0
+
+    async def reset_user_reactions(self, chat_id: int, user_id: int) -> None:
+        last = await self.get_last_accepted_in_group(user_id, chat_id)
+        if not last:
+            return
+        async with aiosqlite.connect(self.db_path, timeout=30) as db:
+            await db.execute(
+                """
+                DELETE FROM reactions
+                WHERE reacted_by_tg_id = ?
+                  AND drop_id IN (SELECT id FROM drops WHERE chat_id = ?)
+                  AND reacted_at <= ?
+                """,
+                (user_id, chat_id, last),
+            )
+            await db.commit()
 
     async def has_sufficient_reactions(
         self, user_id: int, topic_id: int, required: int

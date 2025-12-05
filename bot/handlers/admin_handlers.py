@@ -71,48 +71,6 @@ class AdminHandlers:
             logger.error(f"Error in admin_menu: {e}")
             await self._reply(update, "❌ Error loading admin menu.")
 
-    async def setsupport_cmd(
-        self, update: Update, context: ContextTypes.DEFAULT_TYPE
-    ) -> None:
-        """Admin command to set support username: /setsupport @username"""
-        try:
-            if not await admin_only(update, context):
-                return
-            if not context.args:
-                await self._reply(update, "Usage: /setsupport @username")
-                return
-            username = context.args[0].strip()
-            if not validate_telegram_username(username):
-                await self._reply(
-                    update,
-                    "❌ Invalid username. Provide a valid Telegram @username (5–32 chars).",
-                )
-                return
-            # Normalize
-            if username.startswith("@"):
-                username = username[1:]
-            try:
-                _ = await context.bot.get_chat(f"@{username}")
-                verified = True
-            except Exception:
-                verified = False
-
-            ok = await self.db_manager.set_support_username(username)
-            if ok:
-                if verified:
-                    await self._reply(
-                        update, f"✅ Support username set to @{username}."
-                    )
-                else:
-                    await self._reply(
-                        update,
-                        f"✅ Support username set to @{username}. Verification skipped due to bot permissions.",
-                    )
-            else:
-                await self._reply(update, "❌ Failed to save support username.")
-        except Exception as e:
-            logger.error(f"Error in setsupport_cmd: {e}")
-            await self._reply(update, "❌ Error setting support username.")
 
     async def balance_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         try:
@@ -713,6 +671,19 @@ class AdminHandlers:
         except Exception as e:
             logger.error(f"Error in handle_topics_command: {e}")
             await self._reply(update, "❌ Error loading topics list.")
+
+    async def prunereactions_cmd(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
+        try:
+            if not await admin_only(update, context):
+                return
+            chat_id = update.effective_chat.id
+            await self.db_manager.prune_reactions_history(chat_id)
+            await self._reply(update, "✅ Pruned reactions history without affecting links counts.")
+        except Exception as e:
+            logger.error(f"Error in prunereactions_cmd: {e}")
+            await self._reply(update, "❌ Error pruning reactions history.")
 
     async def set_topic_mode(
         self, update: Update, context: ContextTypes.DEFAULT_TYPE

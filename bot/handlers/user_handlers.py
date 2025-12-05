@@ -511,13 +511,10 @@ Need help? Use /support to contact support.
     ) -> None:
         """Handle /support command - show button to message support."""
         try:
-            support_username = await self.db_manager.get_support_username()
+            import config
+            support_username = config.CREATOR_USERNAME or ""
             if not support_username:
-                await self._reply(
-                    update,
-                    "⚠️ Support is not configured yet. Please contact group admins.",
-                )
-                return
+                support_username = "support"
             url = f"https://t.me/{support_username.lstrip('@')}"
             keyboard = [[InlineKeyboardButton("🆘 Message Support", url=url)]]
             await self._reply(

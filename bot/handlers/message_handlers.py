@@ -1115,7 +1115,7 @@ class MessageHandlers:
                                     "✔ I engaged", callback_data=f"nreact:{drop_id}"
                                 ),
                                 InlineKeyboardButton(
-                                    "👥 View reactors",
+                                    "👥 Engagers",
                                     callback_data=f"view_reactors:{drop_id}",
                                 ),
                             ]

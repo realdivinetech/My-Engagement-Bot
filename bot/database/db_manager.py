@@ -1229,6 +1229,33 @@ class DatabaseManager:
         except Exception as e:
             logger.error(f"Error deleting reactions by chat: {e}")
 
+    async def prune_reactions_history(self, chat_id: int) -> None:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute(
+                    """
+                    DELETE FROM reactions AS r
+                    WHERE EXISTS (
+                        SELECT 1
+                        FROM drops d
+                        WHERE d.id = r.drop_id
+                          AND d.chat_id = ?
+                          AND r.reacted_at <= (
+                              SELECT MAX(dd.accepted_at)
+                              FROM drops dd
+                              WHERE dd.tg_id = r.reacted_by_tg_id
+                                AND dd.chat_id = d.chat_id
+                                AND dd.topic_id = d.topic_id
+                                AND dd.accepted = 1
+                          )
+                    )
+                    """,
+                    (chat_id,),
+                )
+                await db.commit()
+        except Exception as e:
+            logger.error(f"Error pruning reactions history: {e}")
+
     async def delete_drops_by_chat(self, chat_id: int) -> None:
         try:
             async with aiosqlite.connect(self.db_path) as db:
