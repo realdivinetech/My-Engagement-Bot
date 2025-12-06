@@ -39,18 +39,38 @@ class AdminHandlers:
     async def admin_menu(
         self, update: Update, context: ContextTypes.DEFAULT_TYPE
     ) -> None:
-        """DM-only entry: show group selection first, then group admin panel."""
         try:
-            # Admin menu must be opened in bot DM only
-            if not await admin_only_dm(update, context):
+            chat = update.effective_chat
+            if not chat or getattr(chat, "type", None) != "private":
+                await self._reply(update, "This panel is only available in bot DM.")
                 return
 
-            # Show group selection list
+            user_id = update.effective_user.id if update.effective_user else None
             groups = await self.db_manager.get_all_groups()
             if not groups:
-                await self._reply(
-                    update, "⚠️ No groups registered yet. Use bot in a group first."
-                )
+                await self._reply(update, "⚠️ No groups registered yet. Use bot in a group first.")
+                return
+
+            try:
+                superadmin = user_id in getattr(__import__('config'), 'ADMIN_IDS', [])
+            except Exception:
+                superadmin = False
+
+            eligible = []
+            if superadmin:
+                eligible = groups
+            else:
+                for g in groups:
+                    gid = g.get("chat_id")
+                    try:
+                        cm = await context.bot.get_chat_member(int(gid), int(user_id))
+                        if getattr(cm, "status", None) in {"administrator", "creator"}:
+                            eligible.append(g)
+                    except Exception:
+                        pass
+
+            if not eligible:
+                await self._reply(update, "⚠️ You are not an admin of any registered group.")
                 return
 
             keyboard = [
@@ -60,12 +80,9 @@ class AdminHandlers:
                         callback_data=f"group_select:{g.get('chat_id')}",
                     )
                 ]
-                for g in groups
+                for g in eligible
             ]
-            reply_markup = InlineKeyboardMarkup(keyboard)
-            await self._reply(
-                update, "🧩 Select a group to manage:", reply_markup=reply_markup
-            )
+            await self._reply(update, "🧩 Select a group to manage:", reply_markup=InlineKeyboardMarkup(keyboard))
 
         except Exception as e:
             logger.error(f"Error in admin_menu: {e}")
