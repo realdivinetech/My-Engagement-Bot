@@ -269,6 +269,26 @@ class CallbackHandlers:
                 if not groups:
                     await query.edit_message_text("⚠️ No groups registered.")
                     return
+                user_id = update.effective_user.id if update.effective_user else None
+                try:
+                    superadmin = user_id in getattr(__import__('config'), 'ADMIN_IDS', [])
+                except Exception:
+                    superadmin = False
+                eligible = []
+                if superadmin:
+                    eligible = groups
+                else:
+                    for g in groups:
+                        gid = g.get("chat_id")
+                        try:
+                            cm = await context.bot.get_chat_member(int(gid), int(user_id))
+                            if getattr(cm, "status", None) in {"administrator", "creator"}:
+                                eligible.append(g)
+                        except Exception:
+                            pass
+                if not eligible:
+                    await query.edit_message_text("⚠️ You are not an admin of any registered group.")
+                    return
                 keyboard = [
                     [
                         InlineKeyboardButton(
@@ -276,7 +296,7 @@ class CallbackHandlers:
                             callback_data=f"group_select:{g.get('chat_id')}",
                         )
                     ]
-                    for g in groups
+                    for g in eligible
                 ]
                 await query.edit_message_text(
                     "🧩 Select a group to manage:",
