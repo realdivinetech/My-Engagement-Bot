@@ -212,6 +212,20 @@ class CallbackHandlers:
 
             if callback_data.startswith("group_select:"):
                 gid = int(callback_data.split(":")[1])
+                user_id = update.effective_user.id if update.effective_user else None
+                try:
+                    superadmin = user_id in getattr(__import__('config'), 'ADMIN_IDS', [])
+                except Exception:
+                    superadmin = False
+                if not superadmin:
+                    try:
+                        cm = await context.bot.get_chat_member(int(gid), int(user_id))
+                        if getattr(cm, "status", None) not in {"administrator", "creator"}:
+                            await query.answer("Access denied")
+                            return
+                    except Exception:
+                        await query.answer("Access denied")
+                        return
                 context.user_data["target_group"] = gid
                 title = (await self.db_manager.get_group(gid) or {}).get(
                     "title"
