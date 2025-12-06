@@ -39,8 +39,7 @@ def validate_amount(amount: float) -> bool:
         True if valid, False otherwise
     """
     try:
-        # Amount should be positive and reasonable
-        return 0.01 <= amount <= 1000.0
+        return 1.0 <= amount <= 1000.0
     except (ValueError, TypeError):
         return False
 

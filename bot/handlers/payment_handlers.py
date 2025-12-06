@@ -406,7 +406,7 @@ class PaymentHandlers:
         context.user_data["awaiting_addfunds_amount"] = True
         keyboard = [[InlineKeyboardButton("⬅️ Back", callback_data="pay:back")]]
         await query.edit_message_text(
-            "➕ <b>Add Funds</b>\n\nEnter amount in USD (e.g., 10.00)",
+            "➕ <b>Add Funds</b>\n\nEnter amount in USD (e.g., 10.00)\nMinimum: <b>$1.00</b>",
             parse_mode="HTML",
             reply_markup=InlineKeyboardMarkup(keyboard),
         )
@@ -568,7 +568,7 @@ class PaymentHandlers:
             if amount is None or not validate_amount(amount):
                 context.user_data["awaiting_addfunds_amount"] = True
                 kb = InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="pay:back")]])
-                await self._reply(update, "❌ Invalid amount. Enter 0.01–1000.00 USD.", reply_markup=kb)
+                await self._reply(update, "❌ Invalid amount. Enter 1.00–1000.00 USD.", reply_markup=kb)
                 return
             context.user_data["addfunds_amount"] = amount
             kb = InlineKeyboardMarkup([

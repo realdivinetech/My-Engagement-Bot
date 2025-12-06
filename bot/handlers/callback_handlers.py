@@ -1292,7 +1292,7 @@ Select an option to manage bans:
                 status = payment_status.get("status", "unknown")
 
                 if status == "completed":
-                    keyboard = [[InlineKeyboardButton("⬅️ Back", callback_data="admin_payments")]]
+                    keyboard = [[InlineKeyboardButton("⬅️ Back", callback_data="pay:pending")]]
                     await query.edit_message_text(
                         f"✅ **Payment Confirmed**\n\nInvoice: `{inv}`\nGateway: {gw}",
                         reply_markup=InlineKeyboardMarkup(keyboard),
@@ -1306,7 +1306,7 @@ Select an option to manage bans:
                                 callback_data=f"check_payment_{payment_id}",
                             )
                         ],
-                        [InlineKeyboardButton("⬅️ Back", callback_data="admin_payments")],
+                        [InlineKeyboardButton("⬅️ Back", callback_data="pay:pending")],
                     ]
                     await query.edit_message_text(
                         f"⏳ **Payment Pending**\n\nInvoice: `{inv}`\nGateway: {gw}\n\nIf you paid less than the full amount, complete the remaining and check again.",
@@ -1321,7 +1321,7 @@ Select an option to manage bans:
                                 callback_data=f"check_payment_{payment_id}",
                             )
                         ],
-                        [InlineKeyboardButton("⬅️ Back", callback_data="admin_payments")],
+                        [InlineKeyboardButton("⬅️ Back", callback_data="pay:pending")],
                     ]
                     await query.edit_message_text(
                         f"❌ **Payment {status.title()}**\n\nInvoice: `{inv}`\nGateway: {gw}\n\nPlease try again or contact support.",
