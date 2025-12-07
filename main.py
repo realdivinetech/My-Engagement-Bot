@@ -114,7 +114,7 @@ class EngagementBot:
                     CommandHandler(
                         "setupgateway",
                         self.handlers['payment_config'].setup_payment_gateway,
-                        filters=_filters.ChatType.PRIVATE,
+                        filters=filters.ChatType.PRIVATE,
                     )
                 ],
                 states={
@@ -126,13 +126,13 @@ class EngagementBot:
                     ],
                     HELEKET_API_KEY: [
                         MessageHandler(
-                            _filters.TEXT & ~_filters.COMMAND & _filters.ChatType.PRIVATE,
+                            filters.TEXT & ~filters.COMMAND & filters.ChatType.PRIVATE,
                             self.handlers['payment_config'].heleket_api_key,
                         )
                     ],
                     HELEKET_SHOP_ID: [
                         MessageHandler(
-                            _filters.TEXT & ~_filters.COMMAND & _filters.ChatType.PRIVATE,
+                            filters.TEXT & ~filters.COMMAND & filters.ChatType.PRIVATE,
                             self.handlers['payment_config'].heleket_shop_id,
                         )
                     ],
@@ -147,16 +147,16 @@ class EngagementBot:
                     CommandHandler(
                         "cancel",
                         self.handlers['payment_config'].cancel_setup,
-                        filters=_filters.ChatType.PRIVATE,
+                        filters=filters.ChatType.PRIVATE,
                     )
                 ],
                 per_message=True,
             )
             self.application.add_handler(conv_setupgateway)
 
-            self.application.add_handler(CommandHandler("viewgateways", self.handlers['payment_config'].view_gateways, filters=_filters.ChatType.PRIVATE))
-            self.application.add_handler(CommandHandler("togglegateway", self.handlers['payment_config'].toggle_gateway, filters=_filters.ChatType.PRIVATE))
-            self.application.add_handler(CommandHandler("deletegateway", self.handlers['payment_config'].delete_gateway, filters=_filters.ChatType.PRIVATE))
+            self.application.add_handler(CommandHandler("viewgateways", self.handlers['payment_config'].view_gateways, filters=filters.ChatType.PRIVATE))
+            self.application.add_handler(CommandHandler("togglegateway", self.handlers['payment_config'].toggle_gateway, filters=filters.ChatType.PRIVATE))
+            self.application.add_handler(CommandHandler("deletegateway", self.handlers['payment_config'].delete_gateway, filters=filters.ChatType.PRIVATE))
 
             async def route_balance(update, context):
                 try:
@@ -172,19 +172,18 @@ class EngagementBot:
                         await self.handlers['user'].handle_balance(update, context)
                     except Exception:
                         pass
-            from telegram.ext import filters as _filters
-            self.application.add_handler(CommandHandler("balance", route_balance, filters=_filters.ChatType.PRIVATE))
+            self.application.add_handler(CommandHandler("balance", route_balance, filters=filters.ChatType.PRIVATE))
 
             # Admin commands
-            self.application.add_handler(CommandHandler("admin", self.handlers['admin'].admin_menu, filters=_filters.ChatType.PRIVATE))
+            self.application.add_handler(CommandHandler("admin", self.handlers['admin'].admin_menu, filters=filters.ChatType.PRIVATE))
             # Backwards-compatible alias from monolith: adminmenu
-            self.application.add_handler(CommandHandler("adminmenu", self.handlers['admin'].admin_menu, filters=_filters.ChatType.PRIVATE))
+            self.application.add_handler(CommandHandler("adminmenu", self.handlers['admin'].admin_menu, filters=filters.ChatType.PRIVATE))
             # Admin commands overview
-            self.application.add_handler(CommandHandler("admincommands", self.handlers['admin'].handle_admin_commands, filters=_filters.ChatType.PRIVATE))
-            self.application.add_handler(CommandHandler("adminmanual", self.handlers['admin'].adminmanual_cmd, filters=_filters.ChatType.PRIVATE))
-            self.application.add_handler(CommandHandler("superadminmanual", self.handlers['admin'].superadminmanual_cmd, filters=_filters.ChatType.PRIVATE))
+            self.application.add_handler(CommandHandler("admincommands", self.handlers['admin'].handle_admin_commands, filters=filters.ChatType.PRIVATE))
+            self.application.add_handler(CommandHandler("adminmanual", self.handlers['admin'].adminmanual_cmd, filters=filters.ChatType.PRIVATE))
+            self.application.add_handler(CommandHandler("superadminmanual", self.handlers['admin'].superadminmanual_cmd, filters=filters.ChatType.PRIVATE))
             self.application.add_handler(CommandHandler("approvegroup", self.handlers['admin'].approve_group_cmd))
-            self.application.add_handler(CommandHandler("topics", self.handlers['admin'].handle_topics_command, filters=_filters.ChatType.GROUPS))
+            self.application.add_handler(CommandHandler("topics", self.handlers['admin'].handle_topics_command, filters=filters.ChatType.GROUPS))
             self.application.add_handler(CommandHandler("settopicmode", self.handlers['admin'].set_topic_mode))
             # Admin summary/export/droplist commands (monolith compatibility)
             self.application.add_handler(CommandHandler("summary", self.handlers['admin'].handle_summary))
@@ -210,9 +209,9 @@ class EngagementBot:
             self.application.add_handler(CommandHandler("setdroppayment", self.handlers['admin'].set_drop_payment))
             self.application.add_handler(CommandHandler("setmutefine", self.handlers['admin'].set_mute_fine_amount))
             self.application.add_handler(CommandHandler("setmaxdrops", self.handlers['admin'].set_max_drops))
-            self.application.add_handler(CommandHandler("pendingpayments", self.handlers['admin'].pending_payments, filters=_filters.ChatType.PRIVATE))
+            self.application.add_handler(CommandHandler("pendingpayments", self.handlers['admin'].pending_payments, filters=filters.ChatType.PRIVATE))
             # Admin payments: balance (alias), payout
-            self.application.add_handler(CommandHandler("adminbalance", self.handlers['admin'].balance_cmd, filters=_filters.ChatType.PRIVATE))
+            self.application.add_handler(CommandHandler("adminbalance", self.handlers['admin'].balance_cmd, filters=filters.ChatType.PRIVATE))
             self.application.add_handler(CommandHandler("requestpayout", self.handlers['admin'].request_payout_cmd))
             self.application.add_handler(CommandHandler("checkpayout", self.handlers['admin'].check_payout_cmd))
             self.application.add_handler(CommandHandler("approvepayout", self.handlers['admin'].approve_payout_cmd))
@@ -220,7 +219,7 @@ class EngagementBot:
             # Admin stats
             self.application.add_handler(CommandHandler("stats", self.handlers['admin'].stats_cmd))
             # Creator/support configuration
-            self.application.add_handler(CommandHandler("set_support_username", self.handlers['admin'].set_support_username_cmd, filters=_filters.ChatType.PRIVATE))
+            self.application.add_handler(CommandHandler("set_support_username", self.handlers['admin'].set_support_username_cmd, filters=filters.ChatType.PRIVATE))
             # Scam review
             self.application.add_handler(CommandHandler("scam", self.handlers['admin'].scam_cmd))
             # Giveaway
@@ -247,7 +246,7 @@ class EngagementBot:
             self.application.add_handler(CommandHandler("commands", self.handlers['user'].handle_commands))
             # Support system
             self.application.add_handler(CommandHandler("support", self.handlers['user'].handle_support))
-            self.application.add_handler(CommandHandler("custombot", self.handlers['user'].handle_custombot, filters=_filters.ChatType.PRIVATE))
+            self.application.add_handler(CommandHandler("custombot", self.handlers['user'].handle_custombot, filters=filters.ChatType.PRIVATE))
 
             # Session commands
             self.application.add_handler(CommandHandler("startsession", self.handlers['session'].start_session))
@@ -280,12 +279,11 @@ class EngagementBot:
             self.application.add_handler(CommandHandler("appeal", self.handlers['ban'].handle_ban_appeal))
 
             # Payment commands (DM-only)
-            from telegram.ext import filters as _filters
-            self.application.add_handler(CommandHandler("buydrop", self.handlers['payment'].buy_drop_permission, filters=_filters.ChatType.PRIVATE))
-            self.application.add_handler(CommandHandler("checkpayment", self.handlers['payment'].check_payment_status, filters=_filters.ChatType.PRIVATE))
-            self.application.add_handler(CommandHandler("payfine", self.handlers['payment'].cmd_pay_fine, filters=_filters.ChatType.PRIVATE))
-            self.application.add_handler(CommandHandler("payunmute", self.handlers['payment'].cmd_pay_unmute, filters=_filters.ChatType.PRIVATE))
-            self.application.add_handler(CommandHandler("pay", self.handlers['payment'].cmd_pay, filters=_filters.ChatType.PRIVATE))
+            self.application.add_handler(CommandHandler("buydrop", self.handlers['payment'].buy_drop_permission, filters=filters.ChatType.PRIVATE))
+            self.application.add_handler(CommandHandler("checkpayment", self.handlers['payment'].check_payment_status, filters=filters.ChatType.PRIVATE))
+            self.application.add_handler(CommandHandler("payfine", self.handlers['payment'].cmd_pay_fine, filters=filters.ChatType.PRIVATE))
+            self.application.add_handler(CommandHandler("payunmute", self.handlers['payment'].cmd_pay_unmute, filters=filters.ChatType.PRIVATE))
+            self.application.add_handler(CommandHandler("pay", self.handlers['payment'].cmd_pay, filters=filters.ChatType.PRIVATE))
 
             # Message handlers
             # Admin DM text flows
