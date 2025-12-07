@@ -43,6 +43,9 @@ class PaymentHandlers:
             ],
             [
                 InlineKeyboardButton(
+                    "🪪 Subscribe Group", callback_data="pay:choosegroup:subscribe"
+                ),
+                InlineKeyboardButton(
                     "📄 Pending Payments", callback_data="pay:pending"
                 ),
                 InlineKeyboardButton("❌ Close", callback_data="pay:close"),
@@ -133,6 +136,9 @@ class PaymentHandlers:
                 ],
                 [
                     InlineKeyboardButton(
+                        "🪪 Subscribe Group", callback_data="pay:choosegroup:subscribe"
+                    ),
+                    InlineKeyboardButton(
                         "📄 Pending Payments", callback_data="pay:pending"
                     ),
                     InlineKeyboardButton("❌ Close", callback_data="pay:close"),
@@ -179,6 +185,8 @@ class PaymentHandlers:
                 await self._show_drop_payment(query, user.id)
             elif purpose == "unmute":
                 await self._show_unmute_payment(query, user.id, context)
+            elif purpose == "subscribe":
+                await self._show_subscribe_payment(query, user.id, context)
             elif purpose == "addfunds":
                 await self._show_add_funds(query, user.id, context)
             else:
@@ -270,75 +278,79 @@ class PaymentHandlers:
                 reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="pay:back")]]),
             )
         elif data.startswith("pay:check:"):
-            # Poll payment status on-demand for environments without webhook
+            parts = data.split(":")
+            invoice_id = parts[2] if len(parts) > 2 else None
+            if not invoice_id:
+                await query.answer("❌ Invalid payment reference.")
+                return
             try:
-                parts = data.split(":")
-                invoice_id = parts[2] if len(parts) > 2 else None
-                if not invoice_id:
-                    await query.answer("❌ Invalid payment reference.")
-                    return
                 result = await self.payment_service.check_payment_status(invoice_id)
-                status = result.get("status", "unknown")
-                if status == "completed":
-                    await self.payment_service.process_payment_completion(invoice_id)
-                    try:
-                        rec = await self.payment_service.db.get_payment_by_identifier(invoice_id)
-                        purpose = (rec or {}).get("purpose")
-                        chat_id = (rec or {}).get("chat_id")
-                        user_id = (rec or {}).get("user_id")
-                    except Exception:
-                        purpose = None
-                        chat_id = None
-                        user_id = None
-                    if purpose == "fine" and chat_id and user_id:
-                        try:
-                            await context.bot.unban_chat_member(chat_id, user_id)
-                            link = None
-                            try:
-                                link_obj = await context.bot.create_chat_invite_link(chat_id, member_limit=1)
-                                link = getattr(link_obj, "invite_link", None)
-                            except Exception:
-                                link = None
-                            txt = "✅ Payment confirmed. Ban lifted."
-                            if link:
-                                txt += f"\n\n🔗 Invite: {link}"
-                            await query.edit_message_text(
-                                txt,
-                                reply_markup=InlineKeyboardMarkup(
-                                    [[InlineKeyboardButton("⬅️ Back", callback_data="pay:back")]]
-                                ),
-                            )
-                            return
-                        except Exception:
-                            pass
-                    if purpose == "unmute_fine" and chat_id and user_id:
-                        try:
-                            from telegram import ChatPermissions
-                            perms = ChatPermissions(
-                                can_send_messages=True,
-                                can_send_media_messages=True,
-                                can_send_other_messages=True,
-                                can_add_web_page_previews=True,
-                            )
-                            await context.bot.restrict_chat_member(chat_id, user_id, permissions=perms)
-                        except Exception:
-                            pass
-                    await query.edit_message_text(
-                        "✅ Payment confirmed. Your purchase has been processed.",
-                        reply_markup=InlineKeyboardMarkup(
-                            [[InlineKeyboardButton("⬅️ Back", callback_data="pay:back")]]
-                        ),
-                    )
-                else:
-                    await query.edit_message_text(
-                        f"🔍 Payment status: {status}",
-                        reply_markup=InlineKeyboardMarkup(
-                            [[InlineKeyboardButton("🔄 Check Again", callback_data=f"pay:check:{invoice_id}")],
-                             [InlineKeyboardButton("⬅️ Back", callback_data="pay:back")]]
-                        ),
-                    )
             except Exception:
                 await query.answer("❌ Error checking payment status.")
+                return
+            status = result.get("status", "unknown")
+            if status == "completed":
+                try:
+                    await self.payment_service.process_payment_completion(invoice_id)
+                except Exception:
+                    pass
+                purpose = None
+                chat_id = None
+                user_id = None
+                try:
+                    rec = await self.payment_service.db.get_payment_by_identifier(invoice_id)
+                    purpose = (rec or {}).get("purpose")
+                    chat_id = (rec or {}).get("chat_id")
+                    user_id = (rec or {}).get("user_id")
+                except Exception:
+                    pass
+                if purpose == "fine" and chat_id and user_id:
+                    try:
+                        await context.bot.unban_chat_member(chat_id, user_id)
+                        link = None
+                        try:
+                            link_obj = await context.bot.create_chat_invite_link(chat_id, member_limit=1)
+                            link = getattr(link_obj, "invite_link", None)
+                        except Exception:
+                            link = None
+                        txt = "✅ Payment confirmed. Ban lifted."
+                        if link:
+                            txt += f"\n\n🔗 Invite: {link}"
+                        await query.edit_message_text(
+                            txt,
+                            reply_markup=InlineKeyboardMarkup(
+                                [[InlineKeyboardButton("⬅️ Back", callback_data="pay:back")]]
+                            ),
+                        )
+                        return
+                    except Exception:
+                        pass
+                if purpose == "unmute_fine" and chat_id and user_id:
+                    try:
+                        from telegram import ChatPermissions
+                        perms = ChatPermissions(
+                            can_send_messages=True,
+                            can_send_media_messages=True,
+                            can_send_other_messages=True,
+                            can_add_web_page_previews=True,
+                        )
+                        await context.bot.restrict_chat_member(chat_id, user_id, permissions=perms)
+                    except Exception:
+                        pass
+                await query.edit_message_text(
+                    "✅ Payment confirmed. Your purchase has been processed.",
+                    reply_markup=InlineKeyboardMarkup(
+                        [[InlineKeyboardButton("⬅️ Back", callback_data="pay:back")]]
+                    ),
+                )
+            else:
+                await query.edit_message_text(
+                    f"🔍 Payment status: {status}",
+                    reply_markup=InlineKeyboardMarkup(
+                        [[InlineKeyboardButton("🔄 Check Again", callback_data=f"pay:check:{invoice_id}")],
+                         [InlineKeyboardButton("⬅️ Back", callback_data="pay:back")]]
+                    ),
+                )
 
     async def _show_fine_payment(self, query, user_id: int):
         """Show fine payment options."""
@@ -402,6 +414,20 @@ class PaymentHandlers:
             reply_markup=InlineKeyboardMarkup(keyboard),
         )
 
+    async def _show_subscribe_payment(self, query, user_id: int, context: ContextTypes.DEFAULT_TYPE):
+        fee = getattr(__import__('config'), 'SUBSCRIPTION_FEE_USD', 10.0)
+        keyboard = [
+            [InlineKeyboardButton("💰 Heleket", callback_data="pay:gateway:subscribe:heleket")],
+            [InlineKeyboardButton("⬅️ Back", callback_data="pay:back")],
+        ]
+        await query.edit_message_text(
+            "🪪 <b>Subscribe Group</b>\n\n"
+            f"Monthly fee: <b>${fee:.2f} USD</b>\n\n"
+            "This activates the bot in the selected group.",
+            parse_mode="HTML",
+            reply_markup=InlineKeyboardMarkup(keyboard),
+        )
+
     async def _show_add_funds(self, query, user_id: int, context: ContextTypes.DEFAULT_TYPE):
         context.user_data["awaiting_addfunds_amount"] = True
         keyboard = [[InlineKeyboardButton("⬅️ Back", callback_data="pay:back")]]
@@ -453,7 +479,7 @@ class PaymentHandlers:
         """Process gateway selection and create invoice."""
         parts = data.split(":")
         purpose = parts[2]
-        gateway = parts[3]  # "cryptomus" or "heleket"
+        gateway = parts[3]
 
         # Determine amount
         if purpose == "fine":
@@ -478,9 +504,20 @@ class PaymentHandlers:
                 except Exception:
                     pass
             purpose_text = "unmute_fine"
+        elif purpose == "subscribe":
+            chat_id = context.user_data.get("pay_group_id") if hasattr(context, "user_data") else None
+            amount = getattr(__import__('config'), 'SUBSCRIPTION_FEE_USD', 10.0)
+            purpose_text = "group_subscription"
+        elif purpose == "custombot":
+            amount = getattr(__import__('config'), 'CUSTOM_BOT_FEE_USD', 20.0)
+            purpose_text = "custom_bot_fee"
         elif purpose == "addfunds":
             amount = context.user_data.get("addfunds_amount") or getattr(__import__('config'), 'SUBSCRIPTION_FEE_USD', 10.0)
             purpose_text = "add_funds"
+        elif purpose == "addgroupfunds":
+            chat_id = context.user_data.get("pay_group_id") if hasattr(context, "user_data") else None
+            amount = context.user_data.get("addfunds_amount") or getattr(__import__('config'), 'SUBSCRIPTION_FEE_USD', 10.0)
+            purpose_text = "add_group_funds"
         else:
             amount = 6.0
             purpose_text = purpose
@@ -495,6 +532,16 @@ class PaymentHandlers:
                 f"❌ Payment creation failed: {result.get('error', 'Unknown error')}"
             )
             return
+
+        if purpose == "custombot":
+            try:
+                req_id = context.user_data.get("custombot_request_id")
+                if req_id:
+                    import json as _json
+                    meta_str = _json.dumps({"custombot_request_id": int(req_id)})
+                    await self.payment_service.db.update_payment_metadata(result["invoice_id"], meta_str)
+            except Exception:
+                pass
 
         # Show payment URL
         keyboard = [

@@ -53,7 +53,7 @@ class PaymentConfigManager:
         Set or update gateway configuration.
 
         Args:
-            gateway_name: Gateway name (cryptomus/heleket)
+            gateway_name: Gateway name (heleket)
             config_data: Configuration data dict
             admin_id: Admin user ID who configured it
 
@@ -282,13 +282,7 @@ class PaymentConfigManager:
             return False
 
         # Check if required fields are set
-        if gateway_name == "cryptomus":
-            return bool(
-                config.get("api_key")
-                and config.get("merchant_id")
-                and config.get("enabled")
-            )
-        elif gateway_name == "heleket":
+        if gateway_name == "heleket":
             return bool(
                 config.get("api_key")
                 and config.get("shop_id")

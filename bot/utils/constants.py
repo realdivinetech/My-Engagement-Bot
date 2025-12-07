@@ -45,9 +45,7 @@ PAYMENT_FAILED = "failed"
 PAYMENT_EXPIRED = "expired"
 
 # Gateway constants
-GATEWAY_CRYPTOMUS = "cryptomus"
 GATEWAY_HELEKET = "heleket"
-# Backwards-compatible alias for the old misspelling
 GATEWAY_HELKET = GATEWAY_HELEKET
 
 # Reputation constants and scoring
@@ -87,7 +85,7 @@ BAN_REASONS = {
 }
 
 # Payment gateways
-PAYMENT_GATEWAYS = {"cryptomus": "Cryptomus", "heleket": "Heleket"}
+PAYMENT_GATEWAYS = {"heleket": "Heleket"}
 
 # Ban types
 BAN_TYPE_TEMPORARY = "temporary"

@@ -61,9 +61,9 @@ The engagement bot helps manage X/Twitter engagement sessions in Telegram groups
 ### Paid Mode
 **How it works:**
 - Purchase drop permission for each session
-- Choose payment method (Cryptomus or Heleket)
-- One payment = one drop permission
-- Automatic permission management
+ - Choose payment method (Heleket)
+ - One payment = one drop permission
+ - Automatic permission management
 
 **Process:**
 1. Use `/buydrop` to purchase permission
@@ -79,6 +79,10 @@ The engagement bot helps manage X/Twitter engagement sessions in Telegram groups
 - `https://x.com/username/status/123456`
 - `twitter.com/username/status/123456`
 - `x.com/username/status/123456`
+
+**Before you drop:**
+- Start the bot in DM so it can message you
+- Ensure the bot can DM you (privacy settings)
 
 **What happens when you drop:**
 1. Bot may delete your original message (depending on mode)
@@ -117,8 +121,9 @@ The engagement bot helps manage X/Twitter engagement sessions in Telegram groups
 - Conflicting usernames/XIDs will reduce reputation
 
 **Fixes:**
-- Use `/changexid @handle` to request corrections to your X handle
-- Wait for admin approval; you’ll be notified via DM
+- Use `/changexid @handle` to set or change your X handle
+- Auto‑approval applies when the handle isn’t mapped to another account
+- If the handle is in use, your request enters admin review
 
 ## Payment System
 
@@ -136,20 +141,27 @@ The engagement bot helps manage X/Twitter engagement sessions in Telegram groups
 - Instant permission after payment confirmation
 
 ### Payment Process
-1. **Choose Gateway**: Select Cryptomus or Helket
-2. **Create Payment**: Bot generates payment link
-3. **Complete Payment**: Follow payment instructions
-4. **Automatic Processing**: Bot confirms and grants access
-5. **Receive Confirmation**: Get success notification
+ 1. **Choose Gateway**: Select Heleket
+  2. **Create Payment**: Bot generates payment link
+  3. **Complete Payment**: Follow payment instructions
+  4. **Automatic Processing**: Bot confirms and grants access
+  5. **Receive Confirmation**: Get success notification
 
 ### Payment Commands
 ```
+/pay                     # Open payment menu in DM
 /buydrop                 # Purchase drop permission
 /payfine                 # Pay fine to unban (if banned)
 /payunmute               # Pay to unmute (if muted)
 /checkpayment            # Check payment status
 /pendingpayments         # View pending payments
 ```
+
+### Group Subscriptions
+- Some groups require a monthly subscription to keep the bot active.
+- Non‑paid groups are inactive for regular users; admins can still manage.
+- Subscribe from DM: open `/pay` → tap `🪪 Subscribe Group` → select your group → pay via Heleket.
+- A 7‑day free trial starts when the group is approved.
 
 ### Payment Security
 - Only pay through official bot payment links
@@ -197,6 +209,7 @@ The engagement bot helps manage X/Twitter engagement sessions in Telegram groups
 /support                # Contact support
 /manual                 # Read user manual
 /rules                  # View group rules
+ /custombot             # Request a premium single‑group bot (DM)
 ```
 
 ### Payment Commands

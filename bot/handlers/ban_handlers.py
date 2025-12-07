@@ -182,10 +182,6 @@ class BanHandlers:
             keyboard = [
                 [
                     InlineKeyboardButton(
-                        "💳 Pay with Cryptomus",
-                        callback_data=f"pay_fine_cryptomus_{ban_info['ban_id']}",
-                    ),
-                    InlineKeyboardButton(
                         "💰 Pay with Heleket",
                         callback_data=f"pay_fine_heleket_{ban_info['ban_id']}",
                     ),

@@ -4,9 +4,8 @@ This document describes the payment gateway integrations and API usage for the e
 
 ## Overview
 
-The bot supports two payment gateways:
-- **Cryptomus**: Cryptocurrency payment processor
-- **Helket**: Multi-currency payment processor
+The bot supports one payment gateway:
+- **Heleket**: Multi-currency payment processor
 
 ## Payment Flow
 
@@ -16,7 +15,7 @@ payment_data = {
     'user_id': 123456789,
     'chat_id': -1001234567890,
     'amount': 5.00,
-    'gateway': 'cryptomus',  # or 'helket'
+    'gateway': 'heleket',
     'purpose': 'fine',       # or 'drop_permission'
     'reference_id': ban_id   # optional reference
 }
@@ -32,48 +31,13 @@ status = await payment_service.check_payment_status(payment_id)
 ### 3. Payment Completion
 Payments are automatically processed via webhooks or periodic status checks.
 
-## Cryptomus Integration
+## Heleket Integration
+
+## Heleket Integration
 
 ### Configuration
 ```python
-cryptomus = CryptomusGateway(
-    api_key='your_api_key',
-    merchant_id='your_merchant_id'
-)
-```
-
-### API Endpoints
-- **Create Payment**: `POST /v1/payment`
-- **Check Status**: `GET /v1/payment/info`
-- **Webhook**: `POST /webhook/cryptomus`
-
-### Payment Data Format
-```json
-{
-    "amount": "5.00",
-    "currency": "USD",
-    "order_id": "order_123456",
-    "url_return": "https://your-bot.com/return",
-    "url_callback": "https://your-bot.com/webhook/cryptomus"
-}
-```
-
-### Response Format
-```json
-{
-    "state": 0,
-    "result": {
-        "uuid": "payment_uuid",
-        "url": "https://cryptomus.com/pay/uuid"
-    }
-}
-```
-
-## Helket Integration
-
-### Configuration
-```python
-helket = HelketGateway(
+heleket = HeleketGateway(
     api_key='your_api_key',
     shop_id='your_shop_id'
 )
@@ -82,7 +46,7 @@ helket = HelketGateway(
 ### API Endpoints
 - **Create Payment**: `POST /api/v1/payments`
 - **Check Status**: `GET /api/v1/payments/{id}`
-- **Webhook**: `POST /webhook/helket`
+- **Webhook**: `POST /webhook/heleket`
 
 ### Payment Data Format
 ```json
@@ -116,7 +80,7 @@ helket = HelketGateway(
 - `3`: Cancelled
 - `4`: Expired
 
-### Helket Status Codes
+### Heleket Status Codes
 - `pending`: Payment created, waiting for payment
 - `processing`: Payment being processed
 - `completed`: Payment successful
@@ -144,29 +108,14 @@ helket = HelketGateway(
 
 ## Webhook Handling
 
-### Cryptomus Webhook
+### Heleket Webhook
 ```python
-@app.route('/webhook/cryptomus', methods=['POST'])
-async def cryptomus_webhook():
+@app.route('/webhook/heleket', methods=['POST'])
+async def heleket_webhook():
     data = request.get_json()
     
     # Verify signature
-    if not verify_cryptomus_signature(data):
-        return {'error': 'Invalid signature'}, 400
-    
-    # Process payment update
-    await process_payment_update(data)
-    return {'status': 'ok'}
-```
-
-### Helket Webhook
-```python
-@app.route('/webhook/helket', methods=['POST'])
-async def helket_webhook():
-    data = request.get_json()
-    
-    # Verify signature
-    if not verify_helket_signature(data):
+    if not verify_heleket_signature(data):
         return {'error': 'Invalid signature'}, 400
     
     # Process payment update
@@ -177,21 +126,7 @@ async def helket_webhook():
 ## Security Considerations
 
 ### Signature Verification
-Always verify webhook signatures to ensure authenticity:
-
-```python
-def verify_cryptomus_signature(data):
-    expected_signature = hmac.new(
-        api_key.encode(),
-        json.dumps(data, sort_keys=True).encode(),
-        hashlib.sha256
-    ).hexdigest()
-    
-    return hmac.compare_digest(
-        expected_signature,
-        data.get('signature', '')
-    )
-```
+Always verify webhook signatures to ensure authenticity.
 
 ### API Key Management
 - Store API keys in environment variables
@@ -201,11 +136,7 @@ def verify_cryptomus_signature(data):
 
 ## Rate Limiting
 
-### Cryptomus Limits
-- 100 requests per minute per API key
-- 1000 requests per hour per merchant
-
-### Helket Limits
+### Heleket Limits
 - 60 requests per minute per API key
 - 3600 requests per hour per shop
 
@@ -213,15 +144,8 @@ def verify_cryptomus_signature(data):
 
 ### Test Mode Configuration
 ```python
-# Cryptomus test mode
-cryptomus = CryptomusGateway(
-    api_key='test_api_key',
-    merchant_id='test_merchant',
-    test_mode=True
-)
-
-# Helket test mode
-helket = HelketGateway(
+# Heleket test mode
+heleket = HeleketGateway(
     api_key='test_api_key',
     shop_id='test_shop',
     test_mode=True

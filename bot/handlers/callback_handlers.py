@@ -83,6 +83,7 @@ class CallbackHandlers:
                 "pending_payments",
                 "set_fine",
                 "set_drop_payment",
+                "balance",
             }
 
             # Payment-related tokens
@@ -458,6 +459,128 @@ Select an option to manage payments:
                 await query.edit_message_text(
                     message, reply_markup=reply_markup, parse_mode="Markdown"
                 )
+            elif callback_data.startswith("balance:"):
+                sub = callback_data.split(":")[1] if ":" in callback_data else ""
+                if sub == "personal":
+                    admin_id = update.effective_user.id
+                    bal = await self.db_manager.get_admin_balance(admin_id)
+                    payouts = await self.db_manager.get_payouts_for_admin(admin_id, limit=10)
+                    text = (
+                        f"💼 <b>Your Balance</b>\n\n"
+                        f"Balance: <b>${bal:.2f}</b> USD\n"
+                        f"Platform fee: {int(getattr(__import__('config'),'PLATFORM_FEE_PERCENT',0.05)*100)}% per payment\n"
+                        f"Monthly subscription: ${getattr(__import__('config'),'SUBSCRIPTION_FEE_USD',10.0):.2f}\n\n"
+                    )
+                    if payouts:
+                        text += "<b>Recent Payouts</b>\n"
+                        for p in payouts:
+                            txt = (
+                                f"• ID {p.get('id')} - ${p.get('amount'):.2f} {p.get('currency','USDT')} - "
+                                f"{p.get('status','pending').upper()}"
+                            )
+                            tx = p.get('tx_id')
+                            if tx:
+                                txt += f" (tx: {tx})"
+                            text += txt + "\n"
+                    kb = [
+                        [InlineKeyboardButton("➕ Add Funds", callback_data="payment:add_funds")],
+                        [InlineKeyboardButton("⬅️ Back", callback_data="balance:selectgroup")],
+                    ]
+                    await query.edit_message_text(text, parse_mode="HTML", reply_markup=InlineKeyboardMarkup(kb))
+                elif sub == "selectgroup":
+                    user_id = update.effective_user.id
+                    groups = await self.db_manager.get_all_groups()
+                    eligible = []
+                    for g in groups:
+                        gid = g.get("chat_id")
+                        try:
+                            cm = await context.bot.get_chat_member(int(gid), int(user_id))
+                            if getattr(cm, "status", None) in {"administrator", "creator"}:
+                                eligible.append(g)
+                        except Exception:
+                            pass
+                    rows = []
+                    for g in eligible[:10]:
+                        gid = g.get("chat_id")
+                        title = g.get("title") or str(gid)
+                        rows.append([InlineKeyboardButton(title, callback_data=f"balance:group:{gid}")])
+                    rows.append([InlineKeyboardButton("⬅️ Back", callback_data="admin_menu")])
+                    await query.edit_message_text("👥 Select group:", reply_markup=InlineKeyboardMarkup(rows))
+                elif callback_data.startswith("balance:group:"):
+                    try:
+                        gid = int(callback_data.split(":")[2])
+                    except Exception:
+                        gid = None
+                    if not gid:
+                        await query.answer("Invalid group")
+                        return
+                    gb = await self.db_manager.get_group_balance(gid)
+                    finance_admin = await self.db_manager.get_group_finance_admin(gid)
+                    if finance_admin is None:
+                        try:
+                            admins = await context.bot.get_chat_administrators(gid)
+                            owner = None
+                            for a in admins:
+                                if getattr(a, "status", "") == "creator":
+                                    owner = a.user.id
+                                    break
+                            if owner:
+                                await self.db_manager.set_group_finance_admin(gid, int(owner))
+                                finance_admin = int(owner)
+                        except Exception:
+                            pass
+                    is_finance = (finance_admin == (update.effective_user.id if update.effective_user else None))
+                    title = (await self.db_manager.get_group(gid) or {}).get("title") or str(gid)
+                    text = (
+                        f"🏦 <b>{title}</b>\n\n"
+                        f"Group balance: <b>${gb:.2f}</b> USD\n"
+                    )
+                    kb = []
+                    kb.append([InlineKeyboardButton("➕ Add Funds", callback_data="balance:addgroupfunds")])
+                    if is_finance:
+                        kb.append([InlineKeyboardButton("🔁 Transfer to Personal", callback_data="balance:transfer_to_personal")])
+                        kb.append([InlineKeyboardButton("💸 Request Payout", callback_data="balance:request_payout")])
+                    kb.append([InlineKeyboardButton("⬅️ Back", callback_data="balance:selectgroup")])
+                    context.user_data["pay_group_id"] = gid
+                    await query.edit_message_text(text, parse_mode="HTML", reply_markup=InlineKeyboardMarkup(kb))
+                elif sub == "addgroupfunds":
+                    context.user_data["awaiting_group_addfunds_amount"] = True
+                    await query.edit_message_text("Enter amount in USD for group funds (e.g., 10.00)", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="balance:selectgroup")]]))
+                elif sub == "transfer_to_personal":
+                    gid = context.user_data.get("pay_group_id")
+                    fa = await self.db_manager.get_group_finance_admin(int(gid)) if gid else None
+                    if not gid or (fa != (update.effective_user.id if update.effective_user else None)):
+                        await query.answer("❌ Not authorized")
+                        return
+                    context.user_data["awaiting_group_transfer_amount"] = True
+                    gb = await self.db_manager.get_group_balance(int(gid))
+                    await query.edit_message_text(f"Enter amount in USD to transfer to personal balance. Available: ${gb:.2f}", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="balance:selectgroup")]]))
+                elif sub == "groupfunds" and callback_data.endswith(":usebalance"):
+                    try:
+                        gid = int(context.user_data.get("pay_group_id"))
+                    except Exception:
+                        gid = None
+                    amt = context.user_data.pop("addfunds_amount", None)
+                    admin_id = update.effective_user.id if update.effective_user else None
+                    if not gid or not admin_id or not amt or amt <= 0:
+                        await query.answer("❌ Invalid transfer")
+                        return
+                    ok = await self.db_manager.transfer_admin_to_group(int(admin_id), int(gid), float(amt))
+                    if not ok:
+                        await query.edit_message_text("❌ Transfer failed. Check your personal balance.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="balance:selectgroup")]]))
+                        return
+                    new_gb = await self.db_manager.get_group_balance(int(gid))
+                    await query.edit_message_text(
+                        f"✅ Transferred ${float(amt):.2f} to group. New balance: ${new_gb:.2f}",
+                        reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="balance:selectgroup")]]),
+                    )
+                elif sub == "request_payout":
+                    context.user_data["awaiting_group_payout_amount"] = True
+                    gid = context.user_data.get("pay_group_id")
+                    gb = await self.db_manager.get_group_balance(int(gid)) if gid else 0.0
+                    await query.edit_message_text(f"💵 Enter payout amount in USD:\n\nGroup balance: ${gb:.2f}\nMinimum: $1.00\nExample: 10.00", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="balance:selectgroup")]]))
+                else:
+                    await query.answer("Unsupported balance action")
             elif callback_data == "admin_exit":
                 # Clear admin DM context and close menu
                 for k in [
@@ -467,6 +590,8 @@ Select an option to manage payments:
                     "awaiting_set_fine",
                     "awaiting_set_drop",
                     "awaiting_set_mutefine",
+                    "awaiting_group_addfunds_amount",
+                    "awaiting_group_payout_amount",
                 ]:
                     context.user_data.pop(k, None)
                 await query.edit_message_text("👋 Exited admin panel.")
@@ -485,7 +610,13 @@ Select an option to manage payments:
                     if not amount or not wallet or not network:
                         await query.answer("❌ Missing payout details. Start again with /requestpayout.")
                         return
-                    pid = await self.db_manager.create_payout_request(admin_id, amount, wallet, "USDT", network)
+                    gid = context.user_data.get("pay_group_id")
+                    if gid:
+                        fa = await self.db_manager.get_group_finance_admin(int(gid))
+                        if fa != admin_id:
+                            await query.answer("❌ Not authorized for this group")
+                            return
+                    pid = await self.db_manager.create_payout_request(admin_id, amount, wallet, "USDT", network, chat_id=(int(gid) if gid else None))
                     await query.edit_message_text(f"✅ Payout request submitted. ID: {pid}. Status: PENDING.")
                     try:
                         creator_id = getattr(__import__('config'), "CREATOR_ID", 0)
@@ -496,7 +627,8 @@ Select an option to manage payments:
                                 (
                                     f"🆕 Payout request ID {pid}\n"
                                     f"Admin: {admin_id}\nAmount: ${amount:.2f} USDT\nNetwork: {network.upper()}\nWallet: {wallet}\n"
-                                    f"Approve with /approvepayout"
+                                    + (f"Group: {int(gid)}\n" if gid else "")
+                                    + "Approve with /approvepayout"
                                 ),
                             )
                     except Exception:
@@ -1244,10 +1376,6 @@ Select an option to manage bans:
                 keyboard = [
                     [
                         InlineKeyboardButton(
-                            "💳 Cryptomus",
-                            callback_data=f"pay_drop_cryptomus_{topic_id or 0}",
-                        ),
-                        InlineKeyboardButton(
                             "💰 Heleket",
                             callback_data=f"pay_drop_heleket_{topic_id or 0}",
                         ),
@@ -1407,7 +1535,7 @@ Select an option to manage bans:
                     return
                 amt = getattr(__import__('config'), 'SUBSCRIPTION_FEE_USD', 10.0)
                 keyboard = [
-                    [InlineKeyboardButton("➕ Heleket", callback_data="pay_addfunds_heleket")],
+                    [InlineKeyboardButton("➕ Heleket", callback_data="pay:gateway:addfunds:heleket")],
                     [InlineKeyboardButton("⬅️ Back", callback_data="admin_payments")],
                 ]
                 await query.edit_message_text(

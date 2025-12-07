@@ -11,17 +11,14 @@ from ..utils.admin_check import admin_only
 
 logger = logging.getLogger(__name__)
 
-# Conversation states
+# Conversation states (Heleket-only)
 (
     GATEWAY_SELECT,
-    CRYPTOMUS_API_KEY,
-    CRYPTOMUS_MERCHANT_ID,
-    CRYPTOMUS_TEST_MODE,
     HELEKET_API_KEY,
     HELEKET_SHOP_ID,
     HELEKET_TEST_MODE,
     CONFIRM_CONFIG,
-) = range(8)
+) = range(5)
 
 
 class PaymentConfigHandlers:
@@ -45,7 +42,6 @@ class PaymentConfigHandlers:
                 return ConversationHandler.END
 
             keyboard = [
-                [InlineKeyboardButton("💎 Cryptomus", callback_data="setup_cryptomus")],
                 [InlineKeyboardButton("💳 Heleket", callback_data="setup_heleket")],
                 [InlineKeyboardButton("❌ Cancel", callback_data="cancel_setup")],
             ]
@@ -54,15 +50,11 @@ class PaymentConfigHandlers:
             message = """
 🔧 **Payment Gateway Setup**
 
-Select which payment gateway you want to configure:
+This deployment supports Heleket as the payment gateway.
 
-**Cryptomus** - Cryptocurrency payment processor
-**Heleket** - Multi-currency payment gateway
+You'll need to provide API credentials from your Heleket account.
 
-You'll need to provide API credentials from your gateway account.
-
-Sign up links (copy your API key from dashboard):
-• Cryptomus: https://app.cryptomus.com/signup/?ref=7YpR3P
+Sign up (copy your API key from dashboard):
 • Heleket: https://dash.heleket.com/signup?ref=0joDp6
 
 Note: In many cases, KYC may not be required to obtain an API key.
@@ -90,18 +82,7 @@ Note: In many cases, KYC may not be required to obtain an API key.
             await query.edit_message_text("❌ Gateway setup cancelled.")
             return ConversationHandler.END
 
-        if query.data == "setup_cryptomus":
-            context.user_data["gateway"] = "cryptomus"
-            await query.edit_message_text(
-                "💎 **Cryptomus Setup**\n\n"
-                "Sign up: https://app.cryptomus.com/signup/?ref=7YpR3P\n"
-                "Copy your **API Key** from the Cryptomus dashboard (API settings), then paste it here.\n\n"
-                "Send /cancel to abort setup.",
-                parse_mode="Markdown",
-            )
-            return CRYPTOMUS_API_KEY
-
-        elif query.data == "setup_heleket":
+        if query.data == "setup_heleket":
             context.user_data["gateway"] = "heleket"
             await query.edit_message_text(
                 "💳 **Heleket Setup**\n\n"
@@ -114,133 +95,7 @@ Note: In many cases, KYC may not be required to obtain an API key.
 
         return ConversationHandler.END
 
-    async def cryptomus_api_key(
-        self, update: Update, context: ContextTypes.DEFAULT_TYPE
-    ) -> int:
-        """Handle Cryptomus API key input."""
-        msg = update.effective_message
-        api_key = (msg.text or "").strip() if msg else ""
-
-        if not api_key or len(api_key) < 10:
-            await self._reply(
-                update, "❌ Invalid API key. Please enter a valid Cryptomus API key:"
-            )
-            return CRYPTOMUS_API_KEY
-
-        context.user_data["cryptomus_api_key"] = api_key
-
-        await self._reply(
-            update,
-            "✅ API Key saved.\n\n" "Now please enter your **Cryptomus Merchant ID**:",
-            parse_mode="Markdown",
-        )
-
-        return CRYPTOMUS_MERCHANT_ID
-
-    async def cryptomus_merchant_id(
-        self, update: Update, context: ContextTypes.DEFAULT_TYPE
-    ) -> int:
-        """Handle Cryptomus merchant ID input."""
-        msg = update.effective_message
-        merchant_id = (msg.text or "").strip() if msg else ""
-
-        if not merchant_id:
-            await self._reply(
-                update,
-                "❌ Invalid Merchant ID. Please enter a valid Cryptomus Merchant ID:",
-            )
-            return CRYPTOMUS_MERCHANT_ID
-
-        context.user_data["cryptomus_merchant_id"] = merchant_id
-
-        keyboard = [
-            [
-                InlineKeyboardButton(
-                    "✅ Test Mode (Recommended)", callback_data="test_mode_yes"
-                )
-            ],
-            [InlineKeyboardButton("🔴 Live Mode", callback_data="test_mode_no")],
-        ]
-        reply_markup = InlineKeyboardMarkup(keyboard)
-
-        await self._reply(
-            update,
-            "✅ Merchant ID saved.\n\n"
-            "**Select mode:**\n"
-            "• Test Mode - For testing (no real transactions)\n"
-            "• Live Mode - Real transactions with real money\n\n"
-            "⚠️ Use Test Mode first to verify everything works!",
-            reply_markup=reply_markup,
-            parse_mode="Markdown",
-        )
-
-        return CRYPTOMUS_TEST_MODE
-
-    async def cryptomus_test_mode(
-        self, update: Update, context: ContextTypes.DEFAULT_TYPE
-    ) -> int:
-        """Handle Cryptomus test mode selection."""
-        query = update.callback_query
-        await query.answer()
-
-        test_mode = query.data == "test_mode_yes"
-        context.user_data["test_mode"] = test_mode
-
-        # Compute callback URL tied to group id (unique per group)
-        try:
-            chat = update.effective_chat
-            group_id = (
-                chat.id
-                if chat and chat.type in ["group", "supergroup"]
-                else context.user_data.get("target_group")
-            )
-        except Exception:
-            group_id = None
-        try:
-            import config
-
-            base = getattr(config, "WEBHOOK_URL", "") or ""
-            if base:
-                callback_url = (
-                    f"{base.rstrip('/')}/payments/cryptomus/{group_id or 'global'}"
-                )
-            else:
-                callback_url = f"https://your-domain.example/engagement-bot/payments/cryptomus/{group_id or 'global'}"
-        except Exception:
-            callback_url = f"https://your-domain.example/engagement-bot/payments/cryptomus/{group_id or 'global'}"
-
-        # Save configuration
-        config_data = {
-            "api_key": context.user_data["cryptomus_api_key"],
-            "merchant_id": context.user_data["cryptomus_merchant_id"],
-            "test_mode": test_mode,
-            "enabled": True,
-            "metadata": {"callback_url": callback_url, "group_id": group_id},
-        }
-
-        success = await self.config_manager.set_gateway_config(
-            "cryptomus", config_data, update.effective_user.id
-        )
-
-        if success:
-            mode_text = "Test Mode" if test_mode else "Live Mode"
-            await query.edit_message_text(
-                f"✅ **Cryptomus configured successfully!**\n\n"
-                f"**Mode:** {mode_text}\n"
-                f"**Status:** Enabled\n\n"
-                f"If the gateway requires a callback/webhook URL, use:\n{callback_url}\n\n"
-                f"Use `/viewgateways` to see all configured gateways.\n"
-                f"Use `/togglegateway cryptomus` to enable/disable.",
-                parse_mode="Markdown",
-            )
-        else:
-            await query.edit_message_text(
-                "❌ Failed to save Cryptomus configuration. Please try again."
-            )
-
-        # Clear user data
-        context.user_data.clear()
-        return ConversationHandler.END
+    # Cryptomus configuration removed (Heleket-only deployment)
 
     async def heleket_api_key(
         self, update: Update, context: ContextTypes.DEFAULT_TYPE
@@ -406,9 +261,7 @@ Note: In many cases, KYC may not be required to obtain an API key.
                 message += f"• Status: {status}\n"
                 message += f"• Mode: {mode}\n"
 
-                if gateway_name == "cryptomus":
-                    message += f"• Merchant ID: {config['merchant_id'][:8]}...\n"
-                elif gateway_name == "heleket":
+                if gateway_name == "heleket":
                     message += f"• Shop ID: {config['shop_id'][:8]}...\n"
                 # Show callback URL snippet if stored
                 meta = config.get("metadata") or ""
@@ -427,9 +280,9 @@ Note: In many cases, KYC may not be required to obtain an API key.
                 message += f"• Last Updated: {config['last_updated'][:10]}\n\n"
 
             message += "\n**Commands:**\n"
-            message += "• `/setupgateway` - Configure new gateway\n"
-            message += "• `/togglegateway <name>` - Enable/disable gateway\n"
-            message += "• `/deletegateway <name>` - Remove gateway config"
+            message += "• `/setupgateway` - Configure Heleket gateway\n"
+            message += "• `/togglegateway heleket` - Enable/disable gateway\n"
+            message += "• `/deletegateway heleket` - Remove gateway config"
 
             await self._reply(update, message, parse_mode="Markdown")
 
@@ -449,16 +302,16 @@ Note: In many cases, KYC may not be required to obtain an API key.
                 await self._reply(
                     update,
                     "Usage: `/togglegateway <gateway_name>`\n\n"
-                    "Example: `/togglegateway cryptomus`",
+                    "Example: `/togglegateway heleket`",
                     parse_mode="Markdown",
                 )
                 return
 
             gateway_name = context.args[0].lower()
 
-            if gateway_name not in ["cryptomus", "heleket"]:
+            if gateway_name not in ["heleket"]:
                 await self._reply(
-                    update, "❌ Invalid gateway name. Use 'cryptomus' or 'heleket'."
+                    update, "❌ Invalid gateway name. Use 'heleket'."
                 )
                 return
 
@@ -503,7 +356,7 @@ Note: In many cases, KYC may not be required to obtain an API key.
                 await self._reply(
                     update,
                     "Usage: `/deletegateway <gateway_name>`\n\n"
-                    "Example: `/deletegateway cryptomus`\n\n"
+                    "Example: `/deletegateway heleket`\n\n"
                     "⚠️ This will permanently remove the gateway configuration!",
                     parse_mode="Markdown",
                 )
@@ -511,9 +364,9 @@ Note: In many cases, KYC may not be required to obtain an API key.
 
             gateway_name = context.args[0].lower()
 
-            if gateway_name not in ["cryptomus", "heleket"]:
+            if gateway_name not in ["heleket"]:
                 await self._reply(
-                    update, "❌ Invalid gateway name. Use 'cryptomus' or 'heleket'."
+                    update, "❌ Invalid gateway name. Use 'heleket'."
                 )
                 return
 

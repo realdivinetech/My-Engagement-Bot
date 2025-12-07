@@ -31,8 +31,7 @@ The Engagement Bot is a modular Telegram bot designed for managing X/Twitter eng
 - **Location**: `/bot/payments/`
 - **Components**:
   - `base_gateway.py` - Abstract gateway interface
-  - `cryptomus.py` - Cryptomus implementation
-  - `helket.py` - Helket implementation
+  - `heleket.py` - Heleket implementation
   - `payment_service.py` - Payment orchestration
 
 ### 4. Data Layer (Database)
@@ -75,7 +74,7 @@ User selects gateway
   ↓
 PaymentService.create_payment()
   ↓
-CryptomusGateway.create_invoice()
+HeleketGateway.create_invoice()
   ↓
 DatabaseManager.create_payment()
   ↓
@@ -218,7 +217,7 @@ users (1) ←→ (N) bans
 - **Framework**: python-telegram-bot 22.5
 - **Database**: SQLite (aiosqlite)
 - **HTTP Client**: aiohttp
-- **Payment APIs**: Cryptomus, Helket
+- **Payment API**: Heleket
 
 ## Deployment
 

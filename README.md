@@ -172,14 +172,13 @@ python main.py
 - **Handlers**: Process commands and messages
 - **Services**: Business logic (sessions, payments, bans)
 - **Database**: SQLite with async operations
-- **Payments**: Cryptomus & Helket integration
+- **Payments**: Heleket integration
 - **Utils**: Validation, formatting, admin checks
 
 ## 💳 Payment Integration
 
-### Supported Gateways
-- **Cryptomus**: Cryptocurrency payments
-- **Helket**: Multi-currency payments
+### Supported Gateway
+- **Heleket**: Multi-currency payments
 
 ### Payment Flows
 1. **Ban Appeals**: Users pay fine to lift bans
@@ -293,7 +292,7 @@ python main.py
 - Admin system with configurable settings
 - Topic mode with approval workflow
 - Reaction-based engagement (20/30 links)
- - Payment integration (Cryptomus + Heleket)
+ - Payment integration (Heleket)
 - Ban management with payment appeals
 - User reputation system
 - Comprehensive documentation

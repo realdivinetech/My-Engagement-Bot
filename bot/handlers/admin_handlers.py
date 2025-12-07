@@ -93,49 +93,14 @@ class AdminHandlers:
         try:
             if not await admin_only_dm(update, context):
                 return
-            admin_id = update.effective_user.id
-            bal = await self.db_manager.get_admin_balance(admin_id)
-            payouts = await self.db_manager.get_payouts_for_admin(admin_id, limit=10)
-
-            text = (
-                f"💼 <b>Your Balance</b>\n\n"
-                f"Balance: <b>${bal:.2f}</b> USD\n"
-                f"Platform fee: {int(config.PLATFORM_FEE_PERCENT * 100)}% per payment\n"
-                f"Monthly subscription: ${config.SUBSCRIPTION_FEE_USD:.2f}\n\n"
-            )
-            if payouts:
-                text += "<b>Recent Payouts</b>\n"
-                for p in payouts:
-                    text += (
-                        f"• ID {p.get('id')} - ${p.get('amount'):.2f} {p.get('currency','USDT')} - "
-                        f"{p.get('status','pending').upper()}"
-                    )
-                    tx = p.get('tx_id')
-                    if tx:
-                        text += f" (tx: {tx})"
-                    text += "\n"
-            else:
-                text += "No payout history yet.\n"
-
-            latest_pending = None
-            if payouts:
-                for p in payouts:
-                    if str(p.get("status", "")).lower() in {"pending", "process", "check"}:
-                        latest_pending = p
-                        break
             keyboard = [
                 [
-                    InlineKeyboardButton("➕ Add Funds", callback_data="payment:add_funds"),
-                    InlineKeyboardButton("💸 Request Payout", callback_data="payment:request_payout"),
-                ]
+                    InlineKeyboardButton("👤 Personal Balance", callback_data="balance:personal"),
+                    InlineKeyboardButton("👥 Group Balance", callback_data="balance:selectgroup"),
+                ],
+                [InlineKeyboardButton("⬅️ Back to Menu", callback_data="admin_menu")],
             ]
-            if latest_pending and latest_pending.get("id"):
-                keyboard.append([
-                    InlineKeyboardButton(
-                        f"📤 Check Payout #{latest_pending['id']}", callback_data=f"payout_check:{latest_pending['id']}"
-                    )
-                ])
-            await self._reply(update, text, parse_mode="HTML", reply_markup=InlineKeyboardMarkup(keyboard))
+            await self._reply(update, "💼 <b>Balance</b>\n\nSelect balance type:", parse_mode="HTML", reply_markup=InlineKeyboardMarkup(keyboard))
         except Exception as e:
             logger.error(f"Error in balance_cmd: {e}")
             await self._reply(update, "❌ Error loading balance.")
@@ -192,6 +157,58 @@ class AdminHandlers:
             logger.error(f"Error in approve_payout_cmd: {e}")
             await self._reply(update, "❌ Error starting approval.")
 
+    async def set_finance_admin_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        try:
+            uid = update.effective_user.id
+            superadmins = getattr(config, "ADMIN_IDS", []) or []
+            if uid not in superadmins:
+                await self._reply(update, "❌ Only superadmin can set finance admin.")
+                return
+            args = context.args or []
+            chat_id = None
+            admin_id = None
+            if len(args) >= 2:
+                try:
+                    chat_id = int(args[0])
+                    admin_id = int(args[1])
+                except Exception:
+                    await self._reply(update, "Usage: /setfinanceadmin <chat_id> <admin_id>")
+                    return
+            elif len(args) == 1:
+                try:
+                    chat_id = int(args[0])
+                except Exception:
+                    await self._reply(update, "Usage: /setfinanceadmin <chat_id> <admin_id>")
+                    return
+            else:
+                if update.effective_chat and update.effective_chat.type in {"group", "supergroup"}:
+                    chat_id = update.effective_chat.id
+                else:
+                    await self._reply(update, "Usage: /setfinanceadmin <chat_id> <admin_id>")
+                    return
+            if admin_id is None:
+                try:
+                    admins = await context.bot.get_chat_administrators(chat_id)
+                    owner = None
+                    for a in admins:
+                        if getattr(a, "status", "") == "creator":
+                            owner = a.user.id
+                            break
+                    admin_id = owner or (admins[0].user.id if admins else None)
+                except Exception:
+                    admin_id = None
+                if not admin_id:
+                    await self._reply(update, "❌ Could not determine group owner/admin.")
+                    return
+            ok = await self.db_manager.set_group_finance_admin(int(chat_id), int(admin_id))
+            if not ok:
+                await self._reply(update, "❌ Failed to set finance admin.")
+                return
+            await self._reply(update, f"✅ Finance admin set for {chat_id}: {admin_id}")
+        except Exception as e:
+            logger.error(f"Error in set_finance_admin_cmd: {e}")
+            await self._reply(update, "❌ Error setting finance admin.")
+
     async def handle_admin_text_input(
         self, update: Update, context: ContextTypes.DEFAULT_TYPE
     ) -> None:
@@ -209,6 +226,94 @@ class AdminHandlers:
                 return
             text = (msg_obj.text or "").strip()
             chat_id = context.user_data.get("target_group")
+
+            if context.user_data.get("awaiting_group_addfunds_amount"):
+                context.user_data.pop("awaiting_group_addfunds_amount", None)
+                try:
+                    amount = float(text)
+                    if amount <= 0:
+                        raise ValueError()
+                except Exception:
+                    await self._reply(update, "❌ Invalid amount. Enter a positive number.")
+                    return
+                context.user_data["addfunds_amount"] = amount
+                from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+                kb = InlineKeyboardMarkup(
+                    [
+                        [InlineKeyboardButton("⚡ From Personal Balance", callback_data="balance:groupfunds:usebalance")],
+                        [InlineKeyboardButton("💳 Heleket", callback_data="pay:gateway:addgroupfunds:heleket")],
+                        [InlineKeyboardButton("⬅️ Back", callback_data="balance:selectgroup")],
+                    ]
+                )
+                await self._reply(update, f"Amount set: ${amount:.2f}. Choose funding method:", reply_markup=kb)
+                return
+
+            if context.user_data.get("awaiting_group_payout_amount"):
+                context.user_data.pop("awaiting_group_payout_amount", None)
+                gid = context.user_data.get("pay_group_id")
+                try:
+                    amount = float(text)
+                    if amount <= 0:
+                        raise ValueError()
+                except Exception:
+                    await self._reply(update, "❌ Invalid amount. Enter a positive number.")
+                    return
+                if not gid:
+                    await self._reply(update, "⚠️ No group selected.")
+                    return
+                bal = await self.db_manager.get_group_balance(int(gid))
+                if amount > bal:
+                    await self._reply(update, f"❌ Insufficient group balance. Available: ${bal:.2f}.")
+                    return
+                fa = await self.db_manager.get_group_finance_admin(int(gid))
+                if fa != update.effective_user.id:
+                    await self._reply(update, "❌ You are not authorized for payouts in this group.")
+                    return
+                context.user_data["payout_amount"] = amount
+                context.user_data["awaiting_payout_network"] = True
+                from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+                kb = InlineKeyboardMarkup(
+                    [
+                        [InlineKeyboardButton("Arbitrum One", callback_data="payout_network:arbitrum")],
+                        [InlineKeyboardButton("BSC (BEP-20)", callback_data="payout_network:bsc")],
+                        [InlineKeyboardButton("ETH (ERC-20)", callback_data="payout_network:eth")],
+                        [InlineKeyboardButton("Polygon (ERC-20)", callback_data="payout_network:polygon")],
+                        [InlineKeyboardButton("Solana", callback_data="payout_network:solana")],
+                        [InlineKeyboardButton("TON", callback_data="payout_network:ton")],
+                        [InlineKeyboardButton("Tron (TRC-20)", callback_data="payout_network:tron")],
+                    ]
+                )
+                await self._reply(update, "🌐 Select USDT network for payout:", reply_markup=kb)
+                return
+
+            if context.user_data.get("awaiting_group_transfer_amount"):
+                context.user_data.pop("awaiting_group_transfer_amount", None)
+                gid = context.user_data.get("pay_group_id")
+                try:
+                    amount = float(text)
+                    if amount <= 0:
+                        raise ValueError()
+                except Exception:
+                    await self._reply(update, "❌ Invalid amount. Enter a positive number.")
+                    return
+                if not gid:
+                    await self._reply(update, "⚠️ No group selected.")
+                    return
+                bal = await self.db_manager.get_group_balance(int(gid))
+                if amount > bal:
+                    await self._reply(update, f"❌ Insufficient group balance. Available: ${bal:.2f}.")
+                    return
+                fa = await self.db_manager.get_group_finance_admin(int(gid))
+                if fa != update.effective_user.id:
+                    await self._reply(update, "❌ You are not authorized for this group.")
+                    return
+                ok = await self.db_manager.transfer_group_to_admin(int(gid), int(update.effective_user.id), amount)
+                if not ok:
+                    await self._reply(update, "❌ Transfer failed.")
+                    return
+                new_gb = await self.db_manager.get_group_balance(int(gid))
+                await self._reply(update, f"✅ Transferred ${amount:.2f} to personal. Group balance: ${new_gb:.2f}")
+                return
 
             # Ban days input
             if context.user_data.get("awaiting_ban_days"):
@@ -571,15 +676,32 @@ class AdminHandlers:
                     external_id=ext_id,
                 )
 
-                # Deduct admin balance upon approval
                 try:
-                    if admin_id and amount > 0:
-                        await self.db_manager.update_admin_balance(
-                            admin_id,
+                    import aiosqlite
+                    chat_id_for_payout = None
+                    async with aiosqlite.connect(self.db_manager.db_path) as db:
+                        db.row_factory = aiosqlite.Row
+                        async with db.execute(
+                            "SELECT chat_id FROM payouts WHERE id = ?",
+                            (pid,),
+                        ) as cur:
+                            row2 = await cur.fetchone()
+                            chat_id_for_payout = int(row2["chat_id"]) if row2 and row2["chat_id"] is not None else None
+                    if chat_id_for_payout:
+                        await self.db_manager.update_group_balance(
+                            chat_id_for_payout,
                             -amount,
                             reason="payout_approved",
                             metadata=f"payout:{pid},tx:{tx_id or 'n/a'}",
                         )
+                    else:
+                        if admin_id and amount > 0:
+                            await self.db_manager.update_admin_balance(
+                                admin_id,
+                                -amount,
+                                reason="payout_approved",
+                                metadata=f"payout:{pid},tx:{tx_id or 'n/a'}",
+                            )
                 except Exception:
                     pass
 
@@ -928,19 +1050,83 @@ class AdminHandlers:
     ) -> None:
         """Handle /approvegroup - approve/register the current group for bot usage (admin-only)."""
         try:
-            if not await admin_only(update, context):
+            chat = update.effective_chat
+            user = update.effective_user
+            creator_id = getattr(config, "CREATOR_ID", 0)
+
+            # Allow creator to approve any group from DM via /approvegroup <group_id>
+            if chat.type == "private" and user and int(user.id) == int(creator_id):
+                if not context.args:
+                    await self._reply(update, "Usage: /approvegroup <group_id>")
+                    return
+                try:
+                    chat_id = int(context.args[0])
+                except Exception:
+                    await self._reply(update, "❌ Invalid group id.")
+                    return
+                title = None
+                try:
+                    grp = await context.bot.get_chat(chat_id)
+                    title = getattr(grp, "title", None)
+                except Exception:
+                    title = None
+                # Ensure group record exists
+                await self.db_manager.add_group(chat_id, title or "Unknown")
+                # Approve and set default mode to session, start trial
+                await self.db_manager.set_group_approved(chat_id, True)
+                try:
+                    await self.db_manager.start_group_trial(chat_id)
+                except Exception:
+                    pass
+                try:
+                    admins = await context.bot.get_chat_administrators(chat_id)
+                    owner = None
+                    for a in admins:
+                        if getattr(a, "status", "") == "creator":
+                            owner = a.user.id
+                            break
+                    finance_id = owner or (admins[0].user.id if admins else None)
+                    if finance_id:
+                        await self.db_manager.set_group_finance_admin(int(chat_id), int(finance_id))
+                except Exception:
+                    pass
+                await self._reply(
+                    update,
+                    f"✅ Group approved: {title or chat_id}\nID: {chat_id}\nDefault mode set to Session.",
+                )
                 return
 
-            chat = update.effective_chat
+            # Normal path: run in the target group as an admin
+            if not await admin_only(update, context):
+                return
             if chat.type not in ["group", "supergroup"]:
                 await self._reply(update, "❌ Use this command in the target group.")
                 return
-
             chat_id = chat.id
             # Ensure group record exists
             await self.db_manager.add_group(chat_id, chat.title or "Unknown")
             # Approve and set default mode to session
             await self.db_manager.set_group_approved(chat_id, True)
+            try:
+                await self.db_manager.start_group_trial(chat_id)
+            except Exception:
+                pass
+            try:
+                await self.db_manager.start_group_trial(chat_id)
+            except Exception:
+                pass
+            try:
+                admins = await context.bot.get_chat_administrators(chat_id)
+                owner = None
+                for a in admins:
+                    if getattr(a, "status", "") == "creator":
+                        owner = a.user.id
+                        break
+                finance_id = owner or (admins[0].user.id if admins else None)
+                if finance_id:
+                    await self.db_manager.set_group_finance_admin(int(chat_id), int(finance_id))
+            except Exception:
+                pass
 
             await self._reply(
                 update,
@@ -1599,7 +1785,7 @@ class AdminHandlers:
 • `/deletegateway <name>` - Remove gateway
 
 **Gateway Management:**
-Use `/setupgateway` to configure Cryptomus or Heleket payment gateways.
+Use `/setupgateway` to configure the Heleket payment gateway.
             """
 
             await self._reply(update, settings_text, parse_mode="Markdown")
@@ -1615,15 +1801,17 @@ Use `/setupgateway` to configure Cryptomus or Heleket payment gateways.
         try:
             if not await admin_only(update, context):
                 return
-            text = (
-                "🛠️ **Admin Commands**\n\n"
-                "• /admin — DM admin panel (select group, manage sessions/topics/payments/bans)\n"
-                "• /approvegroup — Approve/register this group (run in group)\n"
-                "• /topics — Manage topics and modes\n"
-                "• /settopicmode — Set topic mode (session or links:N)\n"
-                "• /setsignout — Set signout topic\n"
-                "• /setlinkscount — Set reaction requirement for Links Mode\n"
-                "• /setmaxdrops — Set maximum drops per session (session mode)\n"
+                text = (
+                    "🛠️ **Admin Commands**\n\n"
+                    "• /admin — DM admin panel (select group, manage sessions/topics/payments/bans)\n"
+                    "• /approvegroup — Approve/register a group\n"
+                    "   - Run in group (admin only), or\n"
+                    "   - In DM as creator: /approvegroup <group_id>\n"
+                    "• /topics — Manage topics and modes\n"
+                    "• /settopicmode — Set topic mode (session or links:N)\n"
+                    "• /setsignout — Set signout topic\n"
+                    "• /setlinkscount — Set reaction requirement for Links Mode\n"
+                    "• /setmaxdrops — Set maximum drops per session (session mode)\n"
                 "• /startsession — Start session (group or topic)\n"
                 "• /endsession — End session and start signout\n"
                 "• /signout — Start signout period manually\n"
@@ -1668,7 +1856,11 @@ Use `/setupgateway` to configure Cryptomus or Heleket payment gateways.
                 "/topics, /settopicmode <topic_id> <session|links:N>, /setsignout, /setlinkscount\n\n"
                 "Payments:\n"
                 "Admin: /balance, /requestpayout, /checkpayout, /approvepayout\n"
-                "Users: /payfine, /payunmute, /buydrop, /checkpayment, /pendingpayments\n\n"
+                "Users: /payfine, /payunmute, /buydrop, /checkpayment, /pendingpayments, /pay\n\n"
+                "Subscriptions:\n"
+                "Per-group subscriptions via /pay → Subscribe Group. New approvals start a 7-day trial. Unpaid groups remain inactive for non-admins.\n\n"
+                "Custom Bot:\n"
+                "/custombot (DM) intake: bot name, superadmin usernames → Heleket fee → creator receives bot name, usernames, and resolved admin IDs. One group per custom bot; per-group subscription applies (with 7-day trial).\n\n"
                 "Moderation:\n"
                 "/warn, /removewarn, /warndefaulters, /mutedefaulters, /bandefaulters\n"
                 "/ban, /unban, /mute, /unmute, /appeal\n\n"
@@ -1690,6 +1882,41 @@ Use `/setupgateway` to configure Cryptomus or Heleket payment gateways.
                 await self._reply(update, "📖 Admin Manual\n\nUse /admincommands for a concise list.")
             except Exception:
                 pass
+
+    async def superadminmanual_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        try:
+            # Only platform owner/superadmins in DM
+            if not await admin_only_dm(update, context):
+                return
+            uid = update.effective_user.id if update.effective_user else 0
+            superadmins = getattr(config, "ADMIN_IDS", []) or []
+            if int(uid) not in [int(x) for x in superadmins]:
+                await self._reply(update, "❌ Superadmin access required.")
+                return
+            text = (
+                "📖 Superadmin Manual\n\n"
+                "Finance:\n"
+                "/approvepayout <id> — Approve payout requests\n"
+                "/checkpayout <id> — Check payout status\n"
+                "/setfinanceadmin <chat_id> <admin_id> — Assign finance admin for group\n\n"
+                "Payments:\n"
+                "Gateways are centrally configured; you can manage Heleket via DM.\n"
+                "/setupgateway — Configure Heleket gateway (DM)\n"
+                "/viewgateways — View configured gateways (DM)\n"
+                "/togglegateway <name> — Enable/disable a gateway (DM)\n"
+                "/deletegateway <name> — Remove gateway configuration (DM)\n\n"
+                "Groups:\n"
+                "/approvegroup — Approve/register group (DM: /approvegroup <group_id>)\n\n"
+                "Security & Ops:\n"
+                "Monitor admin balances (/balance), payouts, and pending payments.\n"
+                "Review defaulters and bans using admin tools.\n"
+                "Creator Options:\n"
+                "/set_support_username <username> — Set support contact username (DM)\n"
+            )
+            await self._reply(update, text)
+        except Exception as e:
+            logger.error(f"Error in superadminmanual_cmd: {e}")
+            await self._reply(update, "❌ Error loading superadmin manual.")
 
     async def stats_cmd(
         self, update: Update, context: ContextTypes.DEFAULT_TYPE
@@ -1716,6 +1943,23 @@ Use `/setupgateway` to configure Cryptomus or Heleket payment gateways.
         except Exception as e:
             logger.error(f"Error in stats_cmd: {e}")
             await self._reply(update, "❌ Error loading stats.")
+
+    async def set_support_username_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        try:
+            if not await admin_only_dm(update, context):
+                return
+            if not context.args:
+                await self._reply(update, "Usage: /set_support_username <username>")
+                return
+            username = context.args[0].strip()
+            ok = await self.db_manager.set_support_username(username)
+            if ok:
+                await self._reply(update, f"✅ Support username set to {username}")
+            else:
+                await self._reply(update, "❌ Failed to save support username.")
+        except Exception as e:
+            logger.error(f"Error in set_support_username_cmd: {e}")
+            await self._reply(update, "❌ Error setting support username.")
 
     async def scam_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         try:
@@ -1905,9 +2149,27 @@ Use `/setupgateway` to configure Cryptomus or Heleket payment gateways.
             except Exception:
                 await self._reply(update, "❌ Provide a valid numeric Telegram ID.")
                 return
+            # Check for pending value and conflict before approval
+            pend_list = await self.db_manager.get_pending_xid_changes()
+            pending_rec = None
+            for r in (pend_list or []):
+                try:
+                    if int(r.get("tg_id")) == int(tg_target):
+                        pending_rec = r
+                        break
+                except Exception:
+                    continue
+            if not pending_rec or not pending_rec.get("pending_x"):
+                await self._reply(update, "No pending XID change for that user.")
+                return
+            desired = str(pending_rec.get("pending_x")).lstrip("@")
+            mapped = await self.db_manager.get_tg_by_xid(desired)
+            if mapped is not None and int(mapped) != int(tg_target):
+                await self._reply(update, f"❌ Cannot approve: '@{desired}' is already assigned to another account ({mapped}).")
+                return
             new_x = await self.db_manager.approve_xid_change(tg_target)
             if not new_x:
-                await self._reply(update, "No pending XID change for that user.")
+                await self._reply(update, "❌ Approval failed (possibly conflicting handle).")
                 return
             await self._reply(
                 update, f"✅ Approved XID change for {tg_target} → {new_x}"

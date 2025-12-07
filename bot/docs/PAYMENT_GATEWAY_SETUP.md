@@ -4,10 +4,9 @@
 
 Payments are centrally managed in this bot instance. API credentials are stored securely in the database and used by the payment service. Admins do not configure gateways via commands in this deployment; instead, use the payment operations commands for payouts and user payment monitoring.
 
-## Supported Payment Gateways
+## Supported Payment Gateway
 
-1. **Cryptomus** - Cryptocurrency payment processor
-2. **Heleket** - Multi-currency payment gateway
+1. **Heleket** - Multi-currency payment gateway
 
 ## Deployment Notes
 
@@ -137,9 +136,8 @@ If you're upgrading from the old environment variable system:
    ```
 
 2. **Remove Payment Gateway Variables**:
-   - Delete `CRYPTOMUS_API_KEY`, `CRYPTOMUS_MERCHANT_ID`
-   - Delete `HELKET_API_KEY`, `HELKET_SHOP_ID`
-   - These are no longer used
+  - Delete `HELEKET_API_KEY`, `HELEKET_SHOP_ID`
+  - These are no longer used
 
 3. **Configure Through Bot**:
    - Start the bot
@@ -195,16 +193,16 @@ Here's a complete example of setting up and using a payment gateway:
 /setupgateway
 
 # 2. Bot presents gateway options
-# Admin selects "💎 Cryptomus"
+# Admin selects "💳 Heleket"
 
 # 3. Admin enters API credentials
 # API Key: abc123def456...
-# Merchant ID: merchant_789...
+# Shop ID: shop_789...
 
 # 4. Admin selects Test Mode
 
 # 5. Bot confirms configuration
-✅ Cryptomus configured successfully!
+✅ Heleket configured successfully!
 Mode: Test Mode
 Status: Enabled
 
@@ -218,7 +216,7 @@ Status: Enabled
 # User completes payment
 
 # 9. Admin switches to Live Mode when ready
-/togglegateway cryptomus
+/togglegateway heleket
 ```
 
 ## Conclusion
@@ -276,7 +274,7 @@ HELKET_SHOP_ID=your_shop_id
 /setupgateway
 ```
 - Step-by-step guided setup
-- Choose between Cryptomus or Helket
+- Heleket-only integration
 - Enter API credentials securely
 - Select Test or Live mode
 - Instant activation
@@ -319,7 +317,7 @@ HELKET_SHOP_ID=your_shop_id
    ```
    /setupgateway
    ```
-   Follow the interactive prompts to configure Cryptomus or Helket.
+   Follow the interactive prompts to configure Heleket.
 
 4. **Verify configuration**:
    ```

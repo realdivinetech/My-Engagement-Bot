@@ -6,7 +6,7 @@ Completely rebuilt and modularized system.
 import logging
 import asyncio
 import warnings
-from telegram.ext import Application, CommandHandler, MessageHandler, CallbackQueryHandler, filters
+from telegram.ext import Application, CommandHandler, MessageHandler, CallbackQueryHandler, ConversationHandler, filters
 from telegram.warnings import PTBUserWarning
 
 # Import configuration from config.py (single source of truth)
@@ -24,7 +24,14 @@ from bot.handlers.session_handlers import SessionHandlers
 from bot.handlers.topic_handlers import TopicHandlers
 from bot.handlers.group_lifecycle_handlers import GroupLifecycleHandlers
 from bot.handlers.payment_handlers import PaymentHandlers
-# PaymentConfigHandlers removed from runtime registration; payments are centrally managed
+from bot.handlers.payment_config_handlers import (
+    PaymentConfigHandlers,
+    GATEWAY_SELECT,
+    HELEKET_API_KEY,
+    HELEKET_SHOP_ID,
+    HELEKET_TEST_MODE,
+)
+# Defaulter commands are implemented in modular handlers (BanHandlers)
 # Defaulter commands are implemented in modular handlers (BanHandlers)
 
 
@@ -86,7 +93,7 @@ class EngagementBot:
                 'topic': TopicHandlers(self.db_manager),
                 'group_lifecycle': GroupLifecycleHandlers(self.db_manager),
                 'payment': PaymentHandlers(self.payment_service),
-                'payment_config': None
+                'payment_config': PaymentConfigHandlers(self.db_path)
             }
 
             logger.info("All handlers initialized successfully")
@@ -101,7 +108,55 @@ class EngagementBot:
             # Create application
             self.application = Application.builder().token(self.token).build()
 
-            # Payment gateways are centrally managed; admin gateway commands are unregistered
+            # Payment gateway configuration (superadmin-only via DM)
+            conv_setupgateway = ConversationHandler(
+                entry_points=[
+                    CommandHandler(
+                        "setupgateway",
+                        self.handlers['payment_config'].setup_payment_gateway,
+                        filters=_filters.ChatType.PRIVATE,
+                    )
+                ],
+                states={
+                    GATEWAY_SELECT: [
+                        CallbackQueryHandler(
+                            self.handlers['payment_config'].gateway_selected,
+                            pattern=r"^(setup_heleket|cancel_setup)$",
+                        )
+                    ],
+                    HELEKET_API_KEY: [
+                        MessageHandler(
+                            _filters.TEXT & ~_filters.COMMAND & _filters.ChatType.PRIVATE,
+                            self.handlers['payment_config'].heleket_api_key,
+                        )
+                    ],
+                    HELEKET_SHOP_ID: [
+                        MessageHandler(
+                            _filters.TEXT & ~_filters.COMMAND & _filters.ChatType.PRIVATE,
+                            self.handlers['payment_config'].heleket_shop_id,
+                        )
+                    ],
+                    HELEKET_TEST_MODE: [
+                        CallbackQueryHandler(
+                            self.handlers['payment_config'].heleket_test_mode,
+                            pattern=r"^(test_mode_yes|test_mode_no)$",
+                        )
+                    ],
+                },
+                fallbacks=[
+                    CommandHandler(
+                        "cancel",
+                        self.handlers['payment_config'].cancel_setup,
+                        filters=_filters.ChatType.PRIVATE,
+                    )
+                ],
+                per_message=True,
+            )
+            self.application.add_handler(conv_setupgateway)
+
+            self.application.add_handler(CommandHandler("viewgateways", self.handlers['payment_config'].view_gateways, filters=_filters.ChatType.PRIVATE))
+            self.application.add_handler(CommandHandler("togglegateway", self.handlers['payment_config'].toggle_gateway, filters=_filters.ChatType.PRIVATE))
+            self.application.add_handler(CommandHandler("deletegateway", self.handlers['payment_config'].delete_gateway, filters=_filters.ChatType.PRIVATE))
 
             from telegram.ext import CommandHandler
             async def route_balance(update, context):
@@ -128,6 +183,7 @@ class EngagementBot:
             # Admin commands overview
             self.application.add_handler(CommandHandler("admincommands", self.handlers['admin'].handle_admin_commands, filters=_filters.ChatType.PRIVATE))
             self.application.add_handler(CommandHandler("adminmanual", self.handlers['admin'].adminmanual_cmd, filters=_filters.ChatType.PRIVATE))
+            self.application.add_handler(CommandHandler("superadminmanual", self.handlers['admin'].superadminmanual_cmd, filters=_filters.ChatType.PRIVATE))
             self.application.add_handler(CommandHandler("approvegroup", self.handlers['admin'].approve_group_cmd))
             self.application.add_handler(CommandHandler("topics", self.handlers['admin'].handle_topics_command, filters=_filters.ChatType.GROUPS))
             self.application.add_handler(CommandHandler("settopicmode", self.handlers['admin'].set_topic_mode))
@@ -161,8 +217,11 @@ class EngagementBot:
             self.application.add_handler(CommandHandler("requestpayout", self.handlers['admin'].request_payout_cmd))
             self.application.add_handler(CommandHandler("checkpayout", self.handlers['admin'].check_payout_cmd))
             self.application.add_handler(CommandHandler("approvepayout", self.handlers['admin'].approve_payout_cmd))
+            self.application.add_handler(CommandHandler("setfinanceadmin", self.handlers['admin'].set_finance_admin_cmd))
             # Admin stats
             self.application.add_handler(CommandHandler("stats", self.handlers['admin'].stats_cmd))
+            # Creator/support configuration
+            self.application.add_handler(CommandHandler("set_support_username", self.handlers['admin'].set_support_username_cmd, filters=_filters.ChatType.PRIVATE))
             # Scam review
             self.application.add_handler(CommandHandler("scam", self.handlers['admin'].scam_cmd))
             # Giveaway
@@ -189,6 +248,7 @@ class EngagementBot:
             self.application.add_handler(CommandHandler("commands", self.handlers['user'].handle_commands))
             # Support system
             self.application.add_handler(CommandHandler("support", self.handlers['user'].handle_support))
+            self.application.add_handler(CommandHandler("custombot", self.handlers['user'].handle_custombot, filters=_filters.ChatType.PRIVATE))
 
             # Session commands
             self.application.add_handler(CommandHandler("startsession", self.handlers['session'].start_session))
@@ -226,12 +286,15 @@ class EngagementBot:
             self.application.add_handler(CommandHandler("checkpayment", self.handlers['payment'].check_payment_status, filters=_filters.ChatType.PRIVATE))
             self.application.add_handler(CommandHandler("payfine", self.handlers['payment'].cmd_pay_fine, filters=_filters.ChatType.PRIVATE))
             self.application.add_handler(CommandHandler("payunmute", self.handlers['payment'].cmd_pay_unmute, filters=_filters.ChatType.PRIVATE))
+            self.application.add_handler(CommandHandler("pay", self.handlers['payment'].cmd_pay, filters=_filters.ChatType.PRIVATE))
 
             # Message handlers
             # Admin DM text flows
             self.application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND & filters.ChatType.PRIVATE, self.handlers['admin'].handle_admin_text_input))
             # Payment amount/link entry (DM only)
             self.application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND & filters.ChatType.PRIVATE, self.handlers['payment'].handle_payment_text_input))
+            # User DM intake flows
+            self.application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND & filters.ChatType.PRIVATE, self.handlers['user'].handle_user_text_input))
             # Inline warning removal callback (admin-only)
             self.application.add_handler(CallbackQueryHandler(self.handlers['admin'].removewarn_callback, pattern=r"^removewarn:\d+$"))
             # Payment-specific callbacks (route early)
@@ -375,7 +438,27 @@ class EngagementBot:
                                             "✅ Payment confirmed.\n\n"
                                             "Reply to this message with your X/Twitter link. If a session is not active in the selected group, it will be queued and posted automatically when the session starts."
                                         )
+                                    elif purpose == "group_subscription":
+                                        msg = "✅ Subscription activated for the selected group."
                                     await context.bot.send_message(chat_id=int(row["user_id"]), text=msg)
+                                    if purpose == "custom_bot_fee":
+                                        try:
+                                            creator_id = getattr(__import__('config'), "CREATOR_ID", 0)
+                                            if creator_id:
+                                                req = await self.db_manager.get_latest_custom_bot_request(int(row["user_id"]))
+                                                if req:
+                                                    usernames = req.get("superadmin_usernames") or req.get("superadmin_ids") or ""
+                                                    ids = req.get("superadmin_ids_resolved") or req.get("superadmin_ids") or ""
+                                                    txt = (
+                                                        "🆕 Custom Bot Paid\n\n"
+                                                        f"User: {row['user_id']}\n"
+                                                        f"Name: {req.get('bot_name')}\n"
+                                                        f"Superadmin Usernames: {usernames}\n"
+                                                        f"Superadmin IDs: {ids}\n"
+                                                    )
+                                                    await context.bot.send_message(chat_id=int(creator_id), text=txt)
+                                        except Exception:
+                                            pass
                                 except Exception:
                                     pass
                             elif status in {"failed", "expired"}:

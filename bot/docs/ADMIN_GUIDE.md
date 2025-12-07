@@ -90,6 +90,7 @@ Topics are separate discussion threads within your group. Each topic can have it
 3. Configure each topic with `/settopicmode`
 4. For session topics, set signout topic with `/setsignout`
 5. Approve topics for bot operation
+6. Ask users to start the bot in DM; first‑time drops require DM availability
 
 ### Example Topic Configuration
 ```
@@ -139,20 +140,38 @@ Topics are separate discussion threads within your group. Each topic can have it
 /approvepayout <id>      # Approve payout (owner)
 ```
 
-### User Payment Commands
-```
-/payfine                 # Pay fine to unban
-/payunmute               # Pay to unmute
-/buydrop                 # Purchase drop permission
-/checkpayment            # Check payment status
-/pendingpayments         # View pending payments
-```
+Notes:
+- Finance admin per group controls payout eligibility; default is auto‑set to the group owner on approval
+- Group selection comes first for payout/balance flows; only the finance admin sees payout options
 
-### Payment Monitoring
-- Monitor payment success rates
-- Track revenue by payment method
-- Review failed payments
-- Handle customer support issues
+ ### User Payment Commands
+ ```
+ /pay                     # Open payment menu in DM
+ /payfine                 # Pay fine to unban
+ /payunmute               # Pay to unmute
+ /buydrop                 # Purchase drop permission
+ /checkpayment            # Check payment status
+ /pendingpayments         # View pending payments
+ ```
+
+ ### Payment Monitoring
+  - Monitor payment success rates
+  - Track revenue by payment method
+  - Review failed payments
+  - Handle customer support issues
+
+### Group Subscriptions (Multi‑Tenant)
+- Each group has its own subscription; unpaid groups are inactive for non‑admins.
+- Approving a group starts a 7‑day free trial automatically.
+- Admin messages bypass inactivity gating; normal users require active subscription or trial.
+- To subscribe: users open `/pay` in DM → choose `🪪 Subscribe Group` → select the target group → pay via Heleket.
+- Subscription fee is configurable via `SUBSCRIPTION_FEE_USD`.
+
+### Custom Bot (Premium)
+- Users request a premium single‑group bot using `/custombot` in DM.
+- Intake collects bot name and superadmin IDs; payment of a configurable fee (default $20) is required.
+- After payment, you receive a notification with request details (requires `CREATOR_ID`).
+- Custom bots are limited to one group; subscription for that group is separate and starts with a 7‑day trial upon approval.
 
 ## Ban Management
 
@@ -178,12 +197,12 @@ Topics are separate discussion threads within your group. Each topic can have it
 /ban @user minor_violation 6     # 6-hour ban for minor violation
 ```
 
-### Ban Appeal Process
-1. User receives ban notification with fine amount
-2. User chooses payment method (Cryptomus/Helket)
-3. User completes payment
-4. Bot automatically lifts ban and sends invite link
-5. Admin receives notification of paid appeal
+ ### Ban Appeal Process
+ 1. User receives ban notification with fine amount
+ 2. User chooses payment method (Heleket)
+ 3. User completes payment
+ 4. Bot automatically lifts ban and sends invite link
+ 5. Admin receives notification of paid appeal
 
 ### Ban Management Best Practices
 - Document ban reasons clearly

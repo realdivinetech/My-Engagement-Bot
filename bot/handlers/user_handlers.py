@@ -74,6 +74,92 @@ class UserHandlers:
             logger.error(f"Error in handle_help: {e}")
             await self._reply(update, "Use /manual to see available commands and help.")
 
+    async def handle_custombot(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
+        try:
+            chat = update.effective_chat
+            if getattr(chat, "type", None) != "private":
+                await self._reply(update, "❌ Run this command in bot DM.")
+                return
+            context.user_data.pop("custombot_name", None)
+            context.user_data.pop("custombot_admins", None)
+            context.user_data.pop("custombot_request_id", None)
+            context.user_data["awaiting_custombot_name"] = True
+            await self._reply(update, "🛠️ Enter desired bot name:")
+        except Exception as e:
+            logger.error(f"Error in handle_custombot: {e}")
+            await self._reply(update, "❌ Error starting custom bot request.")
+
+    async def handle_user_text_input(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
+        message = update.effective_message
+        if not message or not getattr(message, "text", None):
+            return
+        chat = update.effective_chat
+        if getattr(chat, "type", None) != "private":
+            return
+        text = (message.text or "").strip()
+        if context.user_data.get("awaiting_custombot_name"):
+            context.user_data.pop("awaiting_custombot_name", None)
+            context.user_data["custombot_name"] = text[:64]
+            context.user_data["awaiting_custombot_admins"] = True
+            await self._reply(update, "👥 Enter Superadmin Usernames (comma-separated):")
+            return
+        if context.user_data.get("awaiting_custombot_admins"):
+            context.user_data.pop("awaiting_custombot_admins", None)
+            admins_text = text
+            context.user_data["custombot_admins"] = admins_text[:256]
+            try:
+                user_id = update.effective_user.id
+                name = context.user_data.get("custombot_name") or "CustomBot"
+                admins = context.user_data.get("custombot_admins") or ""
+                from ..utils.validators import validate_telegram_username
+                raw_items = [a.strip() for a in admins.split(",") if a.strip()]
+                usernames = []
+                for itm in raw_items:
+                    uname = itm.lstrip("@")
+                    if validate_telegram_username(uname):
+                        usernames.append(uname)
+                resolved_ids = []
+                for uname in usernames:
+                    try:
+                        rec = await self.db_manager.get_user_by_username(uname)
+                        if rec and rec.get("tg_id"):
+                            resolved_ids.append(str(int(rec.get("tg_id"))))
+                    except Exception:
+                        pass
+                fee = getattr(__import__('config'), 'CUSTOM_BOT_FEE_USD', 20.0)
+                rid = await self.db_manager.create_custom_bot_request(
+                    int(user_id),
+                    name,
+                    ",".join(resolved_ids),
+                    float(fee),
+                    superadmin_usernames=",".join(usernames),
+                    superadmin_ids_resolved=",".join(resolved_ids),
+                )
+                context.user_data["custombot_request_id"] = rid
+            except Exception:
+                pass
+            from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+            kb = InlineKeyboardMarkup([
+                [InlineKeyboardButton(
+                    f"💳 Pay ${getattr(__import__('config'), 'CUSTOM_BOT_FEE_USD', 20.0):.2f}",
+                    callback_data="pay:gateway:custombot:heleket"
+                )],
+                [InlineKeyboardButton("⬅️ Back", callback_data="pay:back")],
+            ])
+            await self._reply(
+                update,
+                "💼 Custom Bot Request\n\n"
+                "• Single-group bot\n"
+                f"• Fee: ${getattr(__import__('config'), 'CUSTOM_BOT_FEE_USD', 20.0):.2f} (configurable)\n"
+                "• 7-day free trial; subscription per group after\n\n"
+                "Tap Pay to submit your request.",
+                reply_markup=kb,
+            )
+
     async def handle_points(
         self, update: Update, context: ContextTypes.DEFAULT_TYPE
     ) -> None:
@@ -231,30 +317,59 @@ class UserHandlers:
     async def handle_changexid(
         self, update: Update, context: ContextTypes.DEFAULT_TYPE
     ) -> None:
-        """Handle /changexid command - request change of Twitter handle for admin approval."""
+        """Handle /changexid: auto-approve if no conflict; else queue for admin."""
         try:
             if not context.args:
                 await self._reply(update, "Usage: /changexid @newxid")
                 return
             user = update.effective_user
-            new_xid = context.args[0].lstrip("@")
+            chat_id = update.effective_chat.id
+            new_xid_raw = context.args[0].strip()
+            new_xid = new_xid_raw.lstrip("@")
             if not validate_twitter_handle(new_xid):
                 await self._reply(update, "❌ Invalid Twitter handle format.")
                 return
+            try:
+                mapped = await self.db_manager.get_tg_by_xid(new_xid)
+            except Exception:
+                mapped = None
+            if (mapped is None) or (int(mapped) == int(user.id)):
+                # Auto-approve: set immediately
+                try:
+                    await self.db_manager.update_user_data(
+                        chat_id,
+                        user.id,
+                        {"tg_username": (user.username or ""), "x_username": f"@{new_xid}"},
+                    )
+                    try:
+                        await self.db_manager.deny_pending_xid(user.id)
+                    except Exception:
+                        pass
+                    await self._reply(update, f"✅ XID updated to '@{new_xid}'.")
+                    try:
+                        await safe_send_dm(context.bot, user.id, f"Your XID was updated to '@{new_xid}'.")
+                    except Exception:
+                        pass
+                except Exception:
+                    await self._reply(update, "❌ Error updating XID. Please try again later.")
+                return
+            # Conflict: queue for admin approval
             await self.db_manager.set_pending_xid(user.id, user.username or "", new_xid)
             await self._reply(
                 update,
-                f"✅ Your change request to '@{new_xid}' has been recorded and awaits admin approval.\nYour TG ID: {user.id}",
+                f"⏳ Your change request to '@{new_xid}' is pending admin review (handle in use).",
             )
             try:
                 await safe_send_dm(
-                    context.bot, user.id, "Your XID change request is pending approval."
+                    context.bot,
+                    user.id,
+                    f"Your XID change request to '@{new_xid}' is pending admin approval.",
                 )
             except Exception:
                 pass
         except Exception as e:
             logger.error(f"Error in handle_xid: {e}")
-            await self._reply(update, "❌ Error recording XID change.")
+            await self._reply(update, "❌ Error processing XID change.")
 
     async def handle_myxid(
         self, update: Update, context: ContextTypes.DEFAULT_TYPE
@@ -408,7 +523,7 @@ class UserHandlers:
                 manual_text += """
 **Paid Mode:**
 1. Purchase a drop slot using `/buydrop`
-2. Choose payment method (Cryptomus or Heleket)
+2. Choose payment method (Heleket)
 3. Complete payment to unlock drop permission
 4. Drop your link once payment is confirmed
 5. Each payment allows one drop per session
@@ -429,7 +544,8 @@ class UserHandlers:
 **Anti-Scam & XID:**
 • Drops are deleted if the link’s X ID maps to another Telegram account
 • Conflicting usernames/XIDs reduce reputation
-• Use /changexid @handle to request changes (admin approval required)
+• Use /changexid @handle to set or change your X handle
+• Auto-approval applies when the handle isn’t mapped to another account; conflicts go to admin review
 
 **Tips for Success:**
 • Set your Twitter handle with /xid @yourhandle
@@ -439,6 +555,22 @@ class UserHandlers:
 
 Need help? Use /support to contact support.
             """
+
+            manual_text += """
+
+**Subscriptions & /pay:**
+• Use `/pay` in bot DM to open the payment menu
+• Subscribe a specific group via `🪪 Subscribe Group` (per-group fee)
+• New groups get a 7-day free trial when approved; after that, subscription is required
+• Only paid groups are active; unpaid groups remain inactive for non-admins
+
+**Custom Bot (`/custombot`):**
+• Request a single-group premium bot via `/custombot` in bot DM
+• Enter desired bot name, then superadmin usernames (comma-separated)
+• Pay the fee (configurable; default $20) via Heleket
+• After payment, the creator receives bot name, usernames, and resolved admin IDs
+• Custom bot includes a separate per-group subscription with 7-day free trial
+"""
 
             # Add Support button if configured
             support_username = await self.db_manager.get_support_username()
@@ -477,8 +609,8 @@ Need help? Use /support to contact support.
                 "• /rules — Engagement rules\n"
                 "• /points — View your reputation points\n"
                 "• /drops — View your recent drops\n"
-                "• /xid @handle — Request XID change (await admin approval)\n"
-                "• /changexid @handle — Alias to request XID change\n"
+                "• /xid @handle — Set/change X handle (auto-approve when available)\n"
+                "• /changexid @handle — Alias to set/change X handle\n"
                 "• /myxid — View current and pending XID\n"
                 "• /leaderboard — View top users\n"
                 "• /support — Contact support\n"
@@ -556,6 +688,7 @@ Need help? Use /support to contact support.
 3. **Respect Others** — be courteous and professional
 4. **One Account** — use your main X/Twitter account
 5. **Follow Admins** — obey admin instructions and bot messages
+6. **Start the Bot in DM** — first‑time drops require that you’ve started the bot so it can DM you
 
 **Session Mode (Default):**
 • Drops are allowed only when a session is active
@@ -579,13 +712,19 @@ Need help? Use /support to contact support.
 **XID Mapping & Anti-Scam:**
 • Drops are deleted if the link’s X ID is mapped to another Telegram account
 • Dropping links for banned/muted owners is not allowed
-• Use `/changexid @your_handle` to request changes (admin approval required)
-• You’ll receive a DM when the request is processed
+• Use `/changexid @your_handle` to set or change your X handle
+• Auto‑approval applies when the handle isn’t mapped to another account; otherwise an admin will review
 
 **Reputation System:**
 • Earn points for quality engagement and proper signout
 • Lose points for violations (duplicate/multiple drops, conflicts, fake done)
 • Check `/points` for your standing
+
+**Subscriptions & Payments:**
+• Use `/pay` in bot DM to pay fines, buy drops, or subscribe a group
+• Group subscriptions are per-group; only paid groups are active
+• New groups get a 7-day free trial when approved; subscription required after
+• All payments are processed via Heleket
 
 **Getting Help:**
 • Use `/manual` for detailed instructions

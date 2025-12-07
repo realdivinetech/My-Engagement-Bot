@@ -132,15 +132,22 @@ class DatabaseManager:
                     "SELECT pending_x FROM xid_map WHERE tg_id = ?", (tg_id,)
                 ) as cursor:
                     row = await cursor.fetchone()
-                if not row or not row[0]:
-                    return None
-                pending = row[0].lstrip("@")
-                await db.execute(
-                    "UPDATE xid_map SET x_username = ?, pending_x = NULL WHERE tg_id = ?",
-                    (f"@{pending}", tg_id),
-                )
-                await db.commit()
-                return f"@{pending}"
+            if not row or not row[0]:
+                return None
+            pending = row[0].lstrip("@")
+            # Prevent approval if handle is already mapped to another TG id
+            try:
+                other = await self.get_tg_by_xid(pending)
+            except Exception:
+                other = None
+            if other is not None and int(other) != int(tg_id):
+                return None
+            await db.execute(
+                "UPDATE xid_map SET x_username = ?, pending_x = NULL WHERE tg_id = ?",
+                (f"@{pending}", tg_id),
+            )
+            await db.commit()
+            return f"@{pending}"
         except Exception as e:
             logger.error(f"Error approving XID change for {tg_id}: {e}")
             return None
@@ -295,6 +302,88 @@ class DatabaseManager:
         except Exception as e:
             logger.error(f"Error listing groups: {e}")
             return []
+
+    async def ensure_group_subscriptions_table(self) -> None:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS group_subscriptions (
+                        chat_id INTEGER PRIMARY KEY,
+                        status TEXT DEFAULT 'trial',
+                        trial_started_at TEXT,
+                        active_until TEXT
+                    )
+                    """
+                )
+                await db.commit()
+        except Exception as e:
+            logger.error(f"Error ensuring group_subscriptions table: {e}")
+
+    async def start_group_trial(self, chat_id: int) -> bool:
+        try:
+            from datetime import datetime, timezone
+            await self.ensure_group_subscriptions_table()
+            now = datetime.now(timezone.utc).isoformat()
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute(
+                    "INSERT INTO group_subscriptions (chat_id, status, trial_started_at) VALUES (?, 'trial', ?) ON CONFLICT(chat_id) DO UPDATE SET status='trial', trial_started_at=excluded.trial_started_at",
+                    (chat_id, now),
+                )
+                await db.commit()
+                return True
+        except Exception as e:
+            logger.error(f"Error starting trial for group {chat_id}: {e}")
+            return False
+
+    async def activate_group_subscription(self, chat_id: int, months: int = 1) -> bool:
+        try:
+            from datetime import datetime, timedelta, timezone
+            await self.ensure_group_subscriptions_table()
+            until = (datetime.now(timezone.utc) + timedelta(days=30 * max(1, months))).isoformat()
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute(
+                    "INSERT INTO group_subscriptions (chat_id, status, active_until) VALUES (?, 'active', ?) ON CONFLICT(chat_id) DO UPDATE SET status='active', active_until=excluded.active_until",
+                    (chat_id, until),
+                )
+                await db.commit()
+                return True
+        except Exception as e:
+            logger.error(f"Error activating subscription for group {chat_id}: {e}")
+            return False
+
+    async def is_group_subscription_active(self, chat_id: int) -> bool:
+        try:
+            from datetime import datetime, timezone, timedelta
+            await self.ensure_group_subscriptions_table()
+            async with aiosqlite.connect(self.db_path) as db:
+                db.row_factory = aiosqlite.Row
+                async with db.execute(
+                    "SELECT status, trial_started_at, active_until FROM group_subscriptions WHERE chat_id = ?",
+                    (chat_id,),
+                ) as cursor:
+                    row = await cursor.fetchone()
+                    if not row:
+                        return False
+                    status = (row["status"] or "").lower()
+                    trial_started = row["trial_started_at"]
+                    active_until = row["active_until"]
+                    now = datetime.now(timezone.utc)
+                    if status == "active" and active_until:
+                        try:
+                            return datetime.fromisoformat(active_until) > now
+                        except Exception:
+                            return True
+                    if status == "trial" and trial_started:
+                        try:
+                            ts = datetime.fromisoformat(trial_started)
+                        except Exception:
+                            return False
+                        return (now - ts) <= timedelta(days=7)
+                    return False
+        except Exception as e:
+            logger.error(f"Error checking subscription for group {chat_id}: {e}")
+            return False
 
     async def update_group_settings(
         self, chat_id: int, settings: Dict[str, Any]
@@ -922,6 +1011,81 @@ class DatabaseManager:
         except Exception as e:
             logger.error(f"Error looking up payment by identifier: {e}")
             return None
+
+    async def create_custom_bot_request(
+        self,
+        user_id: int,
+        bot_name: str,
+        superadmin_ids: str,
+        amount: float = 20.0,
+        superadmin_usernames: str = "",
+        superadmin_ids_resolved: str = "",
+    ) -> int:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS custom_bot_requests (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        user_id INTEGER NOT NULL,
+                        bot_name TEXT NOT NULL,
+                        superadmin_ids TEXT NOT NULL,
+                        superadmin_usernames TEXT,
+                        superadmin_ids_resolved TEXT,
+                        amount REAL DEFAULT 20.0,
+                        status TEXT DEFAULT 'awaiting_payment',
+                        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                        updated_at TIMESTAMP
+                    )
+                    """
+                )
+                try:
+                    db.row_factory = aiosqlite.Row
+                    async with db.execute("PRAGMA table_info(custom_bot_requests)") as cursor:
+                        cols = [row[1] for row in await cursor.fetchall()]
+                    if "superadmin_usernames" not in cols:
+                        await db.execute("ALTER TABLE custom_bot_requests ADD COLUMN superadmin_usernames TEXT")
+                    if "superadmin_ids_resolved" not in cols:
+                        await db.execute("ALTER TABLE custom_bot_requests ADD COLUMN superadmin_ids_resolved TEXT")
+                except Exception:
+                    pass
+                cursor = await db.execute(
+                    "INSERT INTO custom_bot_requests (user_id, bot_name, superadmin_ids, superadmin_usernames, superadmin_ids_resolved, amount) VALUES (?, ?, ?, ?, ?, ?)",
+                    (user_id, bot_name, superadmin_ids, superadmin_usernames, superadmin_ids_resolved, amount),
+                )
+                rid = cursor.lastrowid
+                await db.commit()
+                return rid
+        except Exception as e:
+            logger.error(f"Error creating custom bot request: {e}")
+            raise
+
+    async def get_latest_custom_bot_request(self, user_id: int) -> Optional[Dict[str, Any]]:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                db.row_factory = aiosqlite.Row
+                async with db.execute(
+                    "SELECT * FROM custom_bot_requests WHERE user_id = ? ORDER BY created_at DESC LIMIT 1",
+                    (user_id,),
+                ) as cursor:
+                    row = await cursor.fetchone()
+                    return dict(row) if row else None
+        except Exception as e:
+            logger.error(f"Error getting latest custom bot request: {e}")
+            return None
+
+    async def set_custom_bot_request_status(self, request_id: int, status: str) -> bool:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute(
+                    "UPDATE custom_bot_requests SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                    (status, request_id),
+                )
+                await db.commit()
+                return True
+        except Exception as e:
+            logger.error(f"Error updating custom bot request status: {e}")
+            return False
 
     # Pending paid drops queue
     async def add_pending_paid_drop(self, chat_id: int, user_id: int, link: str, invoice_id: Optional[str] = None) -> int:
@@ -1559,8 +1723,268 @@ class DatabaseManager:
             logger.error(f"Error updating admin balance: {e}")
             return False
 
+    async def get_group_balance(self, chat_id: int) -> float:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS group_balances (
+                        chat_id INTEGER PRIMARY KEY,
+                        balance REAL DEFAULT 0,
+                        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """
+                )
+                async with db.execute(
+                    "SELECT balance FROM group_balances WHERE chat_id = ?",
+                    (chat_id,),
+                ) as cursor:
+                    row = await cursor.fetchone()
+                    return float(row[0]) if row and row[0] is not None else 0.0
+        except Exception as e:
+            logger.error(f"Error getting group balance: {e}")
+            return 0.0
+
+    async def update_group_balance(
+        self, chat_id: int, delta: float, reason: str = "", metadata: str = ""
+    ) -> bool:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS group_balances (
+                        chat_id INTEGER PRIMARY KEY,
+                        balance REAL DEFAULT 0,
+                        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """
+                )
+                await db.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS group_balance_ledger (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        chat_id INTEGER NOT NULL,
+                        delta REAL NOT NULL,
+                        reason TEXT,
+                        metadata TEXT,
+                        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """
+                )
+                await db.execute(
+                    "INSERT INTO group_balances (chat_id, balance) VALUES (?, COALESCE((SELECT balance FROM group_balances WHERE chat_id = ?), 0) + ?) ON CONFLICT(chat_id) DO UPDATE SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP",
+                    (chat_id, chat_id, delta, delta),
+                )
+                await db.execute(
+                    "INSERT INTO group_balance_ledger (chat_id, delta, reason, metadata) VALUES (?, ?, ?, ?)",
+                    (chat_id, delta, reason, metadata),
+                )
+                await db.commit()
+                return True
+        except Exception as e:
+            logger.error(f"Error updating group balance: {e}")
+            return False
+
+    async def set_group_finance_admin(self, chat_id: int, admin_id: int) -> bool:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS group_finance_admins (
+                        chat_id INTEGER PRIMARY KEY,
+                        admin_id INTEGER NOT NULL,
+                        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """
+                )
+                await db.execute(
+                    "INSERT INTO group_finance_admins (chat_id, admin_id) VALUES (?, ?) ON CONFLICT(chat_id) DO UPDATE SET admin_id = excluded.admin_id, updated_at = CURRENT_TIMESTAMP",
+                    (chat_id, admin_id),
+                )
+                await db.commit()
+                return True
+        except Exception as e:
+            logger.error(f"Error setting group finance admin: {e}")
+            return False
+
+    async def get_group_finance_admin(self, chat_id: int) -> Optional[int]:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS group_finance_admins (
+                        chat_id INTEGER PRIMARY KEY,
+                        admin_id INTEGER NOT NULL,
+                        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """
+                )
+                async with db.execute(
+                    "SELECT admin_id FROM group_finance_admins WHERE chat_id = ?",
+                    (chat_id,),
+                ) as cursor:
+                    row = await cursor.fetchone()
+                    return int(row[0]) if row and row[0] is not None else None
+        except Exception as e:
+            logger.error(f"Error getting group finance admin: {e}")
+            return None
+
+    async def transfer_admin_to_group(self, admin_id: int, chat_id: int, amount: float) -> bool:
+        try:
+            if amount <= 0:
+                return False
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS admin_balances (
+                        admin_id INTEGER PRIMARY KEY,
+                        balance REAL DEFAULT 0,
+                        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """
+                )
+                await db.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS admin_balance_ledger (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        admin_id INTEGER NOT NULL,
+                        delta REAL NOT NULL,
+                        reason TEXT,
+                        metadata TEXT,
+                        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """
+                )
+                await db.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS group_balances (
+                        chat_id INTEGER PRIMARY KEY,
+                        balance REAL DEFAULT 0,
+                        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """
+                )
+                await db.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS group_balance_ledger (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        chat_id INTEGER NOT NULL,
+                        delta REAL NOT NULL,
+                        reason TEXT,
+                        metadata TEXT,
+                        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """
+                )
+                async with db.execute(
+                    "SELECT balance FROM admin_balances WHERE admin_id = ?",
+                    (admin_id,),
+                ) as cur:
+                    row = await cur.fetchone()
+                    current = float(row[0]) if row and row[0] is not None else 0.0
+                if current < amount:
+                    return False
+                await db.execute(
+                    "INSERT INTO admin_balances (admin_id, balance) VALUES (?, COALESCE((SELECT balance FROM admin_balances WHERE admin_id = ?), 0) - ?) ON CONFLICT(admin_id) DO UPDATE SET balance = balance - ?, updated_at = CURRENT_TIMESTAMP",
+                    (admin_id, admin_id, amount, amount),
+                )
+                await db.execute(
+                    "INSERT INTO admin_balance_ledger (admin_id, delta, reason, metadata) VALUES (?, ?, ?, ?)",
+                    (admin_id, -amount, "transfer_admin_to_group", f"chat:{chat_id}"),
+                )
+                await db.execute(
+                    "INSERT INTO group_balances (chat_id, balance) VALUES (?, COALESCE((SELECT balance FROM group_balances WHERE chat_id = ?), 0) + ?) ON CONFLICT(chat_id) DO UPDATE SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP",
+                    (chat_id, chat_id, amount, amount),
+                )
+                await db.execute(
+                    "INSERT INTO group_balance_ledger (chat_id, delta, reason, metadata) VALUES (?, ?, ?, ?)",
+                    (chat_id, amount, "transfer_admin_to_group", f"admin:{admin_id}"),
+                )
+                await db.commit()
+                return True
+        except Exception as e:
+            logger.error(f"Error transferring admin to group: {e}")
+            return False
+
+    async def transfer_group_to_admin(self, chat_id: int, admin_id: int, amount: float) -> bool:
+        try:
+            if amount <= 0:
+                return False
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS group_balances (
+                        chat_id INTEGER PRIMARY KEY,
+                        balance REAL DEFAULT 0,
+                        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """
+                )
+                await db.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS group_balance_ledger (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        chat_id INTEGER NOT NULL,
+                        delta REAL NOT NULL,
+                        reason TEXT,
+                        metadata TEXT,
+                        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """
+                )
+                await db.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS admin_balances (
+                        admin_id INTEGER PRIMARY KEY,
+                        balance REAL DEFAULT 0,
+                        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """
+                )
+                await db.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS admin_balance_ledger (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        admin_id INTEGER NOT NULL,
+                        delta REAL NOT NULL,
+                        reason TEXT,
+                        metadata TEXT,
+                        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    )
+                    """
+                )
+                async with db.execute(
+                    "SELECT balance FROM group_balances WHERE chat_id = ?",
+                    (chat_id,),
+                ) as cur:
+                    row = await cur.fetchone()
+                    current = float(row[0]) if row and row[0] is not None else 0.0
+                if current < amount:
+                    return False
+                await db.execute(
+                    "INSERT INTO group_balances (chat_id, balance) VALUES (?, COALESCE((SELECT balance FROM group_balances WHERE chat_id = ?), 0) - ?) ON CONFLICT(chat_id) DO UPDATE SET balance = balance - ?, updated_at = CURRENT_TIMESTAMP",
+                    (chat_id, chat_id, amount, amount),
+                )
+                await db.execute(
+                    "INSERT INTO group_balance_ledger (chat_id, delta, reason, metadata) VALUES (?, ?, ?, ?)",
+                    (chat_id, -amount, "transfer_group_to_admin", f"admin:{admin_id}"),
+                )
+                await db.execute(
+                    "INSERT INTO admin_balances (admin_id, balance) VALUES (?, COALESCE((SELECT balance FROM admin_balances WHERE admin_id = ?), 0) + ?) ON CONFLICT(admin_id) DO UPDATE SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP",
+                    (admin_id, admin_id, amount, amount),
+                )
+                await db.execute(
+                    "INSERT INTO admin_balance_ledger (admin_id, delta, reason, metadata) VALUES (?, ?, ?, ?)",
+                    (admin_id, amount, "transfer_group_to_admin", f"chat:{chat_id}"),
+                )
+                await db.commit()
+                return True
+        except Exception as e:
+            logger.error(f"Error transferring group to admin: {e}")
+            return False
+
     async def create_payout_request(
-        self, admin_id: int, amount: float, wallet_address: str, currency: str = "USDT", network: str = ""
+        self, admin_id: int, amount: float, wallet_address: str, currency: str = "USDT", network: str = "", chat_id: Optional[int] = None
     ) -> int:
         try:
             async with aiosqlite.connect(self.db_path) as db:
@@ -1569,6 +1993,7 @@ class DatabaseManager:
                     CREATE TABLE IF NOT EXISTS payouts (
                         id INTEGER PRIMARY KEY AUTOINCREMENT,
                         admin_id INTEGER NOT NULL,
+                        chat_id INTEGER,
                         amount REAL NOT NULL,
                         currency TEXT DEFAULT 'USDT',
                         wallet_address TEXT NOT NULL,
@@ -1588,9 +2013,13 @@ class DatabaseManager:
                     await db.execute("ALTER TABLE payouts ADD COLUMN external_id TEXT")
                 except Exception:
                     pass
+                try:
+                    await db.execute("ALTER TABLE payouts ADD COLUMN chat_id INTEGER")
+                except Exception:
+                    pass
                 cursor = await db.execute(
-                    "INSERT INTO payouts (admin_id, amount, currency, wallet_address, network) VALUES (?, ?, ?, ?, ?)",
-                    (admin_id, amount, currency, wallet_address, network),
+                    "INSERT INTO payouts (admin_id, chat_id, amount, currency, wallet_address, network) VALUES (?, ?, ?, ?, ?, ?)",
+                    (admin_id, chat_id, amount, currency, wallet_address, network),
                 )
                 pid = cursor.lastrowid
                 await db.commit()

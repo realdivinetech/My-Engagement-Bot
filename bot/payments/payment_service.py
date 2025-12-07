@@ -11,7 +11,6 @@ import os
 from ..utils.constants import (
     PAYMENT_PENDING,
     PAYMENT_COMPLETED,
-    GATEWAY_CRYPTOMUS,
     GATEWAY_HELEKET,
 )
 from .heleket import HeleketGateway
@@ -37,7 +36,6 @@ class PaymentService:
         self.config_manager = PaymentConfigManager(db_file_to_use)
 
         # Gateways will be initialized on-demand with admin-configured credentials
-        self._cryptomus = None
         self._heleket = None
 
     async def _get_gateway(self, gateway_name: str):
@@ -45,7 +43,7 @@ class PaymentService:
         Get gateway instance by name with admin-configured credentials.
 
         Args:
-            gateway_name: Gateway name (cryptomus/heleket)
+            gateway_name: Gateway name (heleket)
 
         Returns:
             Gateway instance
@@ -53,7 +51,7 @@ class PaymentService:
         Raises:
             ValueError: If gateway not configured or invalid
         """
-        # Centralized config: prefer env for Heleket; keep Cryptomus for tests/backwards compat
+        # Centralized config: prefer env for Heleket
         if gateway_name == GATEWAY_HELEKET:
             api_key = (os.getenv("HELEKET_API_KEY") or getattr(config, "HELEKET_API_KEY", "")).strip()
             shop_id = (
@@ -64,9 +62,6 @@ class PaymentService:
                     "Heleket gateway is not configured. Set HELEKET_API_KEY and HELEKET_SHOP_ID (or HELEKET_MERCHANT_ID) in .env."
                 )
             return HeleketGateway(api_key=api_key, shop_id=shop_id)
-        elif gateway_name == GATEWAY_CRYPTOMUS:
-            raise ValueError("Cryptomus gateway is disabled")
-
         else:
             raise ValueError(f"Unknown gateway: {gateway_name}")
 
@@ -101,7 +96,7 @@ class PaymentService:
         Args:
             user_id: User ID
             amount: Payment amount
-            gateway: Gateway name (cryptomus/heleket)
+            gateway: Gateway name (heleket)
             purpose: Payment purpose
             chat_id: Optional chat ID
 
@@ -253,7 +248,10 @@ class PaymentService:
             for g in [GATEWAY_HELEKET]:
                 try:
                     status = await self.check_payment(invoice_id, g)
-                    return {"status": status, "invoice_id": invoice_id, "gateway": g}
+                    if status in {PAYMENT_COMPLETED, PAYMENT_PENDING, PAYMENT_FAILED, "expired", "paid", "success"}:
+                        return {"status": status, "invoice_id": invoice_id, "gateway": g}
+                    else:
+                        continue
                 except Exception as e:
                     logger.debug(f"Gateway {g} lookup failed for {invoice_id}: {e}")
                     continue
@@ -297,6 +295,40 @@ class PaymentService:
             elif purpose == "drop_permission":
                 if chat_id and user_id:
                     await self.db.grant_paid_drop_permission(int(chat_id), int(user_id), 1)
+                # Credit group balance
+                try:
+                    await self.db.update_group_balance(int(chat_id), net_amount, reason="drop_permission", metadata=f"invoice:{invoice_id}")
+                except Exception:
+                    pass
+            elif purpose == "group_subscription":
+                if chat_id:
+                    await self.db.activate_group_subscription(int(chat_id), months=1)
+            elif purpose == "custom_bot_fee":
+                if user_id:
+                    try:
+                        latest = await self.db.get_latest_custom_bot_request(int(user_id))
+                        if latest and latest.get("status") != "paid":
+                            await self.db.set_custom_bot_request_status(int(latest.get("id")), "paid")
+                    except Exception:
+                        pass
+            elif purpose == "unmute_fine":
+                try:
+                    if chat_id and net_amount > 0:
+                        await self.db.update_group_balance(int(chat_id), net_amount, reason="unmute_fine", metadata=f"invoice:{invoice_id}")
+                except Exception:
+                    pass
+            elif purpose == "fine":
+                try:
+                    if chat_id and net_amount > 0:
+                        await self.db.update_group_balance(int(chat_id), net_amount, reason="fine", metadata=f"invoice:{invoice_id}")
+                except Exception:
+                    pass
+            elif purpose == "add_group_funds":
+                try:
+                    if chat_id and amount > 0:
+                        await self.db.update_group_balance(int(chat_id), amount, reason="add_group_funds", metadata=f"invoice:{invoice_id}")
+                except Exception:
+                    pass
             else:
                 # Credit admin with net amount
                 if admin_id and net_amount > 0:

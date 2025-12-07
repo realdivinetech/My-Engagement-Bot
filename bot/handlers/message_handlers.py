@@ -59,6 +59,17 @@ class MessageHandlers:
                 except Exception:
                     return
 
+            try:
+                is_admin_msg = await is_admin(update.effective_user.id if update.effective_user else 0, chat_id, context)
+            except Exception:
+                is_admin_msg = False
+            try:
+                sub_active = await self.db_manager.is_group_subscription_active(chat_id)
+            except Exception:
+                sub_active = True
+            if not sub_active and not is_admin_msg:
+                return
+
             # Route based on topic vs group
             if topic_id:
                 await self._handle_topic_message(update, context, topic_id)
@@ -772,6 +783,38 @@ class MessageHandlers:
                     except Exception:
                         pass
                     return
+            except Exception:
+                pass
+
+            # Require bot DM availability for first-time droppers in this group
+            try:
+                prior = await self.db_manager.get_user_drops_scoped(chat_id, user_id, limit=1)
+                if not prior:
+                    ok = await safe_send_dm(
+                        context.bot,
+                        user_id,
+                        "👋 To participate, you must start me in DM so I can notify you during sessions. If you see this, you're good!",
+                        group_id=chat_id,
+                        mention_username=(
+                            f"@{message.from_user.username}" if message.from_user.username else None
+                        ),
+                    )
+                    if not ok:
+                        try:
+                            await message.delete()
+                        except Exception:
+                            pass
+                        try:
+                            await safe_send_group_message_with_delete(
+                                context,
+                                int(user_id),
+                                "⚠️ You must start me in DM to drop links. Open my profile and tap Start.",
+                                chat_id,
+                                getattr(message, "message_id", None),
+                            )
+                        except Exception:
+                            pass
+                        return
             except Exception:
                 pass
 
