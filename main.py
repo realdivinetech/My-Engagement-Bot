@@ -158,7 +158,6 @@ class EngagementBot:
             self.application.add_handler(CommandHandler("togglegateway", self.handlers['payment_config'].toggle_gateway, filters=_filters.ChatType.PRIVATE))
             self.application.add_handler(CommandHandler("deletegateway", self.handlers['payment_config'].delete_gateway, filters=_filters.ChatType.PRIVATE))
 
-            from telegram.ext import CommandHandler
             async def route_balance(update, context):
                 try:
                     from bot.utils.admin_check import is_admin
