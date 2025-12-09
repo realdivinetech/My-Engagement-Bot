@@ -443,6 +443,24 @@ class PaymentHandlers:
                 kb = [[InlineKeyboardButton("⬅️ Back", callback_data=back_target)]]
                 await query.edit_message_text("❌ Payment link not available.", reply_markup=InlineKeyboardMarkup(kb))
 
+        elif data.startswith("cancel_payment_"):
+            pid = data.split("_")[2] if len(data.split("_")) > 2 else None
+            rec = None
+            try:
+                if pid:
+                    rec = await self.payment_service.db.get_payment_by_identifier(pid)
+            except Exception:
+                rec = None
+            inv = (rec or {}).get("invoice_id")
+            if inv:
+                try:
+                    await self.payment_service.db.update_payment_status(inv, "expired")
+                except Exception:
+                    pass
+            back_target = "user_balance" if context.user_data.get("pending_origin") == "balance" else "pay:pending"
+            kb = [[InlineKeyboardButton("⬅️ Back", callback_data=back_target)]]
+            await query.edit_message_text("❌ Payment cancelled.", reply_markup=InlineKeyboardMarkup(kb))
+
     async def _show_fine_payment(self, query, user_id: int):
         """Show fine payment options."""
         keyboard = [
@@ -575,7 +593,8 @@ class PaymentHandlers:
             if pid:
                 keyboard_rows.append([
                     InlineKeyboardButton(f"🔄 Check #{pid}", callback_data=f"check_payment_{pid}"),
-                    InlineKeyboardButton(f"🔗 Link #{pid}", callback_data=f"get_payment_link_{pid}")
+                    InlineKeyboardButton(f"🔗 Link #{pid}", callback_data=f"get_payment_link_{pid}"),
+                    InlineKeyboardButton(f"❌ Cancel #{pid}", callback_data=f"cancel_payment_{pid}")
                 ])
 
         # Limit buttons to the first 5 to avoid huge keyboards
@@ -680,12 +699,8 @@ class PaymentHandlers:
         # Show payment URL
         keyboard = [
             [InlineKeyboardButton("💳 Pay Now", url=result["payment_url"])],
-            [
-                InlineKeyboardButton(
-                    "🔍 Check Status", callback_data=f"check_payment_{result['payment_id']}"
-                )
-            ],
-            [InlineKeyboardButton("❌ Cancel", callback_data="pay:close")],
+            [InlineKeyboardButton("🔍 Check Status", callback_data=f"check_payment_{result['payment_id']}")],
+            [InlineKeyboardButton("❌ Cancel", callback_data=f"cancel_payment_{result['payment_id']}")],
         ]
 
         await query.edit_message_text(
