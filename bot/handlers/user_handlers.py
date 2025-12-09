@@ -303,8 +303,8 @@ class UserHandlers:
                 "Use balance for drop or fine if sufficient."
             )
             keyboard = [
-                [InlineKeyboardButton("➕ Add Funds", callback_data="pay:gateway:addfunds:heleket")],
-                [InlineKeyboardButton("📄 Pending Payments", callback_data="pay:pending")],
+                [InlineKeyboardButton("➕ Add Funds", callback_data="pay:add_funds")],
+                [InlineKeyboardButton("📄 Pending Payments", callback_data="ub:pending")],
                 [InlineKeyboardButton("🎯 Select Group", callback_data="pay:choosegroup:addfunds")],
                 [InlineKeyboardButton("⚡ Use Balance for Drop", callback_data="pay:charge:drop")],
                 [InlineKeyboardButton("🚫 Use Balance for Fine", callback_data="pay:charge:fine")],

@@ -36,6 +36,10 @@ class PaymentHandlers:
         Show payment menu.
         Command: /pay
         """
+        try:
+            context.user_data["last_view"] = "pay_menu"
+        except Exception:
+            pass
         keyboard = [
             [
                 InlineKeyboardButton("💳 Pay Fine", callback_data="pay:fine"),
@@ -49,6 +53,9 @@ class PaymentHandlers:
                     "📄 Pending Payments", callback_data="pay:pending"
                 ),
                 InlineKeyboardButton("❌ Close", callback_data="pay:close"),
+            ],
+            [
+                InlineKeyboardButton("➕ Add Funds", callback_data="pay:add_funds"),
             ],
         ]
 
@@ -118,17 +125,34 @@ class PaymentHandlers:
         data = query.data
         user = update.effective_user
 
-        if data == "pay:fine":
+        if data == "user_balance":
+            try:
+                context.user_data["last_view"] = "balance"
+            except Exception:
+                pass
+            await self._show_user_balance(query, user.id)
+        elif data == "pay:fine":
             await self._show_fine_payment(query, user.id)
         elif data == "pay:drop":
             await self._show_drop_payment(query, user.id)
-        elif data == "payment:add_funds":
+        elif data in ("payment:add_funds", "pay:add_funds"):
+            try:
+                origin = context.user_data.get("last_view") or "pay_menu"
+                context.user_data["addfunds_origin"] = origin
+            except Exception:
+                pass
             await self._show_add_funds(query, user.id, context)
+        elif data == "ub:pending":
+            await self._show_pending_payments(query, user.id, context, origin="balance")
         elif data == "pay:pending":
-            await self._show_pending_payments(query, user.id)
+            await self._show_pending_payments(query, user.id, context, origin="pay")
         elif data == "pay:close":
             await query.edit_message_text("Payment menu closed.")
         elif data == "pay:back":
+            try:
+                context.user_data["last_view"] = "pay_menu"
+            except Exception:
+                pass
             keyboard = [
                 [
                     InlineKeyboardButton("💳 Pay Fine", callback_data="pay:fine"),
@@ -142,6 +166,9 @@ class PaymentHandlers:
                         "📄 Pending Payments", callback_data="pay:pending"
                     ),
                     InlineKeyboardButton("❌ Close", callback_data="pay:close"),
+                ],
+                [
+                    InlineKeyboardButton("➕ Add Funds", callback_data="pay:add_funds"),
                 ],
             ]
             await query.edit_message_text(
@@ -157,7 +184,7 @@ class PaymentHandlers:
             if not groups:
                 await query.edit_message_text(
                     "⚠️ No groups available.",
-                    reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="pay:back")]]),
+                    reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="user_balance")]]),
                 )
                 return
             rows = []
@@ -165,7 +192,7 @@ class PaymentHandlers:
                 gid = g.get("chat_id")
                 title = g.get("title") or str(gid)
                 rows.append([InlineKeyboardButton(title, callback_data=f"pay:group:{purpose}:{gid}")])
-            rows.append([InlineKeyboardButton("⬅️ Back", callback_data="pay:back")])
+            rows.append([InlineKeyboardButton("⬅️ Back", callback_data="user_balance")])
             await query.edit_message_text(
                 "🎯 <b>Select Group</b>",
                 parse_mode="HTML",
@@ -190,7 +217,7 @@ class PaymentHandlers:
             elif purpose == "addfunds":
                 await self._show_add_funds(query, user.id, context)
             else:
-                await query.edit_message_text("✅ Group selected.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="pay:back")]]))
+                await query.edit_message_text("✅ Group selected.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="user_balance")]]))
         elif data.startswith("pay:charge:"):
             purpose = data.split(":")[2]
             chat_id = context.user_data.get("pay_group_id")
@@ -234,7 +261,7 @@ class PaymentHandlers:
             if not result.get("success"):
                 err = result.get("error") or "Insufficient balance"
                 kb = [
-                    [InlineKeyboardButton("➕ Add Funds", callback_data="pay:gateway:addfunds:heleket")],
+                    [InlineKeyboardButton("➕ Add Funds", callback_data="pay:add_funds")],
                     [InlineKeyboardButton("💰 Pay by Heleket", callback_data=f"pay:gateway:{purpose}:heleket")],
                     [InlineKeyboardButton("⬅️ Back", callback_data="pay:back")],
                 ]
@@ -319,7 +346,7 @@ class PaymentHandlers:
                         await query.edit_message_text(
                             txt,
                             reply_markup=InlineKeyboardMarkup(
-                                [[InlineKeyboardButton("⬅️ Back", callback_data="pay:back")]]
+                                [[InlineKeyboardButton("⬅️ Back", callback_data="user_balance")]]
                             ),
                         )
                         return
@@ -344,13 +371,77 @@ class PaymentHandlers:
                     ),
                 )
             else:
+                back_target = "user_balance" if context.user_data.get("pending_origin") == "balance" else "pay:pending"
                 await query.edit_message_text(
                     f"🔍 Payment status: {status}",
                     reply_markup=InlineKeyboardMarkup(
                         [[InlineKeyboardButton("🔄 Check Again", callback_data=f"pay:check:{invoice_id}")],
-                         [InlineKeyboardButton("⬅️ Back", callback_data="pay:back")]]
+                         [InlineKeyboardButton("⬅️ Back", callback_data=back_target)]]
                     ),
                 )
+        elif data.startswith("check_payment_"):
+            # Support legacy "check_payment_{id}" tokens used in some keyboards
+            payment_id = data.split("_")[2]
+            try:
+                payment_status = await self.payment_service.check_payment_status(payment_id)
+            except Exception:
+                await query.edit_message_text(
+                    "❌ Error checking payment status.",
+                    reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data=("user_balance" if context.user_data.get("pending_origin") == "balance" else "pay:pending"))]]),
+                )
+                return
+            inv = payment_status.get("invoice_id", str(payment_id))
+            gw = (payment_status.get("gateway") or "Heleket").title()
+            status = payment_status.get("status", "unknown")
+            if status == "completed":
+                await query.edit_message_text(
+                    f"✅ <b>Payment Confirmed</b>\n\nInvoice: <code>{inv}</code>\nGateway: {gw}",
+                    parse_mode="HTML",
+                    reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data=("user_balance" if context.user_data.get("pending_origin") == "balance" else "pay:pending"))]]),
+                )
+            elif status == "pending":
+                await query.edit_message_text(
+                    f"⏳ <b>Payment Pending</b>\n\nInvoice: <code>{inv}</code>\nGateway: {gw}",
+                    parse_mode="HTML",
+                    reply_markup=InlineKeyboardMarkup([
+                        [InlineKeyboardButton("🔄 Check Again", callback_data=f"check_payment_{payment_id}")],
+                        [InlineKeyboardButton("⬅️ Back", callback_data=("user_balance" if context.user_data.get("pending_origin") == "balance" else "pay:pending"))],
+                    ]),
+                )
+            else:
+                await query.edit_message_text(
+                    f"❌ <b>Payment {status.title()}</b>\n\nInvoice: <code>{inv}</code>\nGateway: {gw}",
+                    parse_mode="HTML",
+                    reply_markup=InlineKeyboardMarkup([
+                        [InlineKeyboardButton("🔄 Check Again", callback_data=f"check_payment_{payment_id}")],
+                        [InlineKeyboardButton("⬅️ Back", callback_data=("user_balance" if context.user_data.get("pending_origin") == "balance" else "pay:pending"))],
+                    ]),
+                )
+
+        elif data.startswith("get_payment_link_"):
+            pid = data.split("_")[3] if len(data.split("_")) > 3 else None
+            record = None
+            try:
+                if pid:
+                    record = await self.payment_service.db.get_payment_by_identifier(pid)
+            except Exception:
+                record = None
+            url = None
+            try:
+                meta = record.get("metadata") if record else None
+                if meta:
+                    import json as _json
+                    obj = _json.loads(meta)
+                    url = obj.get("payment_url")
+            except Exception:
+                url = None
+            back_target = "user_balance" if context.user_data.get("pending_origin") == "balance" else "pay:pending"
+            if url:
+                kb = [[InlineKeyboardButton("💳 Open Link", url=url)], [InlineKeyboardButton("⬅️ Back", callback_data=back_target)]]
+                await query.edit_message_text("🔗 Payment link recovered.", reply_markup=InlineKeyboardMarkup(kb))
+            else:
+                kb = [[InlineKeyboardButton("⬅️ Back", callback_data=back_target)]]
+                await query.edit_message_text("❌ Payment link not available.", reply_markup=InlineKeyboardMarkup(kb))
 
     async def _show_fine_payment(self, query, user_id: int):
         """Show fine payment options."""
@@ -414,6 +505,22 @@ class PaymentHandlers:
             reply_markup=InlineKeyboardMarkup(keyboard),
         )
 
+    async def _show_user_balance(self, query, user_id: int):
+        bal = await self.payment_service.db.get_user_balance(user_id)
+        text = (
+            f"👛 <b>Your Balance</b>\n\n"
+            f"Balance: <b>${bal:.2f}</b> USD\n\n"
+            "Use balance for drop or fine if sufficient."
+        )
+        keyboard = [
+            [InlineKeyboardButton("➕ Add Funds", callback_data="pay:add_funds")],
+            [InlineKeyboardButton("📄 Pending Payments", callback_data="ub:pending")],
+            [InlineKeyboardButton("🎯 Select Group", callback_data="pay:choosegroup:addfunds")],
+            [InlineKeyboardButton("⚡ Use Balance for Drop", callback_data="pay:charge:drop")],
+            [InlineKeyboardButton("🚫 Use Balance for Fine", callback_data="pay:charge:fine")],
+        ]
+        await query.edit_message_text(text, parse_mode="HTML", reply_markup=InlineKeyboardMarkup(keyboard))
+
     async def _show_subscribe_payment(self, query, user_id: int, context: ContextTypes.DEFAULT_TYPE):
         fee = getattr(__import__('config'), 'SUBSCRIPTION_FEE_USD', 10.0)
         keyboard = [
@@ -430,22 +537,28 @@ class PaymentHandlers:
 
     async def _show_add_funds(self, query, user_id: int, context: ContextTypes.DEFAULT_TYPE):
         context.user_data["awaiting_addfunds_amount"] = True
-        keyboard = [[InlineKeyboardButton("⬅️ Back", callback_data="pay:back")]]
+        origin = context.user_data.get("addfunds_origin") or "pay_menu"
+        back_target = "user_balance" if origin == "balance" else "pay:back"
+        keyboard = [[InlineKeyboardButton("⬅️ Back", callback_data=back_target)]]
         await query.edit_message_text(
             "➕ <b>Add Funds</b>\n\nEnter amount in USD (e.g., 10.00)\nMinimum: <b>$1.00</b>",
             parse_mode="HTML",
             reply_markup=InlineKeyboardMarkup(keyboard),
         )
 
-    async def _show_pending_payments(self, query, user_id: int):
+    async def _show_pending_payments(self, query, user_id: int, context: ContextTypes.DEFAULT_TYPE, origin: str = "pay"):
         """Show user's pending payments."""
+        try:
+            context.user_data["pending_origin"] = origin
+        except Exception:
+            pass
         pending = await self.payment_service.get_pending_payments(user_id)
 
         if not pending:
             await query.edit_message_text(
                 "✅ No pending payments.",
                 reply_markup=InlineKeyboardMarkup(
-                    [[InlineKeyboardButton("⬅️ Back", callback_data="pay:back")]]
+                    [[InlineKeyboardButton("⬅️ Back", callback_data=("user_balance" if origin == "balance" else "pay:back"))]]
                 ),
             )
             return
@@ -467,7 +580,7 @@ class PaymentHandlers:
 
         # Limit buttons to the first 5 to avoid huge keyboards
         keyboard_rows = keyboard_rows[:5]
-        keyboard_rows.append([InlineKeyboardButton("⬅️ Back", callback_data="pay:back")])
+        keyboard_rows.append([InlineKeyboardButton("⬅️ Back", callback_data=("user_balance" if origin == "balance" else "pay:back"))])
 
         await query.edit_message_text(
             text,
@@ -512,11 +625,32 @@ class PaymentHandlers:
             amount = getattr(__import__('config'), 'CUSTOM_BOT_FEE_USD', 20.0)
             purpose_text = "custom_bot_fee"
         elif purpose == "addfunds":
-            amount = context.user_data.get("addfunds_amount") or getattr(__import__('config'), 'SUBSCRIPTION_FEE_USD', 10.0)
+            amount = context.user_data.get("addfunds_amount")
+            if amount is None:
+                # Require explicit amount entry before creating payment
+                context.user_data["awaiting_addfunds_amount"] = True
+                origin = context.user_data.get("addfunds_origin") or "pay_menu"
+                back_target = "user_balance" if origin == "balance" else "pay:back"
+                await query.edit_message_text(
+                    "➕ <b>Add Funds</b>\n\nEnter amount in USD (minimum $1.00)",
+                    parse_mode="HTML",
+                    reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data=back_target)]]),
+                )
+                return
             purpose_text = "add_funds"
         elif purpose == "addgroupfunds":
             chat_id = context.user_data.get("pay_group_id") if hasattr(context, "user_data") else None
-            amount = context.user_data.get("addfunds_amount") or getattr(__import__('config'), 'SUBSCRIPTION_FEE_USD', 10.0)
+            amount = context.user_data.get("addfunds_amount")
+            if amount is None:
+                context.user_data["awaiting_addfunds_amount"] = True
+                origin = context.user_data.get("addfunds_origin") or "pay_menu"
+                back_target = "user_balance" if origin == "balance" else "pay:back"
+                await query.edit_message_text(
+                    "➕ <b>Add Group Funds</b>\n\nEnter amount in USD (minimum $1.00)",
+                    parse_mode="HTML",
+                    reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data=back_target)]]),
+                )
+                return
             purpose_text = "add_group_funds"
         else:
             amount = 6.0
@@ -614,13 +748,17 @@ class PaymentHandlers:
                 amount = None
             if amount is None or not validate_amount(amount):
                 context.user_data["awaiting_addfunds_amount"] = True
-                kb = InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="pay:back")]])
+                origin = context.user_data.get("addfunds_origin") or "pay_menu"
+                back_target = "user_balance" if origin == "balance" else "pay:back"
+                kb = InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data=back_target)]])
                 await self._reply(update, "❌ Invalid amount. Enter 1.00–1000.00 USD.", reply_markup=kb)
                 return
             context.user_data["addfunds_amount"] = amount
+            origin = context.user_data.get("addfunds_origin") or "pay_menu"
+            back_target = "user_balance" if origin == "balance" else "pay:back"
             kb = InlineKeyboardMarkup([
                 [InlineKeyboardButton("➕ Heleket", callback_data="pay:gateway:addfunds:heleket")],
-                [InlineKeyboardButton("⬅️ Back", callback_data="pay:back")],
+                [InlineKeyboardButton("⬅️ Back", callback_data=back_target)],
             ])
             await self._reply(
                 update,

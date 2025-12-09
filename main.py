@@ -295,7 +295,8 @@ class EngagementBot:
             # Inline warning removal callback (admin-only)
             self.application.add_handler(CallbackQueryHandler(self.handlers['admin'].removewarn_callback, pattern=r"^removewarn:\d+$"))
             # Payment-specific callbacks (route early)
-            self.application.add_handler(CallbackQueryHandler(self.handlers['payment'].handle_payment_callback, pattern=r"^(pay:|check_payment_)"))
+            # Include 'payment:' so add-funds flow is handled by PaymentHandlers (amount prompt)
+            self.application.add_handler(CallbackQueryHandler(self.handlers['payment'].handle_payment_callback, pattern=r"^(pay:|check_payment_|get_payment_link_|user_balance)$"))
             # General callback handler (fallback)
             self.application.add_handler(CallbackQueryHandler(self.handlers['callback'].handle_callback))
             # Text message handler
