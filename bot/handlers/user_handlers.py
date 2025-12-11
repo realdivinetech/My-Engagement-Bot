@@ -475,6 +475,7 @@ class UserHandlers:
                 if sec:
                     parts.append(sec)
             manual_text = header + ("\n\n".join(parts) if parts else (doc[:2500] if doc else "Use /rules for engagement rules and /commands for a quick index."))
+            manual_text_html = self._md_to_html(manual_text)
 
             # Add Support button if configured
             support_username = await self.db_manager.get_support_username()
@@ -493,7 +494,7 @@ class UserHandlers:
             reply_markup = InlineKeyboardMarkup(keyboard)
 
             await self._reply(
-                update, manual_text, reply_markup=reply_markup, parse_mode="Markdown"
+                update, manual_text_html, reply_markup=reply_markup, parse_mode="HTML"
             )
 
         except Exception as e:
@@ -585,6 +586,7 @@ class UserHandlers:
         try:
             doc_rules = self._read_file("bot/docs/RULES.md")
             rules_text = doc_rules or "📋 **Engagement Rules**\n\nUse /manual for full guide."
+            rules_html = self._md_to_html(rules_text)
 
             keyboard = [
                 [
@@ -595,7 +597,7 @@ class UserHandlers:
             reply_markup = InlineKeyboardMarkup(keyboard)
 
             await self._reply(
-                update, rules_text, reply_markup=reply_markup, parse_mode="Markdown"
+                update, rules_html, reply_markup=reply_markup, parse_mode="HTML"
             )
 
         except Exception as e:
@@ -622,3 +624,29 @@ class UserHandlers:
             return text[idx:end].strip()
         except Exception:
             return ""
+
+    def _md_to_html(self, text: str) -> str:
+        try:
+            import re as _re
+            # Escape HTML first
+            text = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            # Code blocks ```...```
+            text = _re.sub(r"```([\s\S]*?)```", lambda m: f"<pre>{m.group(1)}</pre>", text)
+            # Inline code `...`
+            text = _re.sub(r"`([^`]+)`", r"<code>\1</code>", text)
+            # Bold **...**
+            text = _re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", text)
+            # Headings # and ## -> bold
+            lines = []
+            for line in text.splitlines():
+                if line.startswith("# "):
+                    lines.append(f"<b>{line[2:].strip()}</b>")
+                elif line.startswith("## "):
+                    lines.append(f"<b>{line[3:].strip()}</b>")
+                elif line.startswith("- "):
+                    lines.append(f"• {line[2:]}")
+                else:
+                    lines.append(line)
+            return "\n".join(lines)
+        except Exception:
+            return text

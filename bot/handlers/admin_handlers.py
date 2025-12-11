@@ -5,6 +5,7 @@ Provides comprehensive admin menu and management commands.
 
 import logging
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup, ChatPermissions
+import re
 from telegram.ext import ContextTypes
 
 from ..database.db_manager import DatabaseManager
@@ -1860,7 +1861,8 @@ Gateways are centrally managed. Admins do not configure gateways via bot command
                 await self._reply(update, "🚫 Access Denied\n\nThis manual is available to admins and users who registered a group with this bot.")
                 return
             doc = self._read_file("bot/docs/ADMIN_MANUAL.md")
-            await self._reply(update, doc or "📖 Admin Manual\n\nUse /admincommands for a concise list.")
+            html = self._md_to_html(doc) if doc else "<b>📖 Admin Manual</b>\n\nUse /admincommands for a concise list."
+            await self._reply(update, html, parse_mode="HTML")
         except Exception as e:
             logger.error(f"Error in adminmanual_cmd: {e}")
             try:
@@ -1879,7 +1881,8 @@ Gateways are centrally managed. Admins do not configure gateways via bot command
                 await self._reply(update, "❌ Superadmin access required.")
                 return
             doc = self._read_file("bot/docs/SUPERADMIN_MANUAL.md")
-            await self._reply(update, doc or "📖 Superadmin Manual\n\nUse /admincommands for a concise list.")
+            html = self._md_to_html(doc) if doc else "<b>📖 Superadmin Manual</b>\n\nUse /admincommands for a concise list."
+            await self._reply(update, html, parse_mode="HTML")
         except Exception as e:
             logger.error(f"Error in superadminmanual_cmd: {e}")
             await self._reply(update, "❌ Error loading superadmin manual.")
@@ -1895,7 +1898,8 @@ Gateways are centrally managed. Admins do not configure gateways via bot command
                 await self._reply(update, "❌ Creator access required.")
                 return
             doc = self._read_file("bot/docs/CREATOR_MANUAL.md")
-            await self._reply(update, doc or "📖 Creator Manual\n\nCreator-only manual.")
+            html = self._md_to_html(doc) if doc else "<b>📖 Creator Manual</b>\n\nCreator-only manual."
+            await self._reply(update, html, parse_mode="HTML")
         except Exception as e:
             logger.error(f"Error in creatormanual_cmd: {e}")
             await self._reply(update, "❌ Error loading creator manual.")
@@ -1906,6 +1910,31 @@ Gateways are centrally managed. Admins do not configure gateways via bot command
                 return f.read()
         except Exception:
             return ""
+
+    def _md_to_html(self, text: str) -> str:
+        try:
+            # Escape HTML first
+            text = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            # Code blocks ```...```
+            text = re.sub(r"```([\s\S]*?)```", lambda m: f"<pre>{m.group(1)}</pre>", text)
+            # Inline code `...`
+            text = re.sub(r"`([^`]+)`", r"<code>\1</code>", text)
+            # Bold **...**
+            text = re.sub(r"\*\*([^*]+)\*\*", r"<b>\1</b>", text)
+            # Headings # and ## -> bold
+            lines = []
+            for line in text.splitlines():
+                if line.startswith("# "):
+                    lines.append(f"<b>{line[2:].strip()}</b>")
+                elif line.startswith("## "):
+                    lines.append(f"<b>{line[3:].strip()}</b>")
+                elif line.startswith("- "):
+                    lines.append(f"• {line[2:]}" )
+                else:
+                    lines.append(line)
+            return "\n".join(lines)
+        except Exception:
+            return text
 
     async def set_free_group_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         try:
