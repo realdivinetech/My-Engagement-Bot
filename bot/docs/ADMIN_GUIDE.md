@@ -273,10 +273,10 @@ Users earn/lose points for:
 4. Check for API rate limits
 
 #### Payment Issues
-1. Verify gateway configuration
-2. Check webhook URLs
-3. Review API key validity
-4. Monitor payment gateway status
+1. Use `/pendingpayments` in DM to review pending items
+2. Ask users to send `/checkpayment <invoice>` for status
+3. If confirmations are delayed, verify webhook availability or rely on bot polling
+4. For gateway problems, contact platform support — gateway setup is centralized
 
 #### Session Problems
 1. Ensure proper topic configuration

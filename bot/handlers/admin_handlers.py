@@ -1773,15 +1773,13 @@ class AdminHandlers:
 • Paid Drop: ${drop_amount:.2f}
 
 **Available Commands:**
-• `/setfine <amount>` - Set ban fine amount
-• `/setdroppayment <amount>` - Set paid drop amount
-• `/setupgateway` - Configure payment gateway
-• `/viewgateways` - View configured gateways
-• `/togglegateway <name>` - Enable/disable gateway
-• `/deletegateway <name>` - Remove gateway
+• `/setfine <amount>` — Set ban fine amount
+• `/setdroppayment <amount>` — Set paid drop amount
+• `/balance` — User wallet and group balances you manage
+• `/adminbalance` — Admin-only finance panel (DM)
 
 **Gateway Management:**
-Use `/setupgateway` to configure the Heleket payment gateway.
+Gateways are centrally managed. Admins do not configure gateways via bot commands.
             """
 
             await self._reply(update, settings_text, parse_mode="Markdown")
@@ -1797,17 +1795,18 @@ Use `/setupgateway` to configure the Heleket payment gateway.
         try:
             if not await admin_only(update, context):
                 return
-                text = (
-                    "🛠️ **Admin Commands**\n\n"
-                    "• /admin — DM admin panel (select group, manage sessions/topics/payments/bans)\n"
-                    "• /approvegroup — Approve/register a group\n"
-                    "   - Run in group (admin only), or\n"
-                    "   - In DM as creator: /approvegroup <group_id>\n"
-                    "• /topics — Manage topics and modes\n"
-                    "• /settopicmode — Set topic mode (session or links:N)\n"
-                    "• /setsignout — Set signout topic\n"
-                    "• /setlinkscount — Set reaction requirement for Links Mode\n"
-                    "• /setmaxdrops — Set maximum drops per session (session mode)\n"
+
+            text = (
+                "🛠️ **Admin Commands**\n\n"
+                "• /admin — DM admin panel (select group, manage sessions/topics/payments/bans)\n"
+                "• /approvegroup — Approve/register a group\n"
+                "   - Run in group (admin only), or\n"
+                "   - In DM as creator: /approvegroup <group_id>\n"
+                "• /topics — Manage topics and modes\n"
+                "• /settopicmode — Set topic mode (session or links:N)\n"
+                "• /setsignout — Set signout topic\n"
+                "• /setlinkscount — Set reaction requirement for Links Mode\n"
+                "• /setmaxdrops — Set maximum drops per session (session mode)\n"
                 "• /startsession — Start session (group or topic)\n"
                 "• /endsession — End session and start signout\n"
                 "• /signout — Start signout period manually\n"
@@ -1860,35 +1859,8 @@ Use `/setupgateway` to configure the Heleket payment gateway.
             if not allow:
                 await self._reply(update, "🚫 Access Denied\n\nThis manual is available to admins and users who registered a group with this bot.")
                 return
-            text = (
-                "📖 Admin Manual\n\n"
-                "Sessions:\n"
-                "/startsession, /endsession, /signout, /stopsignout\n"
-                "/summary, /audit, /getdroplist, /sessionhistory\n\n"
-                "Topics:\n"
-                "/topics, /settopicmode <topic_id> <session|links:N>, /setsignout, /setlinkscount\n\n"
-                "Payments:\n"
-                "Admin: /balance, /requestpayout, /checkpayout, /approvepayout\n"
-                "Users: /payfine, /payunmute, /buydrop, /checkpayment, /pendingpayments, /pay\n\n"
-                "Subscriptions:\n"
-                "Per-group subscriptions via /pay → Subscribe Group. New approvals start a 7-day trial. Unpaid groups remain inactive for non-admins.\n\n"
-                "Custom Bot:\n"
-                "/custombot (DM) intake: bot name, superadmin usernames → Heleket fee → creator receives bot name, usernames, and resolved admin IDs. One group per custom bot; per-group subscription applies (with 7-day trial).\n\n"
-                "Moderation:\n"
-                "/warn, /removewarn, /warndefaulters, /mutedefaulters, /bandefaulters\n"
-                "/ban, /unban, /mute, /unmute, /appeal\n\n"
-                "Permissions:\n"
-                "/sr (media-only), /er (restore)\n\n"
-                "XID & Anti-Scam:\n"
-                "/viewpending, /approve <tg_id>, /unapprove <tg_id>\n"
-                "/scam — show last session scam attempts (restricted owner/duplicate/etc.)\n\n"
-                "Reputation:\n"
-                "/userpoint <tg_id>, /addpoints <tg_id> <delta>\n"
-            )
-            try:
-                await self._reply(update, text)
-            except Exception:
-                await self._reply(update, text)
+            doc = self._read_file("bot/docs/ADMIN_MANUAL.md")
+            await self._reply(update, doc or "📖 Admin Manual\n\nUse /admincommands for a concise list.")
         except Exception as e:
             logger.error(f"Error in adminmanual_cmd: {e}")
             try:
@@ -1906,30 +1878,34 @@ Use `/setupgateway` to configure the Heleket payment gateway.
             if int(uid) not in [int(x) for x in superadmins]:
                 await self._reply(update, "❌ Superadmin access required.")
                 return
-            text = (
-                "📖 Superadmin Manual\n\n"
-                "Finance:\n"
-                "/approvepayout <id> — Approve payout requests\n"
-                "/checkpayout <id> — Check payout status\n"
-                "/setfinanceadmin <chat_id> <admin_id> — Assign finance admin for group\n\n"
-                "Payments:\n"
-                "Gateways are centrally configured; you can manage Heleket via DM.\n"
-                "/setupgateway — Configure Heleket gateway (DM)\n"
-                "/viewgateways — View configured gateways (DM)\n"
-                "/togglegateway <name> — Enable/disable a gateway (DM)\n"
-                "/deletegateway <name> — Remove gateway configuration (DM)\n\n"
-                "Groups:\n"
-                "/approvegroup — Approve/register group (DM: /approvegroup <group_id>)\n\n"
-                "Security & Ops:\n"
-                "Monitor admin balances (/balance), payouts, and pending payments.\n"
-                "Review defaulters and bans using admin tools.\n"
-                "Creator Options:\n"
-                "/set_support_username <username> — Set support contact username (DM)\n"
-            )
-            await self._reply(update, text)
+            doc = self._read_file("bot/docs/SUPERADMIN_MANUAL.md")
+            await self._reply(update, doc or "📖 Superadmin Manual\n\nUse /admincommands for a concise list.")
         except Exception as e:
             logger.error(f"Error in superadminmanual_cmd: {e}")
             await self._reply(update, "❌ Error loading superadmin manual.")
+
+    async def creatormanual_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        try:
+            # Only bot creator in DM
+            if not await admin_only_dm(update, context):
+                return
+            uid = update.effective_user.id if update.effective_user else 0
+            creator_id = getattr(config, "CREATOR_ID", 0)
+            if int(uid) != int(creator_id):
+                await self._reply(update, "❌ Creator access required.")
+                return
+            doc = self._read_file("bot/docs/CREATOR_MANUAL.md")
+            await self._reply(update, doc or "📖 Creator Manual\n\nCreator-only manual.")
+        except Exception as e:
+            logger.error(f"Error in creatormanual_cmd: {e}")
+            await self._reply(update, "❌ Error loading creator manual.")
+
+    def _read_file(self, path: str) -> str:
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                return f.read()
+        except Exception:
+            return ""
 
     async def set_free_group_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         try:

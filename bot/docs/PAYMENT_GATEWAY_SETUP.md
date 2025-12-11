@@ -1,123 +1,27 @@
-# Payment Gateway Setup Guide
+# Payment Gateway — Current Policy
 
 ## Overview
 
-Payments are centrally managed in this bot instance. API credentials are stored securely in the database and used by the payment service. Admins do not configure gateways via commands in this deployment; instead, use the payment operations commands for payouts and user payment monitoring.
+Payments are centrally managed. Admins and users do not set up gateways via bot commands. The platform owner configures the Heleket gateway and the bot uses it for all payment flows.
 
-## Supported Payment Gateway
+## Supported Gateway
+- **Heleket** — multi‑currency payments
 
-1. **Heleket** - Multi-currency payment gateway
+## What Admins Use
+- `/adminbalance` — admin/group balances (DM)
+- `/requestpayout`, `/checkpayout`, `/approvepayout` — payout operations
 
-## Deployment Notes
+## What Users Use
+- `/buydrop`, `/payfine`, `/payunmute` — purchase flows in DM
+- `/checkpayment`, `/pendingpayments` — status & pending
+- `/balance` — wallet and group balances for groups you manage/registered
 
-### Legacy Approach
-- Payment API keys in `.env`
-- Shared gateway account per bot instance
-
-### Current Approach
-- Credentials stored in the database
-- Centralized management by platform owner
-- Multi-tenant ready
-
-## Admin Payment Operations
-
-### Commands
-```
-/balance           # View admin balance
-/requestpayout     # Request payout
-/checkpayout <id>  # Check payout status
-/approvepayout <id> # Approve payout (owner)
-```
-
-### User Payment Commands
-```
-/payfine           # Pay fine to unban
-/payunmute         # Pay to unmute
-/buydrop           # Purchase drop permission
-/checkpayment      # Check payment status
-/pendingpayments   # View pending payments
-```
-
-## Gateway Configuration (Optional)
-
-In deployments where admin gateway configuration is enabled, credentials are managed via the PaymentConfigManager and related command handlers. If your instance requires gateway setup, contact the platform owner or enable the configuration module.
-
-## Test Mode vs Live Mode
-
-### Test Mode (Recommended for Initial Setup)
-- ✅ No real money transactions
-- ✅ Safe for testing
-- ✅ Verify integration works
-- ✅ Test user flow
-- ❌ Payments won't actually process
-
-### Live Mode (Production)
-- ✅ Real money transactions
-- ✅ Actual payment processing
-- ⚠️ Requires valid payment gateway account
-- ⚠️ Real charges apply
-
-**Best Practice**: Always test in Test Mode first, then switch to Live Mode when everything works correctly.
-
-## Security Considerations
-
-### Credential Storage
-- API credentials are stored in the database
-- Only accessible by admins
-- Not exposed in logs or error messages
-- Masked when displayed (only first 8 characters shown)
-
-### Access Control
-- Only users with admin privileges can configure gateways
-- Admin IDs are defined in `.env` file
-- Each configuration action is logged with admin ID
-
-### Best Practices
-1. **Use Test Mode First**: Always configure and test in test mode before going live
-2. **Rotate Keys Regularly**: Update your API keys periodically
-3. **Monitor Transactions**: Regularly check your payment gateway dashboard
-4. **Limit Admin Access**: Only give admin privileges to trusted users
-5. **Keep Backups**: Backup your database regularly
+## Deprecated (Not Used)
+- `/setupgateway`, `/viewgateways`, `/togglegateway`, `/deletegateway`
 
 ## Troubleshooting
-
-### Gateway Not Working
-
-1. **Check Gateway Status**:
-   ```
-   /viewgateways
-   ```
-   Ensure the gateway is enabled.
-
-2. **Verify Credentials**:
-   - Log in to your payment gateway dashboard
-   - Verify API key and merchant/shop ID are correct
-   - Check if API access is enabled
-
-3. **Check Mode**:
-   - Ensure you're in the correct mode (Test/Live)
-   - Test mode won't process real payments
-
-### Payment Creation Fails
-
-1. **Check Available Gateways**:
-   ```
-   /viewgateways
-   ```
-   At least one gateway must be configured and enabled.
-
-2. **Verify API Limits**:
-   - Check your payment gateway account for rate limits
-   - Ensure your account is active and in good standing
-
-3. **Review Logs**:
-   - Check bot logs for detailed error messages
-   - Look for API response errors
-
-### Cannot Configure Gateway
-
-1. **Verify Admin Status**:
-   - Ensure your Telegram user ID is in the `ADMIN_IDS` list in `.env`
+- If a payment doesn’t confirm, check it with `/checkpayment <invoice>` or open the pending list.
+- For gateway issues, contact support. Gateway credentials and mode are centralized.
    - Restart the bot after adding your ID
 
 2. **Database Issues**:

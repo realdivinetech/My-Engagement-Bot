@@ -10,7 +10,7 @@
 - [ ] Add the bot to your Telegram group
 - [ ] Grant admin permissions to the bot
 - [ ] DM the bot and run `/admin` to select your group
-- [ ] (Optional) Configure payments in DM with `/setupgateway`
+- [ ] Payments are preconfigured centrally; no `/setupgateway`
 - [ ] Start your first session with `/startsession`
 
 ```bash
@@ -85,7 +85,7 @@ WEBHOOK_PORT=8080  # optional
 
 ## Troubleshooting 🧰
 - Payments not confirming
-  - Check `/setupgateway` and `/viewgateways`
+  - Use `/checkpayment <invoice>` or view `/pendingpayments`
   - Ensure webhook is reachable or rely on built‑in polling
 - Commands not responding
   - Confirm bot has admin rights; reselect group in `/admin`

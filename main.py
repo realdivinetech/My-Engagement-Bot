@@ -173,6 +173,7 @@ class EngagementBot:
             self.application.add_handler(CommandHandler("admincommands", self.handlers['admin'].handle_admin_commands, filters=filters.ChatType.PRIVATE))
             self.application.add_handler(CommandHandler("adminmanual", self.handlers['admin'].adminmanual_cmd, filters=filters.ChatType.PRIVATE))
             self.application.add_handler(CommandHandler("superadminmanual", self.handlers['admin'].superadminmanual_cmd, filters=filters.ChatType.PRIVATE))
+            self.application.add_handler(CommandHandler("creatormanual", self.handlers['admin'].creatormanual_cmd, filters=filters.ChatType.PRIVATE))
             self.application.add_handler(CommandHandler("setfreegroup", self.handlers['admin'].set_free_group_cmd, filters=filters.ChatType.PRIVATE))
             self.application.add_handler(CommandHandler("adduserbalance", self.handlers['admin'].add_user_balance_cmd, filters=filters.ChatType.PRIVATE))
             self.application.add_handler(CommandHandler("addgroupbalance", self.handlers['admin'].add_group_balance_cmd, filters=filters.ChatType.PRIVATE))

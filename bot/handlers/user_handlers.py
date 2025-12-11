@@ -467,111 +467,14 @@ class UserHandlers:
             chat_id = update.effective_chat.id
             group_info = await self.db_manager.get_group(chat_id)
             group_mode = group_info.get("mode", "session") if group_info else "session"
-
-            manual_text = f"""
-📖 **User Manual**
-
-**Current Mode:** {group_mode.title()}
-
-**Basic Commands:**
-• /points — View your reputation points
-• /drops — See your recent drops
-• /myxid — View your current/pending X handle
-• /changexid @handle — Request to change your X/Twitter handle
-• /rules — Engagement rules
-
-**How to Engage:**
-"""
-
-            if str(group_mode) == "session":
-                manual_text += """
-**Session Mode (Default):**
-1. Wait for admin to start a session
-2. Drop your X/Twitter link when session is active
-3. Drops are blocked during signout periods
-4. Each group sets a limit on drops per session (`/setmaxdrops`)
-5. Duplicate drops (same tweet/status) and links with tracking parameters are removed
-6. If your registered XID differs from the link’s handle, your drop is removed — use `/xid` or `/changexid`
-7. Engage with others’ content (like, retweet, comment)
-8. Sign out in the designated signout topic when done
-
-**Session Tips:**
-• Drop only when a session is active
-• Admin drops are ignored and not recorded
-• Use clean links without tracking parameters
-"""
-
-            elif isinstance(group_mode, str) and (
-                group_mode.startswith("links") or ":" in str(group_mode)
-            ):
-                try:
-                    parts = str(group_mode).split(":")
-                    reactions_needed = int(parts[1]) if len(parts) > 1 else 20
-                except Exception:
-                    reactions_needed = 20
-                manual_text += f"""
-**Links Mode ({reactions_needed} reactions):**
-1. Gather {reactions_needed} reactions before dropping
-2. Bot deletes your original link and resends a structured post after validation
-3. Reaction requirements can be changed by admins per topic/group
-
-**Engagement Rules:**
-• React genuinely — no spam reactions
-• Quality over quantity — meaningful interactions count more
-"""
-
-            elif group_mode == "paid":
-                manual_text += """
-**Paid Mode:**
-1. Purchase a drop slot using `/buydrop`
-2. Choose payment method (Heleket)
-3. Complete payment to unlock drop permission
-4. Drop your link once payment is confirmed
-5. Each payment allows one drop per session
-
-**Payment Commands:**
-• /buydrop - Purchase drop permission
-• /pendingpayments - Check payment status
-"""
-
-            manual_text += """
-
-**Payments & Bans:**
-• If banned, use /payfine to unban
-• If muted, use /payunmute to restore messaging
-• Use payment buttons in DM to complete transactions
-• Automatic unban/unmute after payment
-
-**Anti-Scam & XID:**
-• Drops are deleted if the link’s X ID maps to another Telegram account
-• Conflicting usernames/XIDs reduce reputation
-• Use /changexid @handle to set or change your X handle
-• Auto-approval applies when the handle isn’t mapped to another account; conflicts go to admin review
-
-**Tips for Success:**
-• Set your Twitter handle with /xid @yourhandle
-• Engage genuinely with others' content
-• Follow group rules and be respectful
-• Check leaderboard to track your progress
-
-Need help? Use /support to contact support.
-            """
-
-            manual_text += """
-
-**Subscriptions & /pay:**
-• Use `/pay` in bot DM to open the payment menu
-• Subscribe a specific group via `🪪 Subscribe Group` (per-group fee)
-• New groups get a 7-day free trial when approved; after that, subscription is required
-• Only paid groups are active; unpaid groups remain inactive for non-admins
-
-**Custom Bot (`/custombot`):**
-• Request a single-group premium bot via `/custombot` in bot DM
-• Enter desired bot name, then superadmin usernames (comma-separated)
-• Pay the fee (configurable; default $20) via Heleket
-• After payment, the creator receives bot name, usernames, and resolved admin IDs
-• Custom bot includes a separate per-group subscription with 7-day free trial
-"""
+            header = f"📖 **User Manual**\n\n**Current Mode:** {group_mode.title()}\n\n"
+            doc = self._read_file("bot/docs/USER_GUIDE.md")
+            parts = []
+            for h in ["### Essential Commands", "### Payment Commands", "### Group Subscriptions"]:
+                sec = self._extract_section(doc, h)
+                if sec:
+                    parts.append(sec)
+            manual_text = header + ("\n\n".join(parts) if parts else (doc[:2500] if doc else "Use /rules for engagement rules and /commands for a quick index."))
 
             # Add Support button if configured
             support_username = await self.db_manager.get_support_username()
@@ -680,58 +583,8 @@ Need help? Use /support to contact support.
     ) -> None:
         """Handle /rules command - show engagement rules."""
         try:
-            rules_text = """
-📋 **Engagement Rules**
-
-**General Rules:**
-1. **Genuine Engagement Only** — real likes, retweets, and comments
-2. **No Spam** — quality interactions over quantity
-3. **Respect Others** — be courteous and professional
-4. **One Account** — use your main X/Twitter account
-5. **Follow Admins** — obey admin instructions and bot messages
-6. **Start the Bot in DM** — first‑time drops require that you’ve started the bot so it can DM you
-
-**Session Mode (Default):**
-• Drops are allowed only when a session is active
-• Drops are blocked during signout periods
-• Admin drops are ignored and not recorded
-• Each group sets a limit on drops per session (`/setmaxdrops`)
-• Duplicate drops (same tweet/status) are removed
-• Links with tracking parameters are removed
-• If your registered XID differs from the link’s handle, your drop is removed; use `/xid` or `/changexid`
-
-**Links Mode (Topics/Groups):**
-• You must gather the required reactions before dropping
-• Reaction requirement is set per topic/group (e.g., `links:20`)
-• Bot deletes your original link and resends a structured post after validation
-
-**Paid Mode:**
-• Purchase a drop slot using `/buydrop`
-• Drop permission is consumed on use
-• Use `/checkpayment` and `/pendingpayments` to monitor status
-
-**XID Mapping & Anti-Scam:**
-• Drops are deleted if the link’s X ID is mapped to another Telegram account
-• Dropping links for banned/muted owners is not allowed
-• Use `/changexid @your_handle` to set or change your X handle
-• Auto‑approval applies when the handle isn’t mapped to another account; otherwise an admin will review
-
-**Reputation System:**
-• Earn points for quality engagement and proper signout
-• Lose points for violations (duplicate/multiple drops, conflicts, fake done)
-• Check `/points` for your standing
-
-**Subscriptions & Payments:**
-• Use `/pay` in bot DM to pay fines, buy drops, or subscribe a group
-• Group subscriptions are per-group; only paid groups are active
-• New groups get a 7-day free trial when approved; subscription required after
-• All payments are processed via Heleket
-
-**Getting Help:**
-• Use `/manual` for detailed instructions
-• Contact group admins for support
-• Report issues to administrators
-            """
+            doc_rules = self._read_file("bot/docs/RULES.md")
+            rules_text = doc_rules or "📋 **Engagement Rules**\n\nUse /manual for full guide."
 
             keyboard = [
                 [
@@ -748,3 +601,24 @@ Need help? Use /support to contact support.
         except Exception as e:
             logger.error(f"Error in handle_rules: {e}")
             await self._reply(update, "❌ Error loading rules.")
+
+    def _read_file(self, path: str) -> str:
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                return f.read()
+        except Exception:
+            return ""
+
+    def _extract_section(self, text: str, heading: str) -> str:
+        try:
+            if not text:
+                return ""
+            idx = text.find(heading)
+            if idx < 0:
+                return ""
+            end = text.find("\n### ", idx + len(heading))
+            if end < 0:
+                end = len(text)
+            return text[idx:end].strip()
+        except Exception:
+            return ""
