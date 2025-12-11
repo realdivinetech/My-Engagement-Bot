@@ -160,18 +160,9 @@ class EngagementBot:
 
             async def route_balance(update, context):
                 try:
-                    from bot.utils.admin_check import is_admin
-                    user_id = update.effective_user.id if update.effective_user else None
-                    chat_id = update.effective_chat.id if update.effective_chat else None
-                    if user_id and chat_id and await is_admin(user_id, chat_id, context):
-                        await self.handlers['admin'].balance_cmd(update, context)
-                    else:
-                        await self.handlers['user'].handle_balance(update, context)
+                    await self.handlers['user'].handle_balance(update, context)
                 except Exception:
-                    try:
-                        await self.handlers['user'].handle_balance(update, context)
-                    except Exception:
-                        pass
+                    pass
             self.application.add_handler(CommandHandler("balance", route_balance, filters=filters.ChatType.PRIVATE))
 
             # Admin commands
@@ -182,6 +173,9 @@ class EngagementBot:
             self.application.add_handler(CommandHandler("admincommands", self.handlers['admin'].handle_admin_commands, filters=filters.ChatType.PRIVATE))
             self.application.add_handler(CommandHandler("adminmanual", self.handlers['admin'].adminmanual_cmd, filters=filters.ChatType.PRIVATE))
             self.application.add_handler(CommandHandler("superadminmanual", self.handlers['admin'].superadminmanual_cmd, filters=filters.ChatType.PRIVATE))
+            self.application.add_handler(CommandHandler("setfreegroup", self.handlers['admin'].set_free_group_cmd, filters=filters.ChatType.PRIVATE))
+            self.application.add_handler(CommandHandler("adduserbalance", self.handlers['admin'].add_user_balance_cmd, filters=filters.ChatType.PRIVATE))
+            self.application.add_handler(CommandHandler("addgroupbalance", self.handlers['admin'].add_group_balance_cmd, filters=filters.ChatType.PRIVATE))
             self.application.add_handler(CommandHandler("approvegroup", self.handlers['admin'].approve_group_cmd))
             self.application.add_handler(CommandHandler("topics", self.handlers['admin'].handle_topics_command, filters=filters.ChatType.GROUPS))
             self.application.add_handler(CommandHandler("settopicmode", self.handlers['admin'].set_topic_mode))
@@ -249,8 +243,8 @@ class EngagementBot:
             self.application.add_handler(CommandHandler("custombot", self.handlers['user'].handle_custombot, filters=filters.ChatType.PRIVATE))
 
             # Session commands
-            self.application.add_handler(CommandHandler("startsession", self.handlers['session'].start_session))
-            self.application.add_handler(CommandHandler("endsession", self.handlers['session'].end_session))
+            #self.application.add_handler(CommandHandler("startsession", self.handlers['session'].start_session))
+            #self.application.add_handler(CommandHandler("endsession", self.handlers['session'].end_session))
             self.application.add_handler(CommandHandler("defaulters", self.handlers['session'].get_defaulters))
             self.application.add_handler(CommandHandler("sessionstats", self.handlers['session'].get_session_stats))
 
@@ -296,7 +290,7 @@ class EngagementBot:
             self.application.add_handler(CallbackQueryHandler(self.handlers['admin'].removewarn_callback, pattern=r"^removewarn:\d+$"))
             # Payment-specific callbacks (route early)
             # Include 'payment:' so add-funds flow is handled by PaymentHandlers (amount prompt)
-            self.application.add_handler(CallbackQueryHandler(self.handlers['payment'].handle_payment_callback, pattern=r"^(pay:|check_payment_|get_payment_link_|cancel_payment_|user_balance)$"))
+            self.application.add_handler(CallbackQueryHandler(self.handlers['payment'].handle_payment_callback, pattern=r"^(pay:|check_payment_|get_payment_link_|cancel_payment_|user_balance|ub:)"))
             # General callback handler (fallback)
             self.application.add_handler(CallbackQueryHandler(self.handlers['callback'].handle_callback))
             # Text message handler
@@ -312,6 +306,9 @@ class EngagementBot:
                         from datetime import datetime, timezone, timedelta
                         fee = getattr(__import__('config'), 'SUBSCRIPTION_FEE_USD', 10.0)
                         admin_ids = getattr(__import__('config'), 'ADMIN_IDS', [])
+                        groups = await self.db_manager.get_all_groups()
+                        if not groups:
+                            return
                         for aid in admin_ids:
                             now = datetime.now(timezone.utc)
                             last_key = f"sub_last_{aid}"
@@ -393,6 +390,97 @@ class EngagementBot:
                     except Exception:
                         pass
                 self.application.job_queue.run_repeating(subscription_job, interval=86400, first=10)
+            except Exception:
+                pass
+
+            try:
+                async def group_subscription_job(context):
+                    try:
+                        from datetime import datetime, timezone, timedelta
+                        groups = await self.db_manager.get_all_groups()
+                        if not groups:
+                            return
+                        now = datetime.now(timezone.utc)
+                        for g in groups:
+                            gid = int(g.get('chat_id'))
+                            title = g.get('title') or str(gid)
+                            info = await self.db_manager.get_group_subscription_info(gid)
+                            if not info:
+                                continue
+                            status = (info.get('status') or '').lower()
+                            notify_key = f"group_sub_notify_last_{gid}"
+                            notify_val = await self.db_manager.get_config_value(notify_key)
+                            def same_day(ts):
+                                try:
+                                    dt = datetime.fromisoformat(ts)
+                                    return dt.date() == now.date()
+                                except Exception:
+                                    return False
+                            days_left = None
+                            if status == 'trial' and info.get('trial_started_at'):
+                                try:
+                                    ts = datetime.fromisoformat(info['trial_started_at'])
+                                except Exception:
+                                    ts = now
+                                used = max(0, (now - ts).days)
+                                days_left = max(0, 7 - used)
+                                if days_left is not None and not same_day(notify_val):
+                                    try:
+                                        await self.db_manager.set_config_value(notify_key, now.isoformat())
+                                    except Exception:
+                                        pass
+                                    try:
+                                        fa = await self.db_manager.get_group_finance_admin(gid)
+                                    except Exception:
+                                        fa = None
+                                    recipients = []
+                                    if fa:
+                                        recipients.append(int(fa))
+                                    try:
+                                        reg = await self.db_manager.get_group_registrar(gid)
+                                        if reg:
+                                            recipients.append(int(reg))
+                                    except Exception:
+                                        pass
+                                    if not recipients:
+                                        recipients = getattr(__import__('config'), 'ADMIN_IDS', []) or []
+                                    for rid in recipients:
+                                        try:
+                                            await context.bot.send_message(chat_id=int(rid), text=f"🎁 Trial active for {title}. {days_left} day(s) left.")
+                                        except Exception:
+                                            pass
+                            elif status != 'active':
+                                # Trial ended and not active
+                                try:
+                                    fa = await self.db_manager.get_group_finance_admin(gid)
+                                except Exception:
+                                    fa = None
+                                recipients = []
+                                if fa:
+                                    recipients.append(int(fa))
+                                try:
+                                    reg = await self.db_manager.get_group_registrar(gid)
+                                    if reg:
+                                        recipients.append(int(reg))
+                                except Exception:
+                                    pass
+                                if not recipients:
+                                    recipients = getattr(__import__('config'), 'ADMIN_IDS', []) or []
+                                if not same_day(notify_val):
+                                    try:
+                                        await self.db_manager.set_config_value(notify_key, now.isoformat())
+                                    except Exception:
+                                        pass
+                                    from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+                                    kb = InlineKeyboardMarkup([[InlineKeyboardButton("🪪 Subscribe Group", callback_data="pay:choosegroup:subscribe")]])
+                                    for rid in recipients:
+                                        try:
+                                            await context.bot.send_message(chat_id=int(rid), text=f"⛔ Trial ended for {title}. Subscribe to continue.", reply_markup=kb)
+                                        except Exception:
+                                            pass
+                    except Exception:
+                        pass
+                self.application.job_queue.run_repeating(group_subscription_job, interval=86400, first=20)
             except Exception:
                 pass
 

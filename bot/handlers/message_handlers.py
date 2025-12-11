@@ -67,7 +67,11 @@ class MessageHandlers:
                 sub_active = await self.db_manager.is_group_subscription_active(chat_id)
             except Exception:
                 sub_active = True
-            if not sub_active and not is_admin_msg:
+            try:
+                free_mode = await self.db_manager.is_group_free_mode(chat_id)
+            except Exception:
+                free_mode = False
+            if not sub_active and not free_mode and not is_admin_msg:
                 return
 
             # Route based on topic vs group

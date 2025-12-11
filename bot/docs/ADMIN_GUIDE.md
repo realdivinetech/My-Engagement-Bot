@@ -134,7 +134,7 @@ Topics are separate discussion threads within your group. Each topic can have it
 
 ### Admin Payment Operations
 ```
-/balance                 # View admin balance
+/adminbalance            # View admin/group balances (DM)
 /requestpayout           # Request payout
 /checkpayout <id>        # Check payout status
 /approvepayout <id>      # Approve payout (owner)
@@ -162,10 +162,11 @@ Notes:
 
 ### Group Subscriptions (Multi‑Tenant)
 - Each group has its own subscription; unpaid groups are inactive for non‑admins.
-- Approving a group starts a 7‑day free trial automatically.
-- Admin messages bypass inactivity gating; normal users require active subscription or trial.
+- The 7‑day trial starts when the bot is added and made admin in the group.
+- Admin messages bypass inactivity gating; normal users require active subscription, trial, or free mode.
 - To subscribe: users open `/pay` in DM → choose `🪪 Subscribe Group` → select the target group → pay via Heleket.
 - Subscription fee is configurable via `SUBSCRIPTION_FEE_USD`.
+- Superadmins can enable free mode per group with `/setfreegroup <chat_id> <on|off>`.
 
 ### Custom Bot (Premium)
 - Users request a premium single‑group bot using `/custombot` in DM.
@@ -245,7 +246,7 @@ Users earn/lose points for:
 /export                  # Export session data
 /scam                    # Review last session scam attempts
 /admincommands           # List admin-only commands
-/adminmanual             # Concise admin manual
+/adminmanual             # Admin manual (also available to group registrars in DM)
 ```
 
 ### Key Metrics

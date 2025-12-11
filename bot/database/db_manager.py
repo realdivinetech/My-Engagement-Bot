@@ -385,6 +385,92 @@ class DatabaseManager:
             logger.error(f"Error checking subscription for group {chat_id}: {e}")
             return False
 
+    async def get_group_subscription_info(self, chat_id: int) -> Optional[Dict[str, Any]]:
+        try:
+            from datetime import datetime, timezone
+            await self.ensure_group_subscriptions_table()
+            async with aiosqlite.connect(self.db_path) as db:
+                db.row_factory = aiosqlite.Row
+                async with db.execute(
+                    "SELECT status, trial_started_at, active_until FROM group_subscriptions WHERE chat_id = ?",
+                    (chat_id,),
+                ) as cursor:
+                    row = await cursor.fetchone()
+                    return dict(row) if row else None
+        except Exception as e:
+            logger.error(f"Error getting subscription info for group {chat_id}: {e}")
+            return None
+
+    async def set_group_registrar(self, chat_id: int, user_id: int) -> bool:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                await db.execute("PRAGMA foreign_keys = ON")
+                try:
+                    await db.execute("ALTER TABLE groups ADD COLUMN registrar_id INTEGER")
+                except Exception:
+                    pass
+                await db.execute(
+                    "UPDATE groups SET registrar_id = ? WHERE chat_id = ?",
+                    (user_id, chat_id),
+                )
+                await db.commit()
+                return True
+        except Exception as e:
+            logger.error(f"Error setting registrar for group {chat_id}: {e}")
+            return False
+
+    async def get_group_registrar(self, chat_id: int) -> Optional[int]:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                db.row_factory = aiosqlite.Row
+                try:
+                    await db.execute("ALTER TABLE groups ADD COLUMN registrar_id INTEGER")
+                except Exception:
+                    pass
+                async with db.execute(
+                    "SELECT registrar_id FROM groups WHERE chat_id = ?",
+                    (chat_id,),
+                ) as cursor:
+                    row = await cursor.fetchone()
+                    return int(row[0]) if row and row[0] is not None else None
+        except Exception as e:
+            logger.error(f"Error getting registrar for group {chat_id}: {e}")
+            return None
+
+    async def set_group_free_mode(self, chat_id: int, enabled: bool) -> bool:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                try:
+                    await db.execute("ALTER TABLE groups ADD COLUMN free_mode INTEGER DEFAULT 0")
+                except Exception:
+                    pass
+                await db.execute(
+                    "UPDATE groups SET free_mode = ? WHERE chat_id = ?",
+                    (1 if enabled else 0, chat_id),
+                )
+                await db.commit()
+                return True
+        except Exception as e:
+            logger.error(f"Error setting free mode for group {chat_id}: {e}")
+            return False
+
+    async def is_group_free_mode(self, chat_id: int) -> bool:
+        try:
+            async with aiosqlite.connect(self.db_path) as db:
+                try:
+                    await db.execute("ALTER TABLE groups ADD COLUMN free_mode INTEGER DEFAULT 0")
+                except Exception:
+                    pass
+                async with db.execute(
+                    "SELECT COALESCE(free_mode, 0) FROM groups WHERE chat_id = ?",
+                    (chat_id,),
+                ) as cursor:
+                    row = await cursor.fetchone()
+                    return bool(row[0]) if row is not None else False
+        except Exception as e:
+            logger.error(f"Error checking free mode for group {chat_id}: {e}")
+            return False
+
     async def update_group_settings(
         self, chat_id: int, settings: Dict[str, Any]
     ) -> None:

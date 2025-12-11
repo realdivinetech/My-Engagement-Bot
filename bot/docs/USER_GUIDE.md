@@ -158,10 +158,11 @@ The engagement bot helps manage X/Twitter engagement sessions in Telegram groups
 ```
 
 ### Group Subscriptions
-- Some groups require a monthly subscription to keep the bot active.
+- Each group has its own subscription and trial.
 - Non‑paid groups are inactive for regular users; admins can still manage.
+- The 7‑day trial starts when the bot is added and made admin in the group.
 - Subscribe from DM: open `/pay` → tap `🪪 Subscribe Group` → select your group → pay via Heleket.
-- A 7‑day free trial starts when the group is approved.
+- Some groups may be put in free mode by superadmins, allowing bot usage without subscription.
 
 ### Payment Security
 - Only pay through official bot payment links
@@ -219,6 +220,7 @@ The engagement bot helps manage X/Twitter engagement sessions in Telegram groups
 /payunmute             # Pay to unmute
 /checkpayment          # Check payment status
 /pendingpayments       # View pending payments
+ /balance              # View your wallet; see group balances for groups you manage or registered
 ```
 
 ### Information Commands

@@ -36,6 +36,15 @@ class GroupLifecycleHandlers:
                         else:
                             uid = getattr(adder, "id", None)
                             added_by_text = str(uid) if uid is not None else "Unknown"
+                    try:
+                        if adder and getattr(adder, "id", None) is not None:
+                            await self.db_manager.set_group_registrar(int(chat.id), int(adder.id))
+                    except Exception:
+                        pass
+                    try:
+                        await self.db_manager.start_group_trial(int(chat.id))
+                    except Exception:
+                        pass
 
                     for admin_id in ADMIN_IDS:
                         try:

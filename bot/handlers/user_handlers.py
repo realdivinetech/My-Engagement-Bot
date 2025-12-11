@@ -290,12 +290,6 @@ class UserHandlers:
                 await self._reply(update, "❌ Run /balance in bot DM.")
                 return
             user_id = update.effective_user.id
-            chat_id = update.effective_chat.id
-            try:
-                if await is_admin(user_id, chat_id, context):
-                    return
-            except Exception:
-                pass
             bal = await self.db_manager.get_user_balance(user_id)
             text = (
                 f"👛 <b>Your Balance</b>\n\n"
@@ -303,11 +297,18 @@ class UserHandlers:
                 "Use balance for drop or fine if sufficient."
             )
             keyboard = [
-                [InlineKeyboardButton("➕ Add Funds", callback_data="pay:add_funds")],
-                [InlineKeyboardButton("📄 Pending Payments", callback_data="ub:pending")],
-                [InlineKeyboardButton("🎯 Select Group", callback_data="pay:choosegroup:addfunds")],
-                [InlineKeyboardButton("⚡ Use Balance for Drop", callback_data="pay:charge:drop")],
-                [InlineKeyboardButton("🚫 Use Balance for Fine", callback_data="pay:charge:fine")],
+                [
+                    InlineKeyboardButton("➕ Add Funds", callback_data="pay:add_funds"),
+                    InlineKeyboardButton("📄 Pending", callback_data="pay:pending"),
+                ],
+                [
+                    InlineKeyboardButton("👥 Group Balance", callback_data="ub:group_balance"),
+                    InlineKeyboardButton("🎯 Select Group", callback_data="pay:choosegroup:addfunds"),
+                ],
+                [
+                    InlineKeyboardButton("⚡ Use Drop", callback_data="pay:charge:drop"),
+                    InlineKeyboardButton("🚫 Use Fine", callback_data="pay:charge:fine"),
+                ],
             ]
             await self._reply(update, text, parse_mode="HTML", reply_markup=InlineKeyboardMarkup(keyboard))
         except Exception as e:

@@ -148,7 +148,9 @@ python main.py
 /payfine                 # Pay fine to unban
 /payunmute               # Pay to unmute
 /checkpayment            # Check payment status
-/pendingpayments         # View pending payments (admin)
+/pendingpayments         # View pending payments
+/balance                 # View your wallet; see group balances for groups you manage or registered
+/adminbalance            # Admin/group balances panel (DM)
 ```
 
 ## 🏗️ Architecture

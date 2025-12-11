@@ -66,6 +66,10 @@ class AdminHandlers:
                         cm = await context.bot.get_chat_member(int(gid), int(user_id))
                         if getattr(cm, "status", None) in {"administrator", "creator"}:
                             eligible.append(g)
+                        else:
+                            reg = await self.db_manager.get_group_registrar(int(gid))
+                            if reg and int(reg) == int(user_id):
+                                eligible.append(g)
                     except Exception:
                         pass
 
@@ -1075,10 +1079,6 @@ class AdminHandlers:
                 # Approve and set default mode to session, start trial
                 await self.db_manager.set_group_approved(chat_id, True)
                 try:
-                    await self.db_manager.start_group_trial(chat_id)
-                except Exception:
-                    pass
-                try:
                     admins = await context.bot.get_chat_administrators(chat_id)
                     owner = None
                     for a in admins:
@@ -1107,10 +1107,6 @@ class AdminHandlers:
             await self.db_manager.add_group(chat_id, chat.title or "Unknown")
             # Approve and set default mode to session
             await self.db_manager.set_group_approved(chat_id, True)
-            try:
-                await self.db_manager.start_group_trial(chat_id)
-            except Exception:
-                pass
             try:
                 await self.db_manager.start_group_trial(chat_id)
             except Exception:
@@ -1845,7 +1841,24 @@ Use `/setupgateway` to configure the Heleket payment gateway.
 
     async def adminmanual_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         try:
-            if not await admin_only_dm(update, context):
+            if getattr(update.effective_chat, "type", None) != "private":
+                await self._reply(update, "This manual is available in bot DM.")
+                return
+            uid = update.effective_user.id if update.effective_user else 0
+            allow = False
+            try:
+                allow = uid in getattr(__import__('config'), 'ADMIN_IDS', [])
+            except Exception:
+                allow = False
+            if not allow:
+                groups = await self.db_manager.get_all_groups()
+                for g in groups:
+                    reg = await self.db_manager.get_group_registrar(int(g.get('chat_id')))
+                    if reg and int(reg) == int(uid):
+                        allow = True
+                        break
+            if not allow:
+                await self._reply(update, "🚫 Access Denied\n\nThis manual is available to admins and users who registered a group with this bot.")
                 return
             text = (
                 "📖 Admin Manual\n\n"
@@ -1917,6 +1930,88 @@ Use `/setupgateway` to configure the Heleket payment gateway.
         except Exception as e:
             logger.error(f"Error in superadminmanual_cmd: {e}")
             await self._reply(update, "❌ Error loading superadmin manual.")
+
+    async def set_free_group_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        try:
+            if not await admin_only_dm(update, context):
+                return
+            uid = update.effective_user.id if update.effective_user else 0
+            superadmins = getattr(config, "ADMIN_IDS", []) or []
+            if int(uid) not in [int(x) for x in superadmins]:
+                await self._reply(update, "❌ Superadmin access required.")
+                return
+            if len(context.args) < 2:
+                await self._reply(update, "Usage: /setfreegroup <chat_id> <on|off>")
+                return
+            try:
+                chat_id = int(context.args[0])
+            except Exception:
+                await self._reply(update, "❌ Invalid group id.")
+                return
+            mode = (context.args[1] or "").strip().lower()
+            enabled = mode in {"on", "true", "1", "enable", "enabled"}
+            ok = await self.db_manager.set_group_free_mode(chat_id, enabled)
+            if ok:
+                await self._reply(update, f"✅ Free mode {'enabled' if enabled else 'disabled'} for group {chat_id}.")
+            else:
+                await self._reply(update, "❌ Failed to update free mode.")
+        except Exception as e:
+            logger.error(f"Error in set_free_group_cmd: {e}")
+            await self._reply(update, "❌ Error setting free mode.")
+
+    async def add_user_balance_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        try:
+            if not await admin_only_dm(update, context):
+                return
+            uid = update.effective_user.id if update.effective_user else 0
+            superadmins = getattr(config, "ADMIN_IDS", []) or []
+            if int(uid) not in [int(x) for x in superadmins]:
+                await self._reply(update, "❌ Superadmin access required.")
+                return
+            if len(context.args) < 2:
+                await self._reply(update, "Usage: /adduserbalance <user_id> <amount>")
+                return
+            try:
+                target = int(context.args[0])
+                amount = float(context.args[1])
+            except Exception:
+                await self._reply(update, "❌ Provide numeric user ID and amount.")
+                return
+            ok = await self.db_manager.update_user_balance(target, amount, reason="superadmin_credit", metadata="manual")
+            if ok:
+                await self._reply(update, f"✅ Credited ${amount:.2f} to user {target}.")
+            else:
+                await self._reply(update, "❌ Failed to credit user balance.")
+        except Exception as e:
+            logger.error(f"Error in add_user_balance_cmd: {e}")
+            await self._reply(update, "❌ Error crediting user balance.")
+
+    async def add_group_balance_cmd(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        try:
+            if not await admin_only_dm(update, context):
+                return
+            uid = update.effective_user.id if update.effective_user else 0
+            superadmins = getattr(config, "ADMIN_IDS", []) or []
+            if int(uid) not in [int(x) for x in superadmins]:
+                await self._reply(update, "❌ Superadmin access required.")
+                return
+            if len(context.args) < 2:
+                await self._reply(update, "Usage: /addgroupbalance <chat_id> <amount>")
+                return
+            try:
+                chat_id = int(context.args[0])
+                amount = float(context.args[1])
+            except Exception:
+                await self._reply(update, "❌ Provide numeric group ID and amount.")
+                return
+            ok = await self.db_manager.update_group_balance(chat_id, amount, reason="superadmin_credit", metadata="manual")
+            if ok:
+                await self._reply(update, f"✅ Credited ${amount:.2f} to group {chat_id}.")
+            else:
+                await self._reply(update, "❌ Failed to credit group balance.")
+        except Exception as e:
+            logger.error(f"Error in add_group_balance_cmd: {e}")
+            await self._reply(update, "❌ Error crediting group balance.")
 
     async def stats_cmd(
         self, update: Update, context: ContextTypes.DEFAULT_TYPE

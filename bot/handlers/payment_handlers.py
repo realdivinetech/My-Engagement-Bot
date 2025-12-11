@@ -49,13 +49,13 @@ class PaymentHandlers:
                 InlineKeyboardButton(
                     "🪪 Subscribe Group", callback_data="pay:choosegroup:subscribe"
                 ),
+                InlineKeyboardButton("➕ Add Funds", callback_data="pay:add_funds"),
+            ],
+            [
                 InlineKeyboardButton(
                     "📄 Pending Payments", callback_data="pay:pending"
                 ),
                 InlineKeyboardButton("❌ Close", callback_data="pay:close"),
-            ],
-            [
-                InlineKeyboardButton("➕ Add Funds", callback_data="pay:add_funds"),
             ],
         ]
 
@@ -146,6 +146,41 @@ class PaymentHandlers:
             await self._show_pending_payments(query, user.id, context, origin="balance")
         elif data == "pay:pending":
             await self._show_pending_payments(query, user.id, context, origin="pay")
+        elif data == "ub:group_balance":
+            groups = await self.payment_service.db.get_all_groups()
+            eligible = []
+            for g in groups:
+                gid = g.get("chat_id")
+                try:
+                    reg = await self.payment_service.db.get_group_registrar(int(gid))
+                except Exception:
+                    reg = None
+                if reg and int(reg) == int(user.id):
+                    eligible.append(g)
+                    continue
+                try:
+                    cm = await query.bot.get_chat_member(int(gid), int(user.id))
+                    if getattr(cm, "status", None) in {"administrator", "creator"}:
+                        eligible.append(g)
+                except Exception:
+                    pass
+            if not eligible:
+                await query.edit_message_text(
+                    "⚠️ No groups associated with your account.",
+                    reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="user_balance")]]),
+                )
+                return
+            rows = []
+            for g in eligible[:10]:
+                gid = g.get("chat_id")
+                title = g.get("title") or str(gid)
+                rows.append([InlineKeyboardButton(title, callback_data=f"ub:group:{gid}")])
+            rows.append([InlineKeyboardButton("⬅️ Back", callback_data="user_balance")])
+            await query.edit_message_text(
+                "👥 <b>Select Group</b>",
+                parse_mode="HTML",
+                reply_markup=InlineKeyboardMarkup(rows),
+            )
         elif data == "pay:close":
             await query.edit_message_text("Payment menu closed.")
         elif data == "pay:back":
@@ -162,13 +197,13 @@ class PaymentHandlers:
                     InlineKeyboardButton(
                         "🪪 Subscribe Group", callback_data="pay:choosegroup:subscribe"
                     ),
+                    InlineKeyboardButton("➕ Add Funds", callback_data="pay:add_funds"),
+                ],
+                [
                     InlineKeyboardButton(
                         "📄 Pending Payments", callback_data="pay:pending"
                     ),
                     InlineKeyboardButton("❌ Close", callback_data="pay:close"),
-                ],
-                [
-                    InlineKeyboardButton("➕ Add Funds", callback_data="pay:add_funds"),
                 ],
             ]
             await query.edit_message_text(
@@ -461,6 +496,32 @@ class PaymentHandlers:
             kb = [[InlineKeyboardButton("⬅️ Back", callback_data=back_target)]]
             await query.edit_message_text("❌ Payment cancelled.", reply_markup=InlineKeyboardMarkup(kb))
 
+        elif data.startswith("ub:group:"):
+            try:
+                gid = int(data.split(":")[2])
+            except Exception:
+                gid = None
+            if not gid:
+                await query.answer("Invalid group")
+                return
+            gb = await self.payment_service.db.get_group_balance(gid)
+            title = None
+            try:
+                gi = await self.payment_service.db.get_group(gid)
+                title = gi.get("title") if gi else None
+            except Exception:
+                title = None
+            text = (
+                f"👥 <b>Group Balance</b>\n\n"
+                f"Group: <b>{title or gid}</b>\n"
+                f"Balance: <b>${gb:.2f}</b> USD\n"
+            )
+            await query.edit_message_text(
+                text,
+                parse_mode="HTML",
+                reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("⬅️ Back", callback_data="ub:group_balance")]]),
+            )
+
     async def _show_fine_payment(self, query, user_id: int):
         """Show fine payment options."""
         keyboard = [
@@ -531,11 +592,18 @@ class PaymentHandlers:
             "Use balance for drop or fine if sufficient."
         )
         keyboard = [
-            [InlineKeyboardButton("➕ Add Funds", callback_data="pay:add_funds")],
-            [InlineKeyboardButton("📄 Pending Payments", callback_data="ub:pending")],
-            [InlineKeyboardButton("🎯 Select Group", callback_data="pay:choosegroup:addfunds")],
-            [InlineKeyboardButton("⚡ Use Balance for Drop", callback_data="pay:charge:drop")],
-            [InlineKeyboardButton("🚫 Use Balance for Fine", callback_data="pay:charge:fine")],
+            [
+                InlineKeyboardButton("➕ Add Funds", callback_data="pay:add_funds"),
+                InlineKeyboardButton("📄 Pending", callback_data="pay:pending"),
+            ],
+            [
+                InlineKeyboardButton("👥 Group Balance", callback_data="ub:group_balance"),
+                InlineKeyboardButton("🎯 Select Group", callback_data="pay:choosegroup:addfunds"),
+            ],
+            [
+                InlineKeyboardButton("⚡ Use Drop", callback_data="pay:charge:drop"),
+                InlineKeyboardButton("🚫 Use Fine", callback_data="pay:charge:fine"),
+            ],
         ]
         await query.edit_message_text(text, parse_mode="HTML", reply_markup=InlineKeyboardMarkup(keyboard))
 
